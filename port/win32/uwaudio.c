@@ -150,7 +150,7 @@ static unsigned src[NSRC], src_used[NSRC], src_clock;
 static int src_fx[NSRC];           /* the effect each source plays (-1 none), for FX_STOP */
 static unsigned buf[256];          /* the samples, by SOUNDS.DAT entry: 0 not read yet */
 static signed char buf_state[256]; /* 0 not tried, 1 a wav, 2 Munt's rendering, -1 no file and nothing rendered yet */
-static char sfx_dir[MAX_PATH];
+static char sfx_dir[MAX_PATH], steps_dir[MAX_PATH];   /* (steps_dir: our recorded footsteps, <data>\steps) */
 /* Footsteps by the floor (fx_footsteps, on unless written 0; the Esc menu's "Footsteps by floor"): the game's
    two footstep effects (1 and 2: the two feet, alternating, of the player and of a creature alike) sound by what the floor there is made of
    (uwacmat.c's presets through the level the backend hands over): a data\sfx\NNN-<preset>.wav of the user's when
@@ -178,6 +178,41 @@ static float step_vol = 0.8f, step_echo = 0.5f;
 static float own_step_vol = 1.0f;   /* fx_own_step_volume, percent: the player's own steps on top of step_vol */
 static int step_plain;             /* fx_step_plain: the player's own steps as the plain rendering */
 static int feet_below = 1;         /* fx_feet_below: the player's own steps at the feet, under the ears (0: at ear height) */
+/* fx_soft_floor_echo (2026-11-28, the Esc menu's "Soft floors echo less"; on unless written 0): a footstep on a soft
+   floor (dirt, the straw bed, water: acoustics.txt's "echo", uwacmat_step_echo) sends that share of itself into the
+   room's echoes, on top of fx_step_echo. A real step on dirt is a dull thud that hardly sets a room ringing. */
+static int soft_echo = 1;
+/* fx_step_recorded (2026-11-28, the Esc menu's "Footstep sounds": Recorded, on unless written 0): the two feet's steps
+   (effects 1 and 2, anyone's) on a floor whose preset has recorded takes, <data>\steps\<preset>\01.wav, 02.wav, ...
+   (mono 16-bit: tools\make_steps.py makes them from free packs, sounds\steps\SOURCES.txt and THIRD-PARTY-NOTICES.md
+   say whose), instead of the Roland's step moved by the floor's note. Each step a take at random, never the one
+   before, at one of three pitches (4% lower, as recorded, 4% higher); its loudness that of the original's step at the
+   same velocity (rec_gain). A user's own sfx\NNN-<preset>.wav still comes first. */
+#define REC_TAKES 16
+#define REC_JIT 3
+#define REC_NSETS 4
+static int rec_on = 1;
+static struct { signed char state; int n, last; unsigned buf[REC_TAKES][REC_JIT]; float loud[REC_TAKES]; } rec[STEP_PRESETS][REC_NSETS];   /* by preset and set; state 0 not tried, 1 there, -1 none */
+/* (2026-11-29, the Esc menu's rows by floor: Stone steps, Dirt steps, ...) the sets of takes each floor's preset has:
+   set 1 the preset folder's own NN.wav, the others its subfolders (tools\make_steps.py EXTRA); settings.txt
+   fx_steps_<preset>: 0 the original's step on that floor, 1 to n a set (1 unless written). A preset not listed
+   (wood, metal: no floor of the game is either) plays its folder's own takes. */
+static const struct { const char *preset, *key, *dir[REC_NSETS], *name[REC_NSETS]; } REC_SETS[] = {
+    {"stone",  "fx_steps_stone",  {"", "kenney", "fantozzi"}, {"congusbongus", "Kenney", "Fantozzi"}},
+    {"rock",   "fx_steps_rock",   {"", "corsica"}, {"congusbongus (gravel)", "Corsica_S (gravel under snow)"}},
+    {"marble", "fx_steps_marble", {"", "fantozzi"}, {"congusbongus (tiles)", "Fantozzi (stone)"}},
+    {"dirt",   "fx_steps_dirt",   {"", "kenney", "fantozzi"}, {"congusbongus", "Kenney (grass)", "Fantozzi (sand)"}},
+    {"water",  "fx_steps_water",  {""}, {"congusbongus"}},
+    {"carpet", "fx_steps_carpet", {"kenney-grass", "", "kenney-snow"}, {"Kenney (grass)", "Kenney (carpet)", "Kenney (snow)"}},   /* (the user, 11-29: straw on a dirt floor sounds like grass; the default) */
+};
+#define REC_NROWS ((int)(sizeof REC_SETS / sizeof REC_SETS[0]))
+static int rec_choice[REC_NROWS] = {1, 1, 1, 1, 1, 1};
+int uwaudio_step_rows(void) { return REC_NROWS; }
+int uwaudio_step_sets(int row) { int n = 0; if (row < 0 || row >= REC_NROWS) return 0; while (n < REC_NSETS && REC_SETS[row].dir[n]) n++; return n; }
+const char *uwaudio_step_set_name(int row, int v) { return row >= 0 && row < REC_NROWS && v >= 1 && v <= uwaudio_step_sets(row) ? REC_SETS[row].name[v - 1] : "Original"; }
+const char *uwaudio_step_key(int row) { return row >= 0 && row < REC_NROWS ? REC_SETS[row].key : ""; }
+static float rec_orig[3];        /* the loudness of the original's rendering of effects 1 and 2 at their own velocity, 0 not yet known */
+static unsigned rec_seed = 0x9E3779B9u;
 #define AL_DIRECT_CHANNELS_SOFT_ 0x1033
 static unsigned step_buf[2 * STEP_PRESETS];  /* the user's NNN-<preset>.wav, by (effect - 1) * 16 + preset */
 static signed char step_state[2 * STEP_PRESETS];   /* 0 not tried, 1 there, -1 none */
@@ -205,7 +240,7 @@ static float gain = 1.0f;          /* the menu's Sound volume */
      fx_step_plain 0             1: the player's own footsteps as the plain Roland rendering: no floor's note, no
                                  echoes, no placing by HRTF, no muffling (the row to compare by ear)
      acoustics_echo_first 1      High: a new sound rings at once, with the listener's place's response (uwsteam.h uwst_ear)
-     acoustics_echo_ms 2000      High: the longest ring (Steam Audio started again when it changes)
+     acoustics_echo_ms 1500      High: the longest ring (Steam Audio started again when it changes)
      acoustics_scatter 25        High: the share of a bounce that goes every way, percent
      acoustics_bounces 0         High: the bounces a ray is followed for; 0: as Echo detail says (8 / 16 / 32 / 64)
      acoustics_decay 100, acoustics_decay_hf 100, acoustics_decay_lf 100     On: the reverb's ring time and its high and
@@ -232,7 +267,7 @@ static float gain = 1.0f;          /* the menu's Sound volume */
                                  own way round a corner (acoustics_detour) for the sounds Steam Audio plays
      acoustics_path_level 100    those ways' level, percent of what the straight line lost
    (2026-11-19, the sound review: work\soundreview\REPORT-2026-11-19.md, docs\SOUND_RESEARCH.md)
-     acoustics_echo_voices 16    High: the sounds with echoes at once (1-32); every sound is Steam Audio's itself
+     acoustics_echo_voices 8     High: the sounds with echoes at once (1-32); every sound is Steam Audio's itself
      acoustics_surround 1        High, on 4, 5.1 or 7.1 speakers: Steam Audio's stream mixed for all of them (0: the
                                  front two, as before); from the next start of the sound (hi_channels)
      acoustics_direct_thread 1   High: the muffling's and the paths' sums on a thread of their own (0: in the mixing)
@@ -1327,7 +1362,7 @@ static void tune_read(const char *datadir)
               setting_float(datadir, "acoustics_room_reach", 16.0f), setting_float(datadir, "acoustics_way_reach", 12.0f));
     uwst_ear(setting_float(datadir, "acoustics_echo_first", 1.0f) != 0);
     {   /* (2026-11-19, the sound review) */
-        uwst_echo_voices((int)clampf(setting_float(datadir, "acoustics_echo_voices", 16.0f), 1.0f, (float)UWST_ECHOES));
+        uwst_echo_voices((int)clampf(setting_float(datadir, "acoustics_echo_voices", 8.0f), 1.0f, (float)UWST_ECHOES));
         TU.surround = setting_float(datadir, "acoustics_surround", 1.0f) != 0;
         uwst_direct_thread(setting_float(datadir, "acoustics_direct_thread", 1.0f) != 0);
         uwst_speakers(setting_float(datadir, "acoustics_steam_speakers", 1.0f) != 0);
@@ -1343,14 +1378,14 @@ static void tune_read(const char *datadir)
         }
     }
     uwst_scatter(clampf(setting_float(datadir, "acoustics_scatter", 25.0f) / 100.0f, 0, 1.0f));
-    uwst_length(clampf(setting_float(datadir, "acoustics_echo_ms", 2000.0f) / 1000.0f, 0.25f, 6.0f));
+    uwst_length(clampf(setting_float(datadir, "acoustics_echo_ms", 1500.0f) / 1000.0f, 0.25f, 6.0f));
 }
 /* every acoustics setting read again (the dials, the reverb's level, the muffling, the tile's size, the detour,
    Acoustics High's rays) and handed to uwacoustic.c and uwsteam.c */
 static void ac_settings(const char *datadir)
 {
     tune_read(datadir);
-    AC.wet = clampf(setting_float(datadir, "acoustics_wet", 100.0f) / 100.0f, 0, 2.0f);
+    AC.wet = clampf(setting_float(datadir, "acoustics_wet", 60.0f) / 100.0f, 0, 2.0f);
     AC.occl = clampf(setting_float(datadir, "acoustics_occlusion", 100.0f) / 100.0f, 0, 1.0f);
     AC.tile_m = clampf(setting_float(datadir, "acoustics_tile_m", 2.4f), 0.5f, 10.0f);
     AC.detour = setting_float(datadir, "acoustics_detour", 1.0f) != 0;
@@ -1453,6 +1488,9 @@ void uwaudio_tune(const char *datadir)
         step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
         own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume", 100.0f) / 100.0f, 0, 2.0f);
         feet_below = setting_get(datadir, "fx_feet_below", 1) != 0;
+        soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
+        rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
+        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, 1);
         for (int i = 0; i < NSRC; i++) A.alSourcef(src[i], AL_MAX_DISTANCE, (float)hear_range);
         if (!AC.on) tune_read(datadir);
     }
@@ -1462,7 +1500,7 @@ void uwaudio_tune(const char *datadir)
     if (HI.on) {
         /* the longest ring is the response's size, taken when Steam Audio starts: started again when the row changed
            (the level's tiles are kept there; the sounds ringing lose their echoes) */
-        float want = clampf(setting_float(datadir, "acoustics_echo_ms", 2000.0f) / 1000.0f, 0.25f, 6.0f);
+        float want = clampf(setting_float(datadir, "acoustics_echo_ms", 1500.0f) / 1000.0f, 0.25f, 6.0f);
         int again = uwst_length(want);
         if (again || uwst_restart_wanted()) hi_stop(), hi_start();   /* (2026-11-19: the echoes' order, the head) */
     }
@@ -1547,6 +1585,8 @@ static int start(const char *datadir)
         src_fx[i] = -1;
     }
     snprintf(sfx_dir, sizeof sfx_dir, "%s" UWOS_SEP "sfx", datadir ? datadir : ".");
+    snprintf(steps_dir, sizeof steps_dir, "%s" UWOS_SEP "steps", datadir ? datadir : ".");
+    memset(rec, 0, sizeof rec), memset(rec_orig, 0, sizeof rec_orig);
     memset(buf, 0, sizeof buf), memset(buf_state, 0, sizeof buf_state);
     memset(step_buf, 0, sizeof step_buf), memset(step_state, 0, sizeof step_state);
     /* (the data\sfx\NNN.wav files are looked for now and told to the game, uwaudio_taken: the effects that have one
@@ -1573,6 +1613,9 @@ static int start(const char *datadir)
         step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
         own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume", 100.0f) / 100.0f, 0, 2.0f);
         feet_below = setting_get(datadir, "fx_feet_below", 1) != 0;
+        soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
+        rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
+        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, 1);
     }
     tune_read(datadir);
     A.alListenerf(AL_GAIN, listener_gain());   /* (again by hrtf_read, once the device says whether HRTF is on) */
@@ -1613,6 +1656,10 @@ static void stop_all(void)
                 if (buf_state[i] == 1) A.alDeleteBuffers(1, &buf[i]);   /* (a rendering's buffer is the Rend's) */
             for (int i = 0; i < 2 * STEP_PRESETS; i++)
                 if (step_state[i] == 1) A.alDeleteBuffers(1, &step_buf[i]);
+            for (int i = 0; i < STEP_PRESETS; i++)
+                for (int q = 0; q < REC_NSETS; q++)
+                    for (int t = 0; t < rec[i][q].n; t++) A.alDeleteBuffers(REC_JIT, rec[i][q].buf[t]);
+            memset(rec, 0, sizeof rec);
             for (int i = 0; i < 64; i++)
                 for (int v = 0; v < 128; v++)
                     if (rend[i][v].albuf) A.alDeleteBuffers(1, &rend[i][v].albuf), rend[i][v].albuf = 0;
@@ -1926,6 +1973,128 @@ static int event_distance(float x, float z, int base, int *vol, int *by_vel)
     return 1;
 }
 
+/* the loudness of a sound: the RMS of its loudest 30 ms (a step is short: its whole length would count its tail) */
+static float rec_loud(const short *pcm, int frames, int rate)
+{
+    int win = rate * 3 / 100;
+    double acc = 0, best = 0;
+    if (win < 1 || frames <= 0) return 0;
+    for (int i = 0; i < frames; i++) {
+        acc += (double)pcm[i] * pcm[i];
+        if (i >= win) acc -= (double)pcm[i - win] * pcm[i - win];
+        if (acc > best) best = acc;
+    }
+    return (float)sqrt(best / (win < frames ? win : frames)) / 32768.0f;
+}
+/* a recorded take: a little-endian RIFF WAVE, PCM 16-bit mono (what make_steps.py writes); malloc'd samples, NULL when
+   it is not there (quietly) or not that form (said in the log) */
+static short *rec_read(const char *path, int *frames, int *rate)
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char *d;
+    short *out = NULL;
+    long n;
+    if (!f) return NULL;
+    fseek(f, 0, SEEK_END), n = ftell(f), fseek(f, 0, SEEK_SET);
+    if (n < 44 || n > (8 << 20) || !(d = malloc((size_t)n))) { fclose(f); RLOG_W("audio", "%s: %ld bytes, not a footstep (not played)", path, n); return NULL; }
+    if (fread(d, 1, (size_t)n, f) == (size_t)n && !memcmp(d, "RIFF", 4) && !memcmp(d + 8, "WAVE", 4)) {
+        long p = 12;
+        int ch = 0, bits = 0;
+        *rate = 0;
+        while (p + 8 <= n) {
+            unsigned len = rd32(d + p + 4);
+            if (len > (unsigned)(n - p - 8)) len = (unsigned)(n - p - 8);
+            if (!memcmp(d + p, "fmt ", 4) && len >= 16 && (d[p + 8] | d[p + 9] << 8) == 1)
+                ch = d[p + 10] | d[p + 11] << 8, *rate = (int)rd32(d + p + 12), bits = d[p + 22] | d[p + 23] << 8;
+            else if (!memcmp(d + p, "data", 4) && ch == 1 && bits == 16 && *rate > 0 && len >= 2) {
+                *frames = (int)(len / 2);
+                if ((out = malloc(len))) memcpy(out, d + p + 8, len);
+                break;
+            }
+            p += 8 + len + (len & 1);
+        }
+    }
+    if (!out) RLOG_W("audio", "%s: not a 16-bit mono PCM WAVE (not played)", path);
+    free(d), fclose(f);
+    return out;
+}
+/* preset fmat's recorded takes loaded (once): each at its three pitches, OpenAL buffers with their samples kept for
+   Steam Audio (pcm_keep) */
+static void rec_load(int fmat, int set, const char *name, const char *sub)
+{
+    static const float pitch[REC_JIT] = {0.96f, 1.0f, 1.04f};
+    char dir[MAX_PATH];
+    if (sub && *sub) snprintf(dir, sizeof dir, "%s" UWOS_SEP "%s" UWOS_SEP "%s", steps_dir, name, sub);
+    else snprintf(dir, sizeof dir, "%s" UWOS_SEP "%s", steps_dir, name);
+    #define R rec[fmat][set]
+    R.state = -1, R.last = -1;
+    for (int t = 0; t < REC_TAKES; t++) {
+        char p[MAX_PATH];
+        int frames = 0, rate = 0, ok = 1;
+        snprintf(p, sizeof p, "%s" UWOS_SEP "%02d.wav", dir, t + 1);
+        short *pcm = rec_read(p, &frames, &rate);
+        if (!pcm) break;
+        for (int j = 0; j < REC_JIT && ok; j++) {   /* (higher: shorter, read faster; linear between samples) */
+            int m = (int)((float)frames / pitch[j]);
+            short *y = m > 0 ? malloc(sizeof *y * (size_t)m) : NULL;
+            if (!y) { ok = 0; break; }
+            for (int i = 0; i < m; i++) {
+                float at = (float)i * pitch[j];
+                int a = (int)at;
+                float w = at - (float)a;
+                int b = a + 1 < frames ? a + 1 : frames - 1;
+                y[i] = (short)((float)pcm[a < frames ? a : frames - 1] * (1.0f - w) + (float)pcm[b] * w);
+            }
+            A.alGetError();
+            A.alGenBuffers(1, &R.buf[t][j]);
+            A.alBufferData(R.buf[t][j], AL_FORMAT_MONO16, y, m * 2, rate);
+            if (A.alGetError()) { ok = 0, RLOG_W("audio", "OpenAL did not take %s", p); A.alDeleteBuffers(1, &R.buf[t][j]); }
+            else pcm_keep(R.buf[t][j], y, m, rate, 1);
+            if (!ok) for (int q = 0; q < j; q++) A.alDeleteBuffers(1, &R.buf[t][q]);
+            free(y);
+        }
+        if (ok) R.loud[t] = rec_loud(pcm, frames, rate);
+        free(pcm);
+        if (!ok) break;
+        R.n = t + 1;
+    }
+    if (R.n) R.state = 1;
+    RLOG_I("audio", "footsteps: %d recorded takes for %s (%s)", R.n, name, dir);
+    #undef R
+}
+/* a recorded step for effect fx on preset fmat: a take at random but never the one before, at a random pitch; *g
+   times the original's loudness over the take's (the original's own rendering once it is made; until then the takes'
+   level, -9 dBFS, a little down). 0: none (no takes for this floor, or the row off) */
+static unsigned rec_pick(int fx, int fmat, const char *name, float *g)
+{
+    if (!rec_on || fmat < 0 || fmat >= STEP_PRESETS) return 0;
+    int set = 0;
+    const char *sub = "";
+    for (int r = 0; r < REC_NROWS; r++)
+        if (!strcmp(REC_SETS[r].preset, name)) {   /* (the floor's row: 0 the original's step, else its set) */
+            int c = rec_choice[r], n = uwaudio_step_sets(r);
+            if (c <= 0) return 0;
+            set = (c > n ? n : c) - 1, sub = REC_SETS[r].dir[set];
+            break;
+        }
+    #define R rec[fmat][set]
+    if (!R.state) rec_load(fmat, set, name, sub);
+    if (R.state != 1) return 0;
+    rec_seed = rec_seed * 1664525u + 1013904223u;
+    int n = R.n, t = (int)((rec_seed >> 8) % (unsigned)n);
+    if (n > 1 && t == R.last) t = (t + 1 + (int)((rec_seed >> 20) % (unsigned)(n - 1))) % n;
+    R.last = t;
+    int j = (int)((rec_seed >> 4) % REC_JIT);
+    if (!rec_orig[fx]) {   /* (the original's step at its own velocity, once Munt has made it) */
+        int base = fx < M.nsounds ? M.sounds[1 + fx * 5 + 2] : -1;
+        if (base >= 0 && base < 128 && rend[fx][base].state == 2) rec_orig[fx] = rec_loud(rend[fx][base].pcm, rend[fx][base].frames, (int)M.rate);
+    }
+    float want = rec_orig[fx] > 0 ? rec_orig[fx] : 0.25f;
+    if (R.loud[t] > 0) *g *= want / R.loud[t];
+    return R.buf[t][j];
+    #undef R
+}
+
 /* a footstep (effects 1 and 2), by the floor under the one who steps: its material preset (*fmat), NULL when the
    effect is no footstep, footsteps by floor are off, or the player's own step plays plain */
 static const UwaMaterial *event_floor(int fx, float x, float y, float z, int plain, int *fmat)
@@ -1953,6 +2122,10 @@ static unsigned event_buffer(int fx, int vol, int base, const UwaMaterial *floor
             step_state[i] = wav_load(p, &step_buf[i]) ? 1 : -1;
         }
         if (step_state[i] == 1) use = step_buf[i];
+        if (!use && (use = rec_pick(fx, fmat, floor->name, g))) {   /* our recorded takes: the velocity as a gain too */
+            if (vol >= 0 && base > 0 && vol != base) *g *= powf((float)vol / (float)base, VEL_GAIN);
+            return use;
+        }
     }
     if (!buf_state[fx]) {
         snprintf(p, sizeof p, "%s" UWOS_SEP "%03d.wav", sfx_dir, fx);
@@ -2061,7 +2234,7 @@ static float event_source_set(int k, int fx, float x, float y, float z, int pan,
 /* after the acoustics' first filter: a plain step (fx_step_plain) gets the stereo copy of its samples straight to the
    two channels (no HRTF, no filter, no reverb, no echoes); any other sound gets its Steam Audio voice (Acoustics
    High: its echoes, and on headphones the sound itself, our OpenAL copy then silent) */
-static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int pan, int plain, unsigned use, float g)
+static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int pan, int plain, unsigned use, float g, const UwaMaterial *floor)
 {
     {
         unsigned st = plain ? plain_stereo(use) : 0;
@@ -2091,7 +2264,8 @@ static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int 
             at[0] = lis[0] + cosf(lis_yaw) * sd + sinf(lis_yaw) * fw, at[1] = lis[1] + up;
             at[2] = lis[2] - sinf(lis_yaw) * sd + cosf(lis_yaw) * fw;
         } else uwac_lift(at);
-        int took = hi_voice(k, use, at[0], at[1], at[2], g, fx == 1 || fx == 2 ? step_echo : 1.0f);
+        float echo = fx == 1 || fx == 2 ? step_echo * (soft_echo ? uwacmat_step_echo(floor) : 1.0f) : 1.0f;
+        int took = hi_voice(k, use, at[0], at[1], at[2], g, echo);
         if (x < 0 && HI.on && HI.voice[k] >= 0) uwst_relative(HI.voice[k], sd, fw, -up);
         if (took) A.alSourcef(src[k], AL_GAIN, 0);
     }
@@ -2119,7 +2293,7 @@ void uwaudio_event(int kind, float x, float y, float z, int fx, int vol)
     k = event_source(fx);
     g = event_source_set(k, fx, x, y, z, pan, vol, by_vel, use, g);
     ac_source_start(k, x, y, z, x < 0);   /* (the acoustics: its own first filter, before it sounds) */
-    event_plain_or_echoes(k, fx, x, y, z, pan, plain, use, g);
+    event_plain_or_echoes(k, fx, x, y, z, pan, plain, use, g, floor);
     A.alSourcePlay(src[k]);
 }
 

@@ -53,6 +53,77 @@ static const char DEFAULT_TEXT[] =
     "# absorb: the share of the sound taken at a bounce (low, mid, high); transmit: the share passing through\n"
     "# a shut door (low, mid, high; one number: all three bands). step: a footstep on such a floor sounds this many\n"
     "# semitones higher (or lower) than on stone, the original's note. scatter: the share of a bounce that goes every\n"
+    "# way, not as off a mirror (Steam Audio's echoes). echo: how much of a footstep on such a floor goes into the\n"
+    "# room's echoes (1: all, as on stone; a soft floor takes the step's ring). Made from published measurements:\n"
+    "# docs\\SOUND_RESEARCH.md.\n"
+    "# The earlier table (every stone surface rough rock) is acoustics-2026-11-14.txt beside this file.\n"
+    "preset stone   absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.30\n"
+    "preset rock    absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.50\n"
+    "preset brick   absorb 0.03 0.04 0.07  transmit 0.015 0.002 0.001 scatter 0.20\n"
+    "preset marble  absorb 0.01 0.02 0.02  transmit 0.015 0.002 0.001 scatter 0.05\n"
+    "preset plaster absorb 0.12 0.06 0.04  transmit 0.015 0.002 0.001 scatter 0.10\n"
+    "preset wood    absorb 0.11 0.07 0.06  transmit 0.070 0.014 0.005 step 3 scatter 0.10\n"
+    "preset carpet  absorb 0.24 0.69 0.73  transmit 0.00 step -2 scatter 0.60 echo 0.20\n"
+    "preset metal   absorb 0.02 0.02 0.03  transmit 0.018 0.004 0.001 step 7 scatter 0.10\n"
+    "preset water   absorb 0.01 0.01 0.02  transmit 0.00 step -5 scatter 0.05 echo 0.60\n"
+    "preset dirt    absorb 0.15 0.30 0.45  transmit 0.00 step -2 scatter 0.40 echo 0.30\n"
+    "preset hanging absorb 0.03 0.11 0.22  transmit 0.00 scatter 0.50\n"
+    "wall * stone\n"
+    "floor * stone\n"
+    "ceiling * stone\n"
+    "door * wood\n"
+    "# walls: rock (irregular, natural and rough-hewn stone, mossy, cracked or vine-covered)\n"
+    "wall 012 rock\nwall 013 rock\nwall 015 rock\nwall 016 rock\nwall 017 rock\nwall 021 rock\nwall 024 rock\nwall 025 rock\n"
+    "wall 027 rock\nwall 028 rock\nwall 049 rock\nwall 050 rock\nwall 053 rock\nwall 055 rock\nwall 056 rock\nwall 058 rock\n"
+    "wall 060 rock\nwall 061 rock\nwall 145 rock\nwall 146 rock\nwall 148 rock\nwall 151 rock\nwall 152 rock\nwall 154 rock\n"
+    "wall 156 rock\nwall 157 rock\nwall 158 rock\nwall 163 rock\nwall 164 rock\nwall 165 rock\nwall 166 rock\nwall 167 rock\n"
+    "wall 171 rock\nwall 174 rock\nwall 175 rock\nwall 176 rock\n"
+    "wall 030 rock\nwall 031 rock\nwall 032 rock\nwall 033 rock\nwall 036 rock\nwall 037 rock\nwall 042 rock\nwall 066 rock\n"
+    "wall 067 rock\nwall 068 rock\nwall 069 rock\nwall 072 rock\nwall 073 rock\n"
+    "wall 126 rock\nwall 128 rock\nwall 129 rock\nwall 130 rock\nwall 131 rock\nwall 207 rock\nwall 208 rock\n"
+    "# walls: brick, stucco (plaster), marble\n"
+    "wall 084 brick\nwall 085 brick\nwall 089 brick\nwall 096 brick\nwall 097 brick\nwall 143 brick\n"
+    "wall 078 plaster\nwall 082 plaster\nwall 093 plaster\nwall 094 plaster\n"
+    "wall 114 marble\nwall 117 marble\nwall 118 marble\nwall 119 marble\nwall 178 marble\nwall 180 marble\nwall 181 marble\n"
+    "wall 182 marble\nwall 183 marble\nwall 184 marble\nwall 185 marble\nwall 186 marble\nwall 187 marble\nwall 197 marble\n"
+    "wall 199 marble\nwall 200 marble\nwall 201 marble\nwall 203 marble\nwall 204 marble\nwall 205 marble\n"
+    "# floors: marble, rough rock\n"
+    "floor 012 marble\nfloor 013 marble\nfloor 014 marble\nfloor 015 marble\n"
+    "floor 027 rock\nfloor 028 rock\nfloor 029 rock\nfloor 030 rock\nfloor 031 rock\nfloor 036 rock\n"
+    "# walls: finished oak (112 with a grating, 113 with a pipe)\n"
+    "wall 108 wood\nwall 109 wood\nwall 110 wood\nwall 111 wood\nwall 112 wood\nwall 113 wood\n"
+    "# walls: a tapestry, banner or standard hanging on the stone\n"
+    "wall 005 hanging\nwall 022 hanging\nwall 041 hanging\nwall 077 hanging\nwall 081 hanging\nwall 103 hanging\n"
+    "wall 120 hanging\nwall 133 hanging\nwall 172 hanging\n"
+    "wall 006 hanging\nwall 059 hanging\nwall 155 hanging\n"
+    "wall 009 hanging\nwall 010 hanging\nwall 018 hanging\nwall 062 hanging\nwall 091 hanging\nwall 123 hanging\n"
+    "wall 124 hanging\nwall 125 hanging\nwall 159 hanging\n"
+    "# walls: the locked doors of the Abyss (riveted plates)\n"
+    "wall 038 metal\nwall 039 metal\n"
+    "# walls: a waterfall, a lavafall (the whole face), a wall of moss\n"
+    "wall 198 water\nwall 206 water\nwall 138 dirt\n"
+    "# floors: dirt\n"
+    "floor 005 dirt\nfloor 006 dirt\nfloor 007 dirt\nfloor 008 dirt\nfloor 009 dirt\nfloor 010 dirt\nfloor 011 dirt\n"
+    "floor 018 dirt\nfloor 019 dirt\nfloor 020 dirt\nfloor 021 dirt\nfloor 022 dirt\nfloor 035 dirt\n"
+    "floor 037 dirt\nfloor 038 dirt\nfloor 039 dirt\nfloor 040 dirt\n"
+    "# floors: water, a puddle; lava and rivulets of lava (no preset of its own: as water)\n"
+    "floor 016 water\nfloor 017 water\nfloor 032 water\nfloor 033 water\nfloor 034 water\nfloor 002 water\nfloor 003 water\n"
+    "floor 023 water\nfloor 024 water\nfloor 025 water\nfloor 041 water\n"
+    "# floors: a straw bed\n"
+    "floor 042 carpet\n"
+    "# doors by their picture (data\\sprites\\doors): iron, and a stone slab; the rest are planks\n"
+    "door 5 metal\ndoor 6 metal\ndoor 10 metal\ndoor 12 metal\ndoor 9 stone\n"
+    "# doors by their item: the portcullis (shut 0x146, open 0x14E), the secret door (0x147, 0x14F: it is the wall)\n"
+    "door 0x146 metal\ndoor 0x14E metal\ndoor 0x147 stone\ndoor 0x14F stone\n";
+
+/* The table we shipped from 2026-11-19 to 2026-11-28, word for word: a player's acoustics.txt that is still this is
+   given the new one (2026-11-28: floor 3, a puddle, is water; the soft floors' "echo") */
+static const char PREV_TEXT[] =
+    "# acoustics.txt: what the level's surfaces are made of, for the sound (port\\win32\\uwacmat.h has the format).\n"
+    "# Edit freely; delete it to have this table written again. The last matching line wins.\n"
+    "# absorb: the share of the sound taken at a bounce (low, mid, high); transmit: the share passing through\n"
+    "# a shut door (low, mid, high; one number: all three bands). step: a footstep on such a floor sounds this many\n"
+    "# semitones higher (or lower) than on stone, the original's note. scatter: the share of a bounce that goes every\n"
     "# way, not as off a mirror (Steam Audio's echoes). Made from published measurements: docs\\SOUND_RESEARCH.md.\n"
     "# The earlier table (every stone surface rough rock) is acoustics-2026-11-14.txt beside this file.\n"
     "preset stone   absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.30\n"
@@ -171,6 +242,16 @@ const char *uwacmat_default(void) { return earlier ? EARLIER_TEXT : DEFAULT_TEXT
 int uwacmat_count(void) { return npresets; }
 const UwaMaterial *uwacmat_get(int preset) { return preset >= 0 && preset < npresets ? &presets[preset] : NULL; }
 
+float uwacmat_step_echo(const UwaMaterial *m)
+{
+    if (!m) return 1.0f;
+    if (m->echo >= 0) return m->echo;
+    if (!strcmp(m->name, "dirt")) return 0.30f;     /* (the shipped table's, for a player's file without "echo") */
+    if (!strcmp(m->name, "carpet")) return 0.20f;
+    if (!strcmp(m->name, "water")) return 0.60f;
+    return 1.0f;
+}
+
 int uwacmat_for(int kind, int tex)
 {
     if (!npresets || kind < 0 || kind >= KINDS) return -1;
@@ -214,15 +295,15 @@ static const char *line_read(const char *s)
         int used = 0, step = 0, more = 0, got;
         memset(&m, 0, sizeof m);
         if (sscanf(s, " preset %15s absorb %f %f %f transmit %f%n", m.name, &m.absorb[0], &m.absorb[1], &m.absorb[2], &m.transmit[0], &used) != 5 || !used)
-            return "a preset is \"preset NAME absorb LOW MID HIGH transmit LOW MID HIGH [step N]\"";
+            return "a preset is \"preset NAME absorb LOW MID HIGH transmit LOW MID HIGH [step N] [scatter S] [echo E]\"";
         got = sscanf(s + used, " %f %f%n", &m.transmit[1], &m.transmit[2], &more);   /* three bands, or one number for all */
         if (got == 2 && more) used += more;
         else if (got <= 0) m.transmit[1] = m.transmit[2] = m.transmit[0];
         else return "a transmit is one number or three (low, mid, high)";
         if (!in01(m.absorb[0]) || !in01(m.absorb[1]) || !in01(m.absorb[2]) || !in01(m.transmit[0]) || !in01(m.transmit[1]) || !in01(m.transmit[2]))
             return "a preset's numbers run from 0 to 1";
-        m.scatter = -1.0f;
-        for (int k = 0; k < 2 && sscanf(s + used, " %15s", a) == 1; k++) {   /* after the transmit: "step N", "scatter S" */
+        m.scatter = -1.0f, m.echo = -1.0f;
+        for (int k = 0; k < 3 && sscanf(s + used, " %15s", a) == 1; k++) {   /* after the transmit: "step N", "scatter S", "echo E" */
             float sc;
             if (sscanf(s + used, " step %d%n", &step, &more) == 1 && more) {
                 if (step < -24 || step > 24) return "a step runs from -24 to 24";
@@ -230,10 +311,13 @@ static const char *line_read(const char *s)
             } else if (sscanf(s + used, " scatter %f%n", &sc, &more) == 1 && more) {
                 if (!in01(sc)) return "a scatter runs from 0 to 1";
                 m.scatter = sc, used += more;
-            } else return "after the transmit only \"step N\" and \"scatter S\" may follow";
+            } else if (sscanf(s + used, " echo %f%n", &sc, &more) == 1 && more) {
+                if (!in01(sc)) return "an echo runs from 0 to 1";
+                m.echo = sc, used += more;
+            } else return "after the transmit only \"step N\", \"scatter S\" and \"echo E\" may follow";
             more = 0;
         }
-        if (sscanf(s + used, " %c", &extra) == 1) return "after the transmit only \"step N\" and \"scatter S\" may follow";
+        if (sscanf(s + used, " %c", &extra) == 1) return "after the transmit only \"step N\", \"scatter S\" and \"echo E\" may follow";
         m.step = step;
         int at = preset_named(m.name);
         if (at < 0) {
@@ -304,7 +388,7 @@ int uwacmat_load(const char *datadir)
 
 int uwacmat_load_default(void)
 {
-    static char text[sizeof DEFAULT_TEXT > sizeof EARLIER_TEXT ? sizeof DEFAULT_TEXT : sizeof EARLIER_TEXT];
+    static char text[sizeof DEFAULT_TEXT > sizeof EARLIER_TEXT ? sizeof DEFAULT_TEXT : sizeof EARLIER_TEXT];   /* (PREV_TEXT is shorter) */
     const char *t = earlier ? EARLIER_TEXT : DEFAULT_TEXT;
     memcpy(text, t, strlen(t) + 1);
     return text_read(text, earlier ? "the earlier table in the code" : "the table in the code");
@@ -332,6 +416,36 @@ static int file_is(const char *path, const char *text)
     buf[j] = 0;
     return !strcmp(buf, text);
 }
+/* (2026-11-28) a player's own table, edited: floor 3 (a puddle) added as water when no line of the file names it and
+   it has a water preset; 1 added, 0 not needed, -1 not written. The player's lines stay as they are. */
+static int puddle_add(const char *path)
+{
+    static char buf[65536];
+    FILE *f = fopen(path, "rb");
+    size_t len;
+    int r = 0;
+    if (!f) return 0;
+    len = fread(buf, 1, sizeof buf - 1, f);
+    int whole = feof(f);
+    fclose(f);
+    buf[len] = 0;
+    if (!whole) return 0;
+    int crlf = strstr(buf, "\r\n") != NULL, last_nl = len && buf[len - 1] == '\n';
+    if (!text_read(buf, path)) return 0;               /* (a bad file is the player's to mend: left alone) */
+    int water = preset_named("water");
+    if (water >= 0 && !own[UWA_FLOOR][3] && table[UWA_FLOOR][3] != water) {
+        f = fopen(path, "ab");
+        if (!f) { RLOG_E("fx", "acoustics: cannot add to %s: %s", path, rlog_errno()); r = -1; }
+        else {
+            const char *e = crlf ? "\r\n" : "\n";
+            int w = fprintf(f, "%s# floors: a puddle (added 2026-11-28)%sfloor 003 water%s", last_nl ? "" : e, e, e);
+            if (fclose(f) != 0 || w < 0) { RLOG_E("fx", "acoustics: cannot add to %s: %s", path, rlog_errno()); r = -1; }
+            else { RLOG_I("fx", "acoustics: %s: floor 3 (a puddle) added as water", path); r = 1; }
+        }
+    }
+    clear();
+    return r;
+}
 int uwacmat_write_default(const char *datadir)
 {
     char path[600], old[600];
@@ -348,9 +462,14 @@ int uwacmat_write_default(const char *datadir)
         fclose(f);
         /* (2026-11-19) still the earlier table word for word, never edited: the new one in its place (the earlier
            one is acoustics-2026-11-14.txt, just written or already there) */
-        if (!file_is(path, EARLIER_TEXT) || !file_is(old, EARLIER_TEXT)) return 0;
+        if (file_is(path, PREV_TEXT)) {   /* (2026-11-28) the 2026-11-19 table, never edited: the new one */
+            r = text_write(path, DEFAULT_TEXT);
+            if (r > 0) RLOG_I("fx", "acoustics: %s was the 2026-11-19 table: the new one (2026-11-28) written", path);
+            return r;
+        }
+        if (!file_is(path, EARLIER_TEXT) || !file_is(old, EARLIER_TEXT)) return puddle_add(path);
         r = text_write(path, DEFAULT_TEXT);
-        if (r > 0) RLOG_I("fx", "acoustics: %s was the earlier table: the new one (2026-11-19) written; the earlier one is %s", path, old);
+        if (r > 0) RLOG_I("fx", "acoustics: %s was the earlier table: the new one (2026-11-28) written; the earlier one is %s", path, old);
         return r;
     }
     return text_write(path, DEFAULT_TEXT);

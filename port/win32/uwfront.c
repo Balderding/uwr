@@ -1690,7 +1690,7 @@ enum { DN_AUDIO, DN_AC, DN_HIGH, DN_EFX, DN_ALWAYS };   /* positional sound on; 
 static const struct { const char *key; int dflt, lo, hi, step, kind, need; const char *unit; } SOUND_DIALS[] = {
     /*  0 */ {"acoustics_echo_first", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /*  1 */ {"acoustics_echo_level", 5, 0, 60, 1, DK_NUM, DN_HIGH, "%"},
-    /*  2 */ {"acoustics_echo_ms", 2000, 500, 6000, 250, DK_SECONDS, DN_HIGH, ""},
+    /*  2 */ {"acoustics_echo_ms", 1500, 500, 6000, 250, DK_SECONDS, DN_HIGH, ""},   /* (2026-11-29: 2000 rang too long, the user) */
     /*  3 */ {"acoustics_bounces", 0, 0, 64, 4, DK_BOUNCES, DN_HIGH, ""},
     /*  4 */ {"acoustics_scatter", 25, 0, 100, 5, DK_NUM, DN_HIGH, "%"},
     /*  5 */ {"acoustics_decay", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
@@ -1730,7 +1730,7 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 39 */ {"fx_heat_shimmer", 100, 0, 300, 10, DK_NUM, DN_AC, "%"},   /* (uwaudio.c heat_step, volfog.inc uwv_heat_spots) */
     /* 40 */ {"fx_own_step_volume", 100, 0, 200, 10, DK_NUM, DN_AUDIO, "%"},   /* (uwaudio.c own_step_vol, on top of Footstep volume) */
     /* (2026-11-19, the sound review: work\soundreview\REPORT-2026-11-19.md) */
-    /* 41 */ {"acoustics_echo_voices", 16, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},
+    /* 41 */ {"acoustics_echo_voices", 8, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
     /* 42 */ {"acoustics_direct_thread", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 43 */ {"acoustics_steam_speakers", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 44 */ {"acoustics_head", 0, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name) */
@@ -1739,6 +1739,17 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 47 */ {"acoustics_materials", 0, 0, 1, 1, DK_NUM, DN_AC, ""},     /* (the sound started again: the table is read then) */
     /* 48 */ {"acoustics_surround", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},  /* (the sound started again: uwaudio.c hi_channels) */
     /* 49 */ {"fx_feet_below", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},       /* (uwaudio.c own_place) */
+    /* (2026-11-28, the Footsteps tab: work\steps\FINDINGS-2026-11-28.md) */
+    /* 50 */ {"fx_soft_floor_echo", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},  /* (uwaudio.c soft_echo, uwacmat_step_echo) */
+    /* 51 */ {"fx_step_recorded", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},   /* (uwaudio.c rec_on: the recorded takes, uwr\steps) */
+    /* (2026-11-29) the recorded sets by floor: 0 the original's step, 1 to n a set (uwaudio.c REC_SETS, in its order;
+       hi: that row's number of sets) */
+    /* 52 */ {"fx_steps_stone", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
+    /* 53 */ {"fx_steps_rock", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},
+    /* 54 */ {"fx_steps_marble", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},
+    /* 55 */ {"fx_steps_dirt", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
+    /* 56 */ {"fx_steps_water", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},
+    /* 57 */ {"fx_steps_carpet", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1830,6 +1841,8 @@ static void dial_text(int i, char *out, size_t n)
     }
     if (i == 45) snprintf(out, n, "%s", v == 2 ? "Fine (2nd order, 9 channels)" : "Plain (1st order, 4 channels)");
     if (i == 47) snprintf(out, n, "%s", v == 1 ? "Earlier (2026-11-14)" : "Researched (2026-11-19)");
+    if (i == 51) snprintf(out, n, "%s", v ? "Recorded" : "Original");
+    if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
     if (i == 36) {   /* the Roland voices: 32 is the real unit; a change is heard from the next start */
         size_t l = strlen(out);
         if (v == 32 && l < n) snprintf(out + l, n - l, " (original)"), l = strlen(out);
@@ -1968,22 +1981,32 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HRTF, "Headphone 3D sound", 19, "For headphones: each sound is made for your two ears, so it comes from where it is, ahead, behind, above or below. Automatic: on when Windows sees headphones. The value says whether it is working now. Default On."},
     {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
     {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
-    {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart)."},
-    {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 80%."},
-    {MO_DIAL + 49, "Footsteps at your feet", -1, "On: your own footsteps come from below you, where your feet are, as they would. Off: from just in front of you at ear height, as before. Best heard with Headphone 3D sound. Default On."},
-    {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 100%."},
-    {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 50%. Acoustics High only."},
-    {MO_FOOTSTEPS, "Footsteps by floor", 30, "On: steps sound like the floor under them (wood, water, earth, metal). Off: the original's two step sounds."},
     {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound."},
     {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder."},
-    {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 100%."},
+    {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 60%."},
     {MO_ACSIZE, "Map square size", 27, "Metres to a map square: 1.5 to 4.0. Bigger makes every room sound bigger, with longer echoes. The game's own: 2.4."},
     {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
     {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
+    {MO_HEAD, "#Footsteps", -1, ""},
+    {MO_FOOTSTEPS, "Footsteps by floor", 30, "On: steps sound like the floor under them (wood, water, earth, metal). Off: the original's two step sounds."},
+    {MO_DIAL + 51, "Footstep sounds", -1, "Recorded: footsteps recorded on real floors (stone, rough rock, marble, dirt, water, the straw bed), a different take at each step and never the same twice running, a little higher or lower each time. Original: the game's own step, its note moved for the floor. Needs Footsteps by floor. The sounds' makers: THIRD-PARTY-NOTICES.md. Default Recorded."},
+    {MO_DIAL + 52, "Stone floor steps", -1, "The recorded steps on stone floors (dressed blocks, the glowing pathways): a set from a free pack (congusbongus, Kenney or Fantozzi), or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 53, "Rough rock steps", -1, "The recorded steps on rough rock floors: congusbongus's gravel, or Corsica_S's gravel under snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 54, "Marble steps", -1, "The recorded steps on marble floors: congusbongus's tiles, or Fantozzi's stone, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 55, "Dirt steps", -1, "The recorded steps on dirt floors (the start of the game): congusbongus, Kenney's grass or Fantozzi's sand, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 56, "Water steps", -1, "The recorded steps in water and puddles (and on lava): congusbongus, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 57, "Straw bed steps", -1, "The recorded steps on the straw bed (straw on a dirt floor): Kenney's grass, Kenney's carpet or Kenney's snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 50, "Soft floors echo less", -1, "On: a step on dirt, the straw bed or water sends little of itself into the room's echo, as on a real soft floor: a dull step does not set the rock ringing. Off: steps on every floor echo as on stone. Acoustics High only. Default On."},
+    {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 80%."},
+    {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 100%."},
+    {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 50%. Acoustics High only."},
+    {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart)."},
+    {MO_DIAL + 49, "Footsteps at your feet", -1, "On: your own footsteps come from below you, where your feet are, as they would. Off: from just in front of you at ear height, as before. Best heard with Headphone 3D sound. Default On."},
+    {MO_DIAL + 27, "Own footsteps plain", -1, "On: your own footsteps play untouched: no echo, floor sound, 3D or muffling. For comparing by ear. Default Off."},
     {MO_HEAD, "#Sound tuning", -1, ""},
     {MO_ROOMINFO, "Room measured here", -1, "Information only: how long this room echoes (low / middle / high notes) and how far sound travels between its walls."},
     {MO_DIAL + 35, "Fast echo rays", -1, "On: the echoes' sound rays are traced by Intel's Embree on several threads, about six times quicker. Off: Steam Audio's own, on two. Default On."},
-    {MO_DIAL + 41, "Sounds with echoes", -1, "How many sounds at once have their own echoes: 1 to 32. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More costs processor time. Default 16."},
+    {MO_DIAL + 41, "Sounds with echoes", -1, "How many sounds at once have their own echoes: 1 to 32. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More costs processor time, and many echoes at once sound strong. Default 8."},
     {MO_DIAL + 42, "Muffling on its own thread", -1, "On: Steam Audio's muffling and sound paths are worked out on a thread of their own, so the sound is never late waiting for them. Off: worked out while the sound is mixed, as before. Default On."},
     {MO_DIAL + 43, "Steam Audio on speakers", -1, "On: with speakers (no Headphone 3D) Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the speakers. Off: speakers get OpenAL's sound, as before. Default On."},
     {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
@@ -2002,14 +2025,13 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 28, "Music in the menu", -1, "On: the music plays on while this menu is open and while a new level is being built. Off: it stops with the paused game. Default On."},
     {MO_DIAL + 39, "Heat shimmer", -1, "A sound heard through the hot air over a fire, lava or a blast flickers a little, the high notes most, as real hot air bends sound. 0% off, 100% as real, up to 300%. Default 100%."},
     {MO_DIAL + 38, "Loudness limiter", -1, "On: when many loud sounds land at once, the effects are turned down for that moment instead of crackling. Quieter moments are untouched. Off: the sound can crackle at its loudest. Default On."},
-    {MO_DIAL + 27, "Own footsteps plain", -1, "On: your own footsteps play untouched: no echo, floor sound, 3D or muffling. For comparing by ear. Default Off."},
     {MO_DIAL + 34, "Roland's own reverb", -1, "The Roland adds a small room echo to every effect. Automatic: off while Acoustics adds the real room's. On: always."},
     {MO_DIAL + 26, "Effects interrupt music", -1, "On: as the original, each sound effect cuts notes out of the music. Off (the default): the music plays whole."},
     {MO_DIAL + 33, "Furniture in the sound", -1, "On: tables, barrels, chests, pillars and boulders block and reflect sound, each by its material. Off: empty rooms."},
     {MO_DIAL + 25, "Doorways their real size", -1, "On: for sound, a doorway is a narrow opening in a wall. Off: an open door leaves its whole square open. Default On."},
     {MO_DIAL + 0, "Echoes at once", -1, "On: a new sound echoes at once, with the echo of where you stand until its own is ready. Off: echoes can come late."},
     {MO_DIAL + 1, "Echo strength", -1, "How loud echoes are next to the sound itself: 0% to 60%. Reverb level then scales them. Default 5%."},
-    {MO_DIAL + 2, "Longest echo", -1, "The longest an echo may ring: 0.5 to 6 seconds. A change starts the echoes again. Default 2 s."},
+    {MO_DIAL + 2, "Longest echo", -1, "The longest an echo may ring: 0.5 to 6 seconds. A change starts the echoes again. Default 1.5 s."},
     {MO_DIAL + 3, "Echo bounces", -1, "How often a sound ray bounces before it is dropped: 4 to 64. Too few cuts echoes short. Default: As Echo detail."},
     {MO_DIAL + 4, "Wall roughness", -1, "How much of each bounce scatters every way instead of reflecting as off a mirror: 0% to 100%. Default 25%."},
     {MO_DIAL + 46, "Roughness by material", -1, "On: each material scatters as it would (rough rock and cloth a lot, marble, metal and water hardly), as acoustics.txt says; Wall roughness for any it does not. Off: Wall roughness for all. Default On."},
@@ -2199,12 +2221,21 @@ static const PresetRow PR_E_ON[] = { {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {M
 /* (Positional sound and Acoustics last: the rows above them are shown only while those are on) */
 static const PresetRow PR_SOUND[] = {
     {MO_MUSVOL, "100%", 1}, {MO_FXVOL, "100%", 1}, {MO_HRTF, "On"}, {MO_PANFIX, "Corrected"}, {MO_HEARRANGE, "Original (6 tiles)"},
-    {MO_FEETSPREAD, "Original"}, {MO_STEPVOL, "80%"}, {MO_STEPECHO, "50%"}, {MO_FOOTSTEPS, "On"}, {MO_ECHOQ, "Medium (2,048 rays)"},
-    {MO_ACWET, "100%"}, {MO_ACSIZE, "2.4 m a tile"}, {MO_ACOCCL, "100%"}, {MO_ACDETOUR, "On"}, {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"},   /* (as the game comes, settings.txt) */
+    {MO_ECHOQ, "Medium (2,048 rays)"},
+    {MO_ACWET, "60%"}, {MO_ACSIZE, "2.4 m a tile"}, {MO_ACOCCL, "100%"}, {MO_ACDETOUR, "On"}, {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"},   /* (as the game comes, settings.txt) */
 };
 static const PresetRow PR_S_ORIGINAL[] = { {MO_FXAUDIO, "Off"} };
 static const PresetRow PR_S_POSITIONAL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "On"} };
 static const PresetRow PR_S_FULL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"}, {MO_HRTF, "On"} };
+/* (2026-11-28) the Footsteps tab: Footsteps by floor first (Footstep sounds needs it); Original: the 1992 game's two
+   steps on every floor, echoing as on stone */
+static const PresetRow PR_FOOTSTEPS[] = {
+    {MO_FOOTSTEPS, "On"}, {MO_DIAL + 51, "Recorded"}, {MO_DIAL + 52, "congusbongus"}, {MO_DIAL + 53, "congusbongus (gravel)"},
+    {MO_DIAL + 54, "congusbongus (tiles)"}, {MO_DIAL + 55, "congusbongus"}, {MO_DIAL + 56, "congusbongus"}, {MO_DIAL + 57, "Kenney (grass)"},
+    {MO_DIAL + 50, "On"}, {MO_STEPVOL, "80%"}, {MO_DIAL + 40, "100%"},
+    {MO_STEPECHO, "50%"}, {MO_FEETSPREAD, "Original"}, {MO_DIAL + 49, "On"}, {MO_DIAL + 27, "Off"},
+};
+static const PresetRow PR_F_ORIGINAL[] = { {MO_FOOTSTEPS, "Off"}, {MO_DIAL + 51, "Original"}, {MO_DIAL + 50, "Off"} };
 static const PresetRow PR_CONTROLS[] = { {MO_MOUSE, "1.0"} };
 /* (the level first: the parts' rows are shown from their level up. With nothing in the settings the game starts at
    Devious: main.c's smart-hunting on; every part on: cunning.c; 2 hunters a level: hunter.c; uwmindhost.c's tuning) */
@@ -2228,6 +2259,7 @@ static const struct { const char *tab, *name; const PresetRow *rows; int n; } TA
     {"Effects", "Default", PR(PR_EFFECTS)}, {"Effects", "All off", PR(PR_E_OFF)}, {"Effects", "All on", PR(PR_E_ON)},
     {"Sound", "Default", PR(PR_SOUND)}, {"Sound", "Original", PR(PR_S_ORIGINAL)}, {"Sound", "Positional", PR(PR_S_POSITIONAL)},
     {"Sound", "Full", PR(PR_S_FULL)},
+    {"Footsteps", "Default", PR(PR_FOOTSTEPS)}, {"Footsteps", "Original", PR(PR_F_ORIGINAL)},
     {"Controls", "Default", PR(PR_CONTROLS)},
     {"AI", "Default", PR(PR_AI)}, {"AI", "Original", PR(PR_AI_ORIGINAL)}, {"AI", "Devious", PR(PR_AI_DEVIOUS)},
     {"AI", "Monstrous", PR(PR_AI_MONSTROUS)},
@@ -2290,7 +2322,7 @@ static int tab_preset_now(int t, const char **val)
     if (tab_is_vol(t)) return n ? V.vol_preset(-1) : -1;
     if (tab_is_dials(t)) {
         dials_load();
-        for (int i = 0; i < SOUND_NDIALS; i++) if (dial_shown(i) && dial_val[i] != SOUND_DIALS[i].dflt) return -1;
+        for (int i = 0; i < SOUND_NDIALS; i++) if (dial_shown(i) && menu_tab_of(MO_DIAL + i) == t && dial_val[i] != SOUND_DIALS[i].dflt) return -1;
         return 0;
     }
     for (int k = 0; k < n; k++) {
@@ -3117,7 +3149,7 @@ static void tab_preset_apply(int k)
         int again = 0, any = 0;
         dials_load();
         for (int i = 0; i < SOUND_NDIALS; i++) {
-            if (!dial_shown(i) || dial_val[i] == SOUND_DIALS[i].dflt) continue;
+            if (!dial_shown(i) || menu_tab_of(MO_DIAL + i) != t || dial_val[i] == SOUND_DIALS[i].dflt) continue;   /* (its own tab's dials) */
             dial_val[i] = SOUND_DIALS[i].dflt, any = 1;
             fx_setting_save(SOUND_DIALS[i].key, dial_val[i]);
             if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48) again = 1;   /* (the Roland's own reverb, the echoes' ray tracer, the limiter: started again, as dial_step) */

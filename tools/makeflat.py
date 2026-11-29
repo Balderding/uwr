@@ -56,6 +56,8 @@ for d in ('dlss', 'bin', 'roms', 'fonts', 'freefonts') + (('llm',) if '--llm' in
 OURS = os.path.join(OUT, 'uwr')
 for d in ('laigter', 'upscaled', 'sfx', 'lights', 'newsprites'):
     if os.path.isdir(os.path.join(OLD, 'data', d)): tree(os.path.join(OLD, 'data', d), os.path.join(OURS, d))
+# the recorded footsteps (2026-11-28, tools\make_steps.py; their makers in THIRD-PARTY-NOTICES.md): from the repository
+if os.path.isdir(os.path.join(HERE, 'sounds', 'steps')): tree(os.path.join(HERE, 'sounds', 'steps'), os.path.join(OURS, 'steps'))
 # the player's own (settings, keys, the home with its saves): given once and never written over, the flat folder's are
 # the player's from then on. The home is taken only when the flat folder has none yet. Its uw1port.cfg goes without
 # the two remembered paths (data=, mt32-roms=: the old folder's own; the flat folder finds its own game and roms)

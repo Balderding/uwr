@@ -57,4 +57,11 @@ int  uwaudio_init_loopback(const char *bindir, const char *datadir, int rate);
 int  uwaudio_render(short *stereo, int frames);   /* interleaved left, right; 1 ok */
 int  uwaudio_error(void);                         /* alGetError (0: none) */
 int  uwaudio_playing(void);                       /* sources playing now */
+/* (2026-11-29) the recorded footsteps' rows by floor (the Esc menu's Footsteps tab): how many rows, the sets of row r
+   (its value 0 the original's step, 1 to n a set), set v's name ("Original" for 0), and the row's settings.txt key */
+int uwaudio_step_rows(void);
+int uwaudio_step_sets(int row);
+const char *uwaudio_step_set_name(int row, int v);
+const char *uwaudio_step_key(int row);
+
 #endif
