@@ -39,6 +39,14 @@ def is_handoff(p):
     n = p.rsplit('/', 1)[-1].lower()
     return n.startswith('handoff') and n.endswith('.md')
 
+def steps_credited(files):
+    """(2026-11-28) the recorded footsteps go up only with their makers' names: sounds/steps/CREDITS.txt, and the
+    section in THIRD-PARTY-NOTICES.md; the export stops otherwise"""
+    if not any(p.startswith('sounds/steps/') and p.endswith('.wav') for p in files): return
+    if 'sounds/steps/CREDITS.txt' not in files: sys.exit('uwr_export.py: refused: sounds/steps has takes but no CREDITS.txt')
+    if b'## The recorded footsteps' not in files.get('THIRD-PARTY-NOTICES.md', b''):
+        sys.exit('uwr_export.py: refused: THIRD-PARTY-NOTICES.md has no section for the recorded footsteps')
+
 def from_head(repo, paths, prefix, files):
     """paths at git HEAD of repo into files {rel: bytes}"""
     for i in range(0, len(paths), 200):
@@ -53,6 +61,7 @@ def main():
     added = git(EXH, 'diff', '--diff-filter=A', '--name-only', UPSTREAM, 'HEAD').decode('utf-8').splitlines()
     added = [p for p in added if not is_handoff(p)]
     from_head(EXH, added, 'underworld-exhumed/', files)
+    steps_credited(files)
     gi = files.get('.gitignore', b'')
     if b'HANDOFF*.md' not in gi:
         files['.gitignore'] = gi.rstrip(b'\r\n') + b'\nHANDOFF*.md\n'

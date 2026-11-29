@@ -84,3 +84,34 @@ setting is on, and runs without it. Both are kept outside the repository, unpack
   constants port\win32\uwsteam.c is compiled against; phonon.dll itself is loaded at run time by that file, for
   "Acoustics: High", fx_acoustics 2).
 tools\makedist.py copies the two DLLs (and those licence files) into dist\UW1\bin.
+
+## The recorded footsteps (CC BY 3.0 and CC0): sounds\steps, the Esc menu's "Footstep sounds: Recorded"
+The takes in sounds\steps\<floor>\NN.wav (shipped as uwr\steps\) were cut, levelled and resampled to mono 16-bit
+44.1 kHz by tools\make_steps.py from two free packs (2026-11-28); sounds\steps\SOURCES.txt names the pack file of each
+take. Changes: cut to the one step, faded at its ends, its loudness brought to the set's; the game plays each at
+three pitches (4% apart).
+- "Footsteps on different surfaces", collected and mastered by congusbongus for C-Dogs SDL,
+  https://opengameart.org/content/footsteps-on-different-surfaces (footsteps.zip, SHA-256
+  542564e7f6b3a0b89a0d08542438e030e77a46303855fe5bf1644a48185861e9), each folder from these Freesound sounds:
+  - stone (the pack's boots): "footstep-concrete.wav" by swuing, https://freesound.org/people/swuing/sounds/38873/,
+    CC BY 3.0;
+  - marble (tile): "footstep-concrete.wav" by swuing (as above) and "Squeaky footstep.wav" by ceberation,
+    https://freesound.org/people/ceberation/sounds/235524/, CC BY 3.0;
+  - dirt (grass): "footstep-grass.wav" by swuing, https://freesound.org/people/swuing/sounds/38874/, CC BY 3.0;
+  - water: "Water Footsteps" by EminYILDIRIM, https://freesound.org/people/EminYILDIRIM/sounds/608663/, and
+    "footstep-concrete.wav" by swuing, CC BY 3.0;
+  - wood: "footstep-wood.wav" by swuing, https://freesound.org/people/swuing/sounds/38876/, CC BY 3.0;
+  - metal: "fboots on aluminum ladder 01" by Eelke, https://freesound.org/people/Eelke/sounds/462598/, CC BY 3.0;
+  - rock (gravel): "Pack: Gravel Footsteps" by Ali_6868, https://freesound.org/people/Ali_6868/packs/21608/, CC0.
+  CC BY 3.0: https://creativecommons.org/licenses/by/3.0/
+- "Impact Sounds" 1.0 by Kenney (www.kenney.nl), https://kenney.nl/assets/impact-sounds (kenney_impact-sounds.zip,
+  SHA-256 029d734af1582474edf3a694d1b0cebc97c1c152f2f39fa34d4c2bafc5de77f8), CC0
+  (https://creativecommons.org/publicdomain/zero/1.0/): the straw bed (footstep_carpet_000 to 004) and, as other sets
+  (2026-11-29), stone\kenney (footstep_concrete), dirt\kenney (footstep_grass), carpet\kenney-snow (footstep_snow), carpet\kenney-grass (footstep_grass, the straw bed's default).
+- (2026-11-29, other sets) "Fantozzi's Footsteps (Grass/Sand & Stone)" by Fantozzi, published by qubodup,
+  https://opengameart.org/content/fantozzis-footsteps-grasssand-stone, CC0: stone\fantozzi and marble\fantozzi
+  (Fantozzi-Stone), dirt\fantozzi (Fantozzi-Sand).
+- (2026-11-29, another set) "42 Snow and Gravel Footsteps": snow steps recorded by Corsica_S (Freesound sounds 28661
+  and 28662, released under CC0 with the recordist's permission), extracted and published by Iwan Gabovitch
+  (qubodup), https://opengameart.org/content/42-snow-and-gravel-footsteps, CC0: rock\corsica (the first 16).
+The Esc menu's rows by floor (Stone floor steps, Dirt steps, ...) choose among these sets.

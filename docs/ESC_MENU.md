@@ -21,7 +21,7 @@ The game is paused while the menu is open. At the foot of the menu the row you a
 value in full, and under it what the row does (up to three lines).
 
 **Tabs.** The rows are sorted into tabs, one for each section of this page: Game, Display, Graphics, Sprites, Effects,
-Fog and smoke, Sound, Sound tuning, Controls, Keys, AI and Enhancements. Their names stand in a strip under the title, on one or two lines;
+Fog and smoke, Sound, Footsteps, Sound tuning, Controls, Keys, AI and Enhancements. Their names stand in a strip under the title, on one or two lines;
 the open tab is the one in gold with a gold bar under it, and only its rows are listed. A tab that has nothing to
 show at the moment is left out of the strip. The menu opens on the tab you were on last, until you close the game.
 
@@ -55,11 +55,13 @@ passed over.
 | | Heavy | Fog and smoke twice as thick, and more of both given off. |
 | | Faster | Coarser, smaller and cheaper: fewer cells, a shorter reach, fewer pressure passes and view steps, light refreshed a quarter at a time, no self-shadowing. |
 | | Finest | Finer and wider: more cells, a longer reach, more pressure passes and view steps, two light rays a cell. |
-| Sound | Default | Music and Sound volume 100%, Positional sound On, Acoustics High (as the game comes), and every other row of the tab at its default (Headphone 3D sound On, Effects' sides Corrected, Hearing range Original, Footstep width Original, Footstep volume 80%, Footstep echo 50%, Footsteps by floor On, Echo detail Medium, Reverb level 100%, Map square size 2.4 m, Muffling by walls 100%, Sound round corners On). |
+| Sound | Default | Music and Sound volume 100%, Positional sound On, Acoustics High (as the game comes), and every other row of the tab at its default (Headphone 3D sound On, Effects' sides Corrected, Hearing range Original, Echo detail Medium, Reverb level 60%, Map square size 2.4 m, Muffling by walls 100%, Sound round corners On). |
 | | Original | Positional sound Off: the game's own plain sound. |
 | | Positional | Positional sound On and Acoustics On. |
 | | Full | Positional sound On, Acoustics High, Headphone 3D sound On. |
-| Sound tuning | Default | Every dial that is shown back at the default its row names. |
+| Footsteps | Default | Footsteps by floor On, Footstep sounds Recorded, each floor's steps its first set, Soft floors echo less On, Footstep volume 80%, Your own footsteps 100%, Footstep echo 50%, Footstep width Original, Footsteps at your feet On, Own footsteps plain Off. |
+| | Original | As Default, with Footsteps by floor Off, Footstep sounds Original and Soft floors echo less Off: the 1992 game's two step sounds on every floor. |
+| Sound tuning | Default | Every dial of the tab that is shown back at the default its row names. |
 | Controls | Default | Mouse sensitivity 1.0. |
 | Keys | (no presets) | Its own **Default keys** row puts every command back on the key it came with. |
 | AI | Default | Creature AI Devious, every part's row On, AI messages On, Level hunters 2 a level, Decisions by Rules, Model answers by Scoring, Model questions 20 a second, Model answer too old 3 s, Model unloaded after 10 min. |
@@ -385,7 +387,7 @@ The sound rows build on each other. It helps to know the three levels before rea
    sound device, with only a little left and right. With it, every effect is placed in the 3D world by OpenAL
    Soft, so it comes from where it happens and fades with distance. It works with the Roland MT-32 as the music
    and effects device, because the effects are the Roland's own sounds, rendered once and then placed. Rows that
-   belong to this level: Headphone 3D sound, Effects' sides, Hearing range, the Footstep rows, the two Loudness
+   belong to this level: Headphone 3D sound, Effects' sides, Hearing range, the Footsteps tab, the two Loudness
    rows.
 2. **Acoustics On.** The level's walls now matter. A few dozen sound rays measure the room round you (how big
    it is, how far apart its surfaces are), and a reverb is set to match, so a hall rings longer than a
@@ -397,7 +399,7 @@ The sound rows build on each other. It helps to know the three levels before rea
    traces thousands of sound rays from each sound through the level and builds that sound's own echoes from the
    surfaces they hit. With headphones it can also make the sound itself for your two ears (binaural sound),
    work out what walls and doors let through by their material (occlusion), and bring a hidden sound to you
-   along the real routes through the level (pathing). Rows: Echo detail, Footstep echo, and under Sound tuning
+   along the real routes through the level (pathing). Rows: Echo detail, the Footsteps tab's Footstep echo and Soft floors echo less, and under Sound tuning
    every row that names Steam Audio or echoes.
 
 If a level cannot start (no sound device, or a missing library), the game falls back to the level below and
@@ -417,18 +419,35 @@ plays on.
 | **Headphone 3D sound** | On (default), Off, Automatic | For headphones. Ordinary stereo can only say left or right; this filters each sound the way your head and ears would (an "HRTF"), so you can also tell ahead from behind, above from below. Automatic turns it on when the system reports headphones. Leave it Off for loudspeakers. The value also says whether it is **working now** (what the sound device made of it): "working now", "not in use now", or "this output cannot" (surround speakers, for one). The log says the same: `fx: HRTF on (Built-In HRTF)`. | Positional sound. |
 | **Effects' sides** | Corrected (default) / As the MT-32 plays them | The Roland MT-32 swaps left and right, so the original's effects came out on the wrong side. Corrected puts each sound on its true side. | |
 | **Hearing range** | Original (6 tiles), 9, 12, 16 or 24 tiles | How far away a sound can be heard. A sound is at full strength within one tile and fades evenly to nothing at the range. | Positional sound. |
-| **Footstep width** | Middle, then 50% to 800% in steps of 50; 100% reads Original | How far to the left and right your own two feet sound. Original is the game's own, barely apart. Middle puts both in the centre. 400% is half-way to each side. | Positional sound. |
-| **Footstep volume** | Off, or 10% to 200% in steps of 10. Default 80% | How loud footsteps are, yours and the creatures', next to the other sounds. | Positional sound. |
-| **Your own footsteps** | 0% to 200% in steps of 10. Default 100% | How loud your own footsteps are, on top of Footstep volume, so you can turn yours down and leave the creatures' as they are. 0% silences your own steps. | Positional sound. |
-| **Footsteps at your feet** | On (default) / Off | Your own footsteps come from below you, where your feet are (about 1.3 m under your ears, a little ahead), so with Headphone 3D sound they sound under you. Off: from just in front of you at ear height, as before 2026-11-19. | Positional sound. |
-| **Footstep echo** | Off, or 10% to 200% in steps of 10. Default 50% | How strongly footsteps echo in the room, next to other sounds' echoes. | Acoustics High. |
-| **Footsteps by floor** | On (default) / Off | On, a step sounds like the floor under it: wood, water, earth, metal and so on. Stone keeps the original's sound. Off, the original's two step sounds everywhere. | Positional sound. |
 | **Acoustics** | Off, On, High | Levels 2 and 3 above. | Positional sound. |
 | **Echo detail** | Low (1,024 rays), Medium (2,048, default), High (4,096), Very high (8,192) | How many sound rays Steam Audio traces, and with them how many times each may bounce (8, 16, 32 or 64). More gives smoother echoes and costs more processor time. | Acoustics High. |
-| **Reverb level** | Off, or 10% to 200% in steps of 10. Default 100% | How loud the rooms' echo is, at either Acoustics level. Off leaves the muffling alone. | Acoustics On or High. |
+| **Reverb level** | Off, or 10% to 200% in steps of 10. Default 60% (100% until 2026-11-29: it echoed too strongly) | How loud the rooms' echo is, at either Acoustics level. Off leaves the muffling alone. | Acoustics On or High. |
 | **Map square size** | 1.5 to 4.0 metres a tile, steps of 0.1. Default 2.4 | How many metres one square of the map counts as for sound. The rays measure rooms in these squares, so a bigger square makes every room bigger and its echo longer. 2.4 m is the game's own 8 feet. | Acoustics On or High. |
 | **Muffling by walls** | Off, or 10% to 100% in steps of 10. Default 100% | How much rock and shut doors quieten and dull a sound behind them. Off leaves the reverb alone. | Acoustics On or High. |
 | **Sound round corners** | On (default) / Off | A sound round a corner is heard from the opening it comes through, along the way a person would walk, and not straight through the rock. | Acoustics On or High. |
+
+## Footsteps
+
+Every row for the footsteps, yours and the creatures' (until 2026-11-28 they were on the Sound and Sound tuning tabs;
+the settings are the same, so earlier choices are kept). The rows need Positional sound.
+
+| Row | Values | What it does | Needs |
+| --- | --- | --- | --- |
+| **Footsteps by floor** | On (default) / Off | On, a step sounds like the floor under it: wood, water, earth, metal and so on. Stone keeps the original's sound. Off, the original's two step sounds everywhere. | Positional sound. |
+| **Footstep sounds** | Recorded (default) / Original | Recorded: footsteps recorded on real floors, one set for each kind of floor (stone, rough rock, marble, dirt, water and puddles, the straw bed). Each step is a different take, never the same one twice running, and a little higher or lower each time, as real steps are. Original: the game's own step, its note moved for the floor. A sound file of your own for a floor (uwr\sfx\001-dirt.wav and the like) still comes first. The sounds' makers and licences are in THIRD-PARTY-NOTICES.md. | Footsteps by floor. |
+| **Stone floor steps** | congusbongus (default), Kenney, Fantozzi, Original | The recorded steps on stone floors (dressed blocks, the glowing pathways). Original: the game's own step on that floor only. | Footstep sounds Recorded. |
+| **Rough rock steps** | congusbongus (gravel, default), Corsica_S (gravel under snow), Original | The recorded steps on rough rock floors. | Footstep sounds Recorded. |
+| **Marble steps** | congusbongus (tiles, default), Fantozzi (stone), Original | The recorded steps on marble floors. | Footstep sounds Recorded. |
+| **Dirt steps** | congusbongus (default), Kenney (grass), Fantozzi (sand), Original | The recorded steps on dirt floors, as at the start of the game. | Footstep sounds Recorded. |
+| **Water steps** | congusbongus (default), Original | The recorded steps in water and puddles (and on lava). | Footstep sounds Recorded. |
+| **Straw bed steps** | Kenney (grass, default), Kenney (carpet), Kenney (snow), Original | The recorded steps on the straw bed; straw lies on a dirt floor, so grass is the default. | Footstep sounds Recorded. |
+| **Soft floors echo less** | On (default) / Off | A step on dirt, the straw bed or water sends only a part of itself into the room's echo (dirt 30%, straw 20%, water 60%: acoustics.txt's "echo"), as on a real soft floor, where a step is a dull sound that hardly sets the rock ringing. Off: steps on every floor echo as on stone. | Acoustics High, Footsteps by floor. |
+| **Footstep volume** | Off, or 10% to 200% in steps of 10. Default 80% | How loud footsteps are, yours and the creatures', next to the other sounds. | Positional sound. |
+| **Your own footsteps** | 0% to 200% in steps of 10. Default 100% | How loud your own footsteps are, on top of Footstep volume, so you can turn yours down and leave the creatures' as they are. 0% silences your own steps. | Positional sound. |
+| **Footstep echo** | Off, or 10% to 200% in steps of 10. Default 50% | How strongly footsteps echo in the room, next to other sounds' echoes. | Acoustics High. |
+| **Footstep width** | Middle, then 50% to 800% in steps of 50; 100% reads Original | How far to the left and right your own two feet sound. Original is the game's own, barely apart. Middle puts both in the centre. 400% is half-way to each side. | Positional sound. |
+| **Footsteps at your feet** | On (default) / Off | Your own footsteps come from below you, where your feet are (about 1.3 m under your ears, a little ahead), so with Headphone 3D sound they sound under you. Off: from just in front of you at ear height, as before 2026-11-19. | Positional sound. |
+| **Own footsteps plain** | On / Off (default) | Your own footsteps exactly as the Roland plays them: no echo, no floor sound, no placing for headphones, no muffling. A way to compare by ear with everything else left on. |
 
 ## Sound tuning
 
@@ -451,7 +470,6 @@ ear. Most players never need them. Each is heard at once.
 | --- | --- | --- |
 | **Heat shimmer** | 0% to 300%, steps of 10. Default 100% | Hot air is uneven, and sound travels faster through its warmer pockets, so a sound that crosses the rising air over a fire, lava or a blast is bent this way and that and flickers a little in loudness, the high notes most. The hot places are the ones the fog and smoke use (flames, lava, blasts, at the Fog and smoke page's temperatures), whether the fog and smoke are shown or not. A sound only ever dips (by up to about 4.5 dB in the high notes through a campfire's plume at 100%), never gets louder; your own sounds and a sound whose fire is its own source are left alone. 0% turns it off. Fog and smoke themselves are not added: damp air and smoke change nothing you could hear over a dungeon's distances. Shown while Acoustics is on. |
 | **Loudness limiter** | On (default) / Off | OpenAL's own limiter on everything our positional sound plays. With it off, a moment where many loud sounds land together can add up past full scale, and on a sound card that takes float samples (as most do now) Windows then cuts the peaks flat, which you hear as a crackle. On, the whole is turned down for that moment instead; below full scale it does nothing at all. The sound starts again when you change it, which takes a moment. |
-| **Own footsteps plain** | On / Off (default) | Your own footsteps exactly as the Roland plays them: no echo, no floor sound, no placing for headphones, no muffling. A way to compare by ear with everything else left on. |
 | **Roland's own reverb** | Automatic (default) / On / Off | The Roland sound module adds a small room echo of its own to every sound effect. Automatic turns it off while Acoustics is On or High, because the game then adds the echo of the real room you stand in; with Acoustics off it stays, as in the original. On keeps it always, Off never. The effects are made again when you change it, which takes a moment. |
 | **Effects interrupt music** | On / Off (default) | The original took a music channel for every sound effect, so notes of the tune went missing while you walked or fought. Off, the music plays whole, because the positional sound plays the effects. On is the original's behaviour. |
 | **Loudness, speakers** | 25% to 1000%, steps of 5. Default 215% | The loudness of the positional sound against the game's own mix, when Headphone 3D sound is off. |
@@ -490,7 +508,7 @@ These shape the OpenAL reverb of level 2. At High the echoes come from Steam Aud
 | Row | Values | What it does |
 | --- | --- | --- |
 | **Fast echo rays** | On (default) / Off | The sound rays behind the echoes are traced by Intel's Embree, which comes inside Steam Audio, on several of the processor's threads at once (a quarter of them, 2 to 8): about six times quicker than Steam Audio's own ray tracer on two threads, which Off goes back to. The echoes are the same either way; quicker, they follow you more closely and leave the processor freer. Steam Audio is started again when you change it, which takes a moment. |
-| **Sounds with echoes** | 1 to 32 sounds. Default 16 | How many sounds at once have echoes of their own. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More echoes cost processor time; fewer leaves the processor freer. |
+| **Sounds with echoes** | 1 to 32 sounds. Default 8 (as the 11-17 release; 16 from 11-19 to 11-29) | How many sounds at once have echoes of their own. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More echoes cost processor time; fewer leaves the processor freer. |
 | **Muffling on its own thread** | On (default) / Off | Steam Audio's muffling and sound paths are worked out on a thread of their own, every 8 ms, so the sound is never late waiting for them (they took about a quarter of each block's time in the mixing). Off: worked out while the sound is mixed, as before. |
 | **Steam Audio on speakers** | On (default) / Off | With speakers or Headphone 3D off: Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the two speakers. Off: speakers get OpenAL's sound and our own muffling, as before (the echoes stay Steam Audio's either way). |
 | **Surround speakers** | On (default) / Off | With 4, 5.1 or 7.1 speakers (as Windows is set up): Steam Audio's sound and echoes are mixed for every speaker around you, so a sound behind you comes from behind. Off: they come from the front two only, as before. The game's other sounds use every speaker either way. Headphones are not changed: they keep the 3D sound made for two ears. The sound starts again when you change it. |
@@ -504,7 +522,7 @@ These shape the OpenAL reverb of level 2. At High the echoes come from Steam Aud
 | **Sound source size** | 5 to 300 cm, steps of 5. Default 50 | How big a sound's source counts as for the muffling rays. Bigger, and a sound fades more gradually as it passes behind a corner. |
 | **Echoes at once** | On (default) / Off | A new sound's echoes start with it, using the echoes of the place where you stand until its own have been worked out. Off, they wait for their own and can come late. |
 | **Echo strength** | 0% to 60%. Default 5% | How loud the echoes are against the sound itself, before Reverb level scales them. |
-| **Longest echo** | 0.5 to 6 s, steps of 0.25. Default 2 s | The longest an echo can ring. A change starts the echoes again. |
+| **Longest echo** | 0.5 to 6 s, steps of 0.25. Default 1.5 s (2 s until 2026-11-29) | The longest an echo can ring. A change starts the echoes again. |
 | **Echo bounces** | As Echo detail (default), or 4 to 64 in steps of 4 | How many times a sound ray bounces before it is dropped. Too few and an echo stops short. "As Echo detail" takes 8, 16, 32 or 64 from that row. |
 | **Wall roughness** | 0% to 100%, steps of 5. Default 25% | How much of each bounce scatters in every direction and not as off a mirror. |
 | **Roughness by material** | On (default) / Off | Each material scatters its echoes as it would: rough rock, dirt and cloth a lot, dressed stone and brick less, marble, metal and water hardly at all (`acoustics.txt`'s `scatter`). Wall roughness is used for any material without its own. Off: Wall roughness for every surface, as before. |

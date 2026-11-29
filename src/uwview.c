@@ -110,7 +110,7 @@ static int fx_hrtf_set = 1, fx_panfix_set = 1;
  * reverb's level, a percentage), acoustics_tile_m (the metres a tile: the rooms' size), acoustics_occlusion (the
  * muffling by walls, a percentage) */
 static int vol_setting(const char *key, float v);   /* the fog and smoke's rows (volfog.inc) */
-static int ac_wet_set = 100, ac_occl_set = 100, ac_detour_set = 1;   /* (acoustics_detour: sound round corners) */
+static int ac_wet_set = 60, ac_occl_set = 100, ac_detour_set = 1;   /* (acoustics_detour: sound round corners; acoustics_wet 60 since 2026-11-29: 100 echoed too strongly, the user) */
 static float ac_tile_set = 2.4f;
 static int fx_range_set = 6, fx_feet_set = 100, ac_quality_set = 1;   /* fx_hear_range (tiles), fx_feet_spread (%), acoustics_quality (0-3): uwaudio.c */
 static int fx_stepvol_set = 80, fx_stepecho_set = 50;   /* fx_step_volume, fx_step_echo (%): uwaudio.c */
