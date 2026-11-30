@@ -42,6 +42,8 @@ void uwst_scatter(float share);
 void uwst_ear(int on);
 void uwst_things(const UwaBox *b, int n);   /* the things standing in the level, as boxes (copied; the scene made again) */
 void uwst_things_on(int on);                /* 0: they are left out of the scene */
+void uwst_rays(int on);   /* (2026-11-30) "How sound gets through": 1 Rays, 0 Set levels: the scene made again */
+void uwst_door_kinds(void);   /* (2026-11-30) the plank doors' and portcullis's rows changed: the scene made again */
 void uwst_frames(int on);     /* 1 (as it comes): a door's frame is in the scene, the leaf in its opening when shut */
 /* The sound itself through Steam Audio (2026-11-16). uwst_direct_mode: on 1 and a listener on headphones (uwst_mix's
    hrtf): every voice's own samples go through Steam Audio's direct effect and its binaural effect (its HRTF) into

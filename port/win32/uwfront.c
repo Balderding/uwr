@@ -1756,6 +1756,14 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 60 */ {"acoustics_shut_door_db", 46, 0, 80, 2, DK_NUM, DN_AC, ""},      /* (uwacoustic.c uwac_door_muffle; dial_text: dB down) */
     /* 61 */ {"acoustics_open_door_db", 8, 0, 30, 1, DK_NUM, DN_AC, ""},       /* (... an open door's, and round a corner) */
     /* 62 */ {"acoustics_solid_walls", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},       /* (uwacoustic.c uwac_solid, uwsteam.c uwst_solid) */
+    /* (2026-11-30, the user: plank doors let more through, a portcullis little; uwacoustic.c uwac_door_kinds; dial_text:
+       0 "As solid doors", else dB down) */
+    /* 63 */ {"acoustics_plank_door_db", 11, 0, 80, 1, DK_NUM, DN_AC, ""},
+    /* 64 */ {"acoustics_bars_db", 3, 0, 40, 1, DK_NUM, DN_AC, ""},
+    /* (2026-11-30, the user: "We should be using rays to tell the game how much of the sound is actually getting there
+       not a blanket db reduction": uwacoustic.c uwac_rays, uwsteam.c uwst_rays; dial_text Rays / Set levels. With
+       Rays the rows of Set levels (58, 60-64) are not shown: they do nothing then) */
+    /* 65 */ {"acoustics_rays", 1, 0, 1, 1, DK_NUM, DN_AC, ""},
     /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
        free: a dial with no key is no row, dial_shown) */
     [70] = {"fx_hear_curve", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real; uwaudio.c event_distance) */
@@ -1826,6 +1834,7 @@ static void fx_setting_save(const char *key, int value)
 static int dial_shown(int i)
 {
     if (!SOUND_DIALS[i].key) return 0;   /* (a free number: no row) */
+    if ((i == 58 || (i >= 60 && i <= 64)) && (dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Set levels' own rows, with Rays) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
@@ -1858,6 +1867,8 @@ static void dial_text(int i, char *out, size_t n)
     if (i == 47) snprintf(out, n, "%s", v == 1 ? "Earlier (2026-11-14)" : "Researched (2026-11-19)");
     if (i == 51) snprintf(out, n, "%s", v ? "Recorded" : "Original");
     if (i == 60 || i == 61) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "None"); }   /* (the doors: dB down) */
+    if (i == 63 || i == 64) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "As solid doors"); }
+    if (i == 65) snprintf(out, n, "%s", v ? "Rays" : "Set levels");
     if (i == 70) snprintf(out, n, "%s", v ? "Real" : "Original");
     if (i == 72 && v == 0) snprintf(out, n, "Off");
     if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
@@ -2006,8 +2017,11 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_ACSIZE, "Map square size", 27, "Metres to a map square: 1.5 to 4.0. Bigger makes every room sound bigger, with longer echoes. The game's own: 2.4."},
     {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
     {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
+    {MO_DIAL + 65, "How sound gets through", -1, "Rays: rays from your head to the sound decide how much arrives; each wall, door or bar they cross lets through what its material does (acoustics.txt), sound bends round corners and door frames by the shape of the place. Set levels: fixed muffling levels for walls and each kind of door (the rows that then show). Default Rays."},
     {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
-    {MO_DIAL + 60, "Shut door muffling", -1, "How much a shut wooden door quietens a sound behind it: None (as before: heard fairly clearly), or down to -80 dB. Iron and stone doors a little more. Default -46 dB, a dull thud."},
+    {MO_DIAL + 60, "Solid door muffling", -1, "How much a shut iron or stone door quietens a sound behind it (and every shut door whose own row says As solid doors): None (as before: heard fairly clearly), or down to -80 dB. Default -46 dB, a dull thud."},
+    {MO_DIAL + 63, "Plank door muffling", -1, "How much a shut wooden plank door quietens a sound behind it; its gaps let the highs through: As solid doors (as before), or -1 to -80 dB. Default -11 dB, heard but duller."},
+    {MO_DIAL + 64, "Portcullis muffling", -1, "How much a shut portcullis quietens a sound behind it; sound passes its bars, and a way round goes through it: As solid doors (as before), or -1 to -40 dB. Default -3 dB."},
     {MO_DIAL + 61, "Open door muffling", -1, "How much a sound coming through an open doorway, or a short way round a corner, is quietened and dulled: None (as before: an open doorway is clear air), or down to -30 dB. Default -8 dB."},
     {MO_HEAD, "#Footsteps", -1, ""},
     {MO_FOOTSTEPS, "Footsteps by floor", 30, "On: steps sound like the floor under them (wood, water, earth, metal). Off: the original's two step sounds."},
@@ -4482,6 +4496,7 @@ static void fx_acoustic_level(void)
     for (int i = 0; i < nd; i++) {
         ad[i].id = door[i].id, ad[i].tx = door[i].tx, ad[i].tz = door[i].tz, ad[i].heading = door[i].heading;
         ad[i].mat = uwacmat_door(door[i].item, door[i].picture), ad[i].shut = door[i].shut;
+        ad[i].bars = door[i].item == 0x146 || door[i].item == 0x14E;   /* (the portcullis, shut or open: 2026-11-30) */
         was_shut[i] = door[i].shut != 0, shut += door[i].shut != 0;
     }
     was_n = nd;

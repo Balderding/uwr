@@ -4,7 +4,8 @@
    alone (tools\fxcheck.py materials).
 
    data\acoustics.txt, one line a thing ('#' starts a comment):
-       preset NAME absorb LOW MID HIGH transmit LOW MID HIGH [step N] [scatter S] [echo E]   (transmit T: all three bands T)
+       preset NAME absorb LOW MID HIGH transmit LOW MID HIGH [step N] [scatter S] [echo E] [through LOW MID HIGH]
+                              (transmit T: all three bands T)
        wall NNN PRESET        data\textures\walls\NNN.png (the texture's file number, decimal)
        floor NNN PRESET       data\textures\floors\NNN.png
        ceiling NNN PRESET     a floor texture used as the ceiling (one a level: the level's floor slot 9, the
@@ -22,12 +23,16 @@
    echo (2026-11-28): the share of a footstep on such a floor that goes into the room's echoes (0..1; dirt 0.3, straw
    0.2, water 0.6 in the table we ship: a soft floor takes the ring out of a step); absent: uwacmat_step_echo's numbers
    by the preset's name (dirt, carpet, water), 1 for any other. The Esc menu's "Soft floors echo less" turns it off.
+   through (2026-11-30, the user: "using rays to tell the game how much of the sound is actually getting there"): what
+   ONE face of it lets through when a ray crosses it, by band (0..1), for the Esc menu's "How sound gets through:
+   Rays": Steam Audio's scene and our own rays multiply each ray by the faces it crosses (a rock tile: two). Absent:
+   the transmit. The transmit stays what "Set levels" (as before 2026-11-30) reads, unchanged.
    Two tables (2026-11-19): acoustics.txt (made from the research, docs\SOUND_RESEARCH.md) and
    acoustics-2026-11-14.txt (the earlier one, every stone surface rough rock); uwacmat_earlier picks which is read. */
 #ifndef UWACMAT_H
 #define UWACMAT_H
 
-typedef struct { char name[16]; float absorb[3], transmit[3]; int step; float scatter, echo; } UwaMaterial;   /* low, mid, high; scatter, echo -1: not given */
+typedef struct { char name[16]; float absorb[3], transmit[3]; int step; float scatter, echo, through[3]; } UwaMaterial;   /* low, mid, high; scatter, echo -1: not given */
 enum { UWA_FLOOR, UWA_CEILING, UWA_WALL, UWA_DOOR };
 
 int uwacmat_load(const char *datadir);            /* presets read; 0 and one log line when the file is bad */
