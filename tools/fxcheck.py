@@ -32,7 +32,11 @@ import os, sys, shutil, subprocess, struct, zlib, re
 TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-EXE = os.path.join(ROOT, 'underworld-exhumed', 'uw1', 'build', 'port', 'uw1port.exe')
+# (2026-11-30) the program this session built: UWR_AREA=NAME is portwin32.py's build/port-NAME (every session builds
+# in its own area since 2026-11-17); unset, the shared build/port as before. Before, the game checks always ran the
+# shared one (last built 2026-11-19), so they tested an old program and failed.
+_AREA = os.environ.get('UWR_AREA', '').strip()
+EXE = os.path.join(ROOT, 'underworld-exhumed', 'uw1', 'build', 'port-' + _AREA if _AREA else 'port', 'uw1port.exe')
 HOME0 = os.path.join(ROOT, 'work', 'in2-4')
 WORK = os.path.join(ROOT, 'work', 'fx')
 DATA = os.path.join(ROOT, 'dist', 'UW1', 'game')
@@ -419,8 +423,8 @@ def test_materials():
     if ok:
         r = subprocess.run([exe, w], capture_output=True, text=True)
         print(r.stdout.rstrip())
-        check('materials: the table\'s cases (count, wall, door, values, last, doors, ceiling, unknown, badline, missing, default, default in memory, write)',
-              r.returncode == 0 and r.stdout.count('PASS') == 13 and ' FAIL' not in r.stdout, r.stdout + r.stderr)
+        check('materials: the table\'s cases (count, wall, door, values, last, doors, ceiling, unknown, badline, missing, default, default in memory, write, rays add)',
+              r.returncode == 0 and r.stdout.count('PASS') == 14 and ' FAIL' not in r.stdout, r.stdout + r.stderr)
     # the levels' own textures through the table the code ships (tools\acoustics_list.py --default: the code's text,
     # not a data\acoustics.txt someone edited): the tool exits 0 and every texture in use resolves to a preset
     r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'acoustics_list.py'), '--default'], capture_output=True, text=True)
@@ -573,7 +577,9 @@ def test_acoustics_game():
     for sx, sy, sz, lx, ly, lz, g0, g1, g2 in paths:
         n = max(2, int(math.hypot(sx - lx, sz - lz) / 0.05))
         rock = sum(1 for i in range(n + 1) if (int(math.floor(lx + (sx - lx) * i / n)), int(math.floor(lz + (sz - lz) * i / n))) not in opened) * 0.05
-        if not (0.029 <= g2 <= 1.0 and 0.099 <= g1 <= 1.0 and 0.149 <= g0 <= 1.0): bad.append(('range', sx, sz, lx, lz, g0, g1, g2))
+        # (0 to 1: the old floor 0.15 / 0.10 / 0.03 went on 2026-11-29 with "Solid walls block sound", and with the
+        # rays (2026-11-30) a long way round is quieter still; the check before then failed every such sound)
+        if not (0.0 <= g2 <= 1.0 and 0.0 <= g1 <= 1.0 and 0.0 <= g0 <= 1.0): bad.append(('range', sx, sz, lx, lz, g0, g1, g2))
         if rock >= 0.5:
             behind += 1
             if g1 > 0.81: bad.append(('rock %.2f' % rock, sx, sz, lx, lz, g0, g1, g2))   # (0.8: the most a way round gives, Task 5)

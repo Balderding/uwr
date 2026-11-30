@@ -31,7 +31,7 @@ def table_of(text):
         w = line.split('#', 1)[0].split()
         if not w: continue
         if w[0] == 'preset':
-            m = re.fullmatch(r'preset (\S+) absorb (\S+) (\S+) (\S+) transmit ([0-9.]+)(?: ([0-9.]+) ([0-9.]+))?(?: step (-?\d+))?', ' '.join(w))
+            m = re.fullmatch(r'preset (\S+) absorb (\S+) (\S+) (\S+) transmit ([0-9.]+)(?: ([0-9.]+) ([0-9.]+))?(?: step (-?\d+))?(?: (?:scatter|echo) [0-9.]+| through [0-9.]+ [0-9.]+ [0-9.]+)*', ' '.join(w))   # (scatter, echo: 11-19, 11-28; through: 11-30)
             try: vals = [float(x) for x in m.groups()[1:7] if x is not None] if m else None
             except ValueError: vals = None
             if not vals or any(v < 0 or v > 1 for v in vals): errors.append('line %d: a bad preset' % no); continue

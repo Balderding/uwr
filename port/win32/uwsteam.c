@@ -283,6 +283,49 @@ static UwaBox things[256];
 static int nthings, things_on = 1;
 /* the level as triangles: every open tile's floor and ceiling, its walls and risers, the diagonal walls, the doors
    (their frames, a shut one's leaf) and the things standing in it */
+/* (2026-11-30) "How sound gets through": 1 Rays (as it comes): the materials' through, every door's leaf in the scene,
+   a portcullis its bars, and muffle() takes Steam Audio's rays as they come (none of our caps); 0 Set levels, as
+   before (uwacoustic.c has the why) */
+static volatile LONG rays_mode = 1;
+void uwst_rays(int on)
+{
+    if ((on != 0) == (rays_mode != 0)) return;
+    InterlockedExchange(&rays_mode, on != 0);
+    if (!S.on) return;
+    EnterCriticalSection(&S.lock);
+    S.level_dirty = S.have_tiles;
+    LeaveCriticalSection(&S.lock);
+}
+/* a box of the mesh (tiles: x, y up, z), its six faces */
+static void box_make(Mesh *m, const float lo[3], const float hi[3], int mat)
+{
+    static const int F[6][4] = {{0, 1, 3, 2}, {4, 6, 7, 5}, {0, 4, 5, 1}, {2, 3, 7, 6}, {0, 2, 6, 4}, {1, 5, 7, 3}};
+    IPLVector3 c[8];
+    for (int k = 0; k < 8; k++) c[k] = vec(k & 1 ? hi[0] : lo[0], k & 2 ? hi[1] : lo[1], k & 4 ? hi[2] : lo[2]);
+    for (int f = 0; f < 6; f++) tri(m, c[F[f][0]], c[F[f][1]], c[F[f][2]], mat), tri(m, c[F[f][0]], c[F[f][2]], c[F[f][3]], mat);
+}
+/* a shut portcullis's bars across its tile (x, z: the tile; h: its floor; top: the opening's top; u0 to u1: the
+   opening across; span_x: the plane is z + 0.5), the same bars as uwacoustic.c's rays meet (uwac_bar_layout) */
+static void bars_make(Mesh *m, const UwaDoor *d, float x, float z, float h, float top, float u0, float u1, int span_x)
+{
+    float up[32], cr[3], w, deep;
+    int n = uwac_bar_layout(u0, u1, up, 32, cr, &w, &deep);
+    for (int i = 0; i < n; i++) {
+        float lo[3], hi[3];
+        if (span_x) lo[0] = x + up[i] - w * 0.5f, hi[0] = x + up[i] + w * 0.5f, lo[2] = z + 0.5f - deep * 0.5f, hi[2] = z + 0.5f + deep * 0.5f;
+        else lo[2] = z + up[i] - w * 0.5f, hi[2] = z + up[i] + w * 0.5f, lo[0] = x + 0.5f - deep * 0.5f, hi[0] = x + 0.5f + deep * 0.5f;
+        lo[1] = h, hi[1] = top;
+        box_make(m, lo, hi, d->mat);
+    }
+    for (int i = 0; i < 3; i++) {
+        float lo[3], hi[3];
+        if (h + cr[i] + w * 0.5f > top) continue;
+        if (span_x) lo[0] = x + u0, hi[0] = x + u1, lo[2] = z + 0.5f - deep * 0.5f, hi[2] = z + 0.5f + deep * 0.5f;
+        else lo[2] = z + u0, hi[2] = z + u1, lo[0] = x + 0.5f - deep * 0.5f, hi[0] = x + 0.5f + deep * 0.5f;
+        lo[1] = h + cr[i] - w * 0.5f, hi[1] = h + cr[i] + w * 0.5f;
+        box_make(m, lo, hi, d->mat);
+    }
+}
 static void level_mesh(Mesh *m, const UwaTile *tiles, int ceil_mat, const UwaDoor *doors, int nd)
 {
     static const int POLY[6][4] = {{0, 1, 2, 3}, {0, 1, 2, 3}, {0, 1, 2, -1}, {0, 1, 3, -1}, {1, 2, 3, -1}, {0, 2, 3, -1}};
@@ -332,8 +375,12 @@ static void level_mesh(Mesh *m, const UwaTile *tiles, int ceil_mat, const UwaDoo
         if (door_frames) {
             SLAB(0.0f, 0.25f, h, CEIL, t->wall_mat), SLAB(0.75f, 1.0f, h, CEIL, t->wall_mat);
             SLAB(0.25f, 0.75f, top, CEIL, t->wall_mat);
-            if (d->shut) SLAB(0.25f, 0.75f, h, top, d->mat);
-        } else if (d->shut) SLAB(0.0f, 1.0f, h, CEIL, d->mat);
+            if (d->shut && rays_mode && d->bars) bars_make(m, d, x, z, h, top, 0.25f, 0.75f, span_x);
+            else if (d->shut && !uwac_door_ours(d)) SLAB(0.25f, 0.75f, h, top, d->mat);
+        } else if (d->shut && rays_mode && d->bars) bars_make(m, d, x, z, h, CEIL, 0.0f, 1.0f, span_x);
+        else if (d->shut && !uwac_door_ours(d)) SLAB(0.0f, 1.0f, h, CEIL, d->mat);
+        /* (2026-11-30: a plank door's or a portcullis's leaf is left out while its own row is on: its sound is ours
+           alone, uwacoustic.c door_gain; Steam Audio's wood preset would hold a plank door at -23 to -46 dB) */
 #undef SLAB
     }
     {   /* the things: their boxes, as they stand now (a copy under the lock: the game's side may give them anew) */
@@ -371,7 +418,7 @@ static IPLStaticMesh mesh_make(IPLScene scene, const UwaTile *tiles, int ceil_ma
     level_mesh(&m, tiles, ceil_mat, doors, nd);
     for (int i = 0; i < nm; i++) {
         const UwaMaterial *u = uwacmat_get(i);
-        for (int b = 0; b < 3; b++) mats[i].absorption[b] = u->absorb[b], mats[i].transmission[b] = u->transmit[b];
+        for (int b = 0; b < 3; b++) mats[i].absorption[b] = u->absorb[b], mats[i].transmission[b] = rays_mode ? u->through[b] : u->transmit[b];
         mats[i].scattering = XT.by_mat && u->scatter >= 0 ? u->scatter : T.scatter;   /* (2026-11-19: by material) */
     }
     for (int i = 0; i < m.nt; i++) if (m.m[i] < 0 || m.m[i] >= nm) m.m[i] = 0;
@@ -430,12 +477,17 @@ static unsigned level_key(const UwaTile *t, const UwaDoor *d, int nd)
         for (int k = 0; k < 3; k++) MIX((int)(things[i].lo[k] * 16.0f)), MIX((int)(things[i].hi[k] * 16.0f));
     LeaveCriticalSection(&S.lock);
     MIX((int)(S.tile_m * 1000.0f)), MIX(door_frames), MIX((int)(P.range * 16.0f)), MIX((int)(P.see * 16.0f));
-    MIX((int)(PROBE_UP * 100.0f)), MIX((int)(PROBE_REACH * 100.0f)), MIX(3);   /* (the last: this code's own version) */
+    MIX((int)(PROBE_UP * 100.0f)), MIX((int)(PROBE_REACH * 100.0f)), MIX(4);   /* (the last: this code's own version; 4 since 2026-11-30: two probes in a door tile) */
 #undef MIX
     return h ? h : 1;
 }
 /* a probe in every open tile: over the middle of its floor (a diagonal tile's open half), PROBE_UP above it */
-static int probes_place(IPLProbeBatch batch, const UwaTile *tiles)
+/* (2026-11-30) A door tile gets two probes, a quarter tile either side of the leaf's plane, not one at its middle:
+   the middle IS the leaf's plane (the door stands across the middle of its tile), so a probe there sat inside a shut
+   leaf and the paths' validation rays, starting on the leaf, never hit it: Steam Audio's paths carried a step
+   through a shut door at about -5 dB (work\steps\PLAN-rays-decide.md). From either side of the plane a way through
+   the doorway crosses the leaf between the two, where the validation sees it. */
+static int probes_place(IPLProbeBatch batch, const UwaTile *tiles, const UwaDoor *doors, int nd)
 {
     static const int POLY[6][4] = {{0, 1, 2, 3}, {0, 1, 2, 3}, {0, 1, 2, -1}, {0, 1, 3, -1}, {1, 2, 3, -1}, {0, 2, 3, -1}};
     int n = 0;
@@ -449,8 +501,20 @@ static int probes_place(IPLProbeBatch batch, const UwaTile *tiles)
             for (int i = 0; i < k; i++) cx += CX[POLY[pk][i]], cz += CZ[POLY[pk][i]], h += corner_h(t, POLY[pk][i]) * STEP;
             cx /= k, cz /= k, h /= k;
             if (h + 0.3f > CEIL) continue;           /* (no air to speak of over this floor) */
-            sp.center = vec(x + cx, h + PROBE_UP < CEIL - 0.1f ? h + PROBE_UP : CEIL - 0.1f, z + cz);
+            float py = h + PROBE_UP < CEIL - 0.1f ? h + PROBE_UP : CEIL - 0.1f;
+            const UwaDoor *d = NULL;
+            for (int i = 0; i < nd && !d; i++) if (doors[i].tx == x && doors[i].tz == z) d = &doors[i];
             sp.radius = PROBE_REACH * S.tile_m;
+            if (d && !pk) {   /* (heading 0 / 4: the door spans x, its plane z = z + 0.5) */
+                int span_x = (d->heading & 2) == 0;
+                for (int side = -1; side <= 1; side += 2) {
+                    sp.center = span_x ? vec(x + 0.5f, py, z + 0.5f + 0.25f * side) : vec(x + 0.5f + 0.25f * side, py, z + 0.5f);
+                    p_iplProbeBatchAddProbe(batch, sp);
+                    n++;
+                }
+                continue;
+            }
+            sp.center = vec(x + cx, py, z + cz);
             p_iplProbeBatchAddProbe(batch, sp);
             n++;
         }
@@ -484,7 +548,7 @@ static DWORD WINAPI bake_worker(LPVOID arg)
             }
             if (B.batch) {
                 IPLPathBakeParams bp;
-                B.n = probes_place(B.batch, B.tiles);
+                B.n = probes_place(B.batch, B.tiles, B.doors, B.nd);
                 p_iplProbeBatchCommit(B.batch);
                 memset(&bp, 0, sizeof bp);
                 bp.scene = scene, bp.probeBatch = B.batch;
@@ -861,6 +925,15 @@ void uwst_things_on(int on)
     things_on = on != 0;
     if (S.on) S.level_dirty = S.have_tiles;
     if (S.lock_made) LeaveCriticalSection(&S.lock);
+}
+/* (2026-11-30) the doors' kinds changed in the menu (uwac_door_kinds): the scene made again, the leaves of the doors
+   that are ours alone left out of it (uwac_door_ours) */
+void uwst_door_kinds(void)
+{
+    if (!S.on) return;
+    EnterCriticalSection(&S.lock);
+    S.level_dirty = S.have_tiles;
+    LeaveCriticalSection(&S.lock);
 }
 void uwst_frames(int on)
 {
@@ -1336,17 +1409,22 @@ static void muffle_in(const Voice *v, const float lis[3], float yaw, MuffleIn *m
 static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
 {
     float pa[3] = {0, 0, 0};   /* the paths' share as heard by band, against the straight line in plain sight */
-    int blocked = solid_walls && !m->rel && !m->floor && m->gain[0] <= 0 && m->gain[1] <= 0 && m->gain[2] <= 0;
-    int round = m->floor && path_walls;   /* (our way round kept, the paths only above it) */
-    o->paths = direct && D.occl && S.path_ran && m->path_ok && !m->rel && (!blocked || !path_walls);
+    /* (2026-11-30) with the rays (rays_mode) none of our caps: pw and sw 0, and our way round never stands for
+       Steam Audio's own straight line and paths (rf 0); with the sound not Steam Audio's (OpenAL plays it), ours,
+       which are our own rays then */
+    const int rays = rays_mode != 0, pw = path_walls && !rays, sw = solid_walls && !rays;
+    int blocked = sw && !m->rel && !m->floor && m->gain[0] <= 0 && m->gain[1] <= 0 && m->gain[2] <= 0;
+    int rf = rays && direct && D.occl ? 0 : m->floor;   /* (our way round, where it stands) */
+    int round = rf && pw;   /* (our way round kept, the paths only above it) */
+    o->paths = direct && D.occl && S.path_ran && m->path_ok && !m->rel && (!blocked || !pw);
     /* (with paths, and not keeping our way round, it stands back: the straight share from the sound's own place,
        the rest along the paths) */
     memcpy(o->heard, o->paths && !round ? m->p : m->heard, sizeof o->heard);
-    int floor = o->paths && !round ? 0 : m->floor;
+    int floor = o->paths && !round ? 0 : rf;
     for (int k = 0; k < 3; k++) {
         float g = D.occl ? m->occ + (1.0f - m->occ) * m->trans[k] : m->gain[k];
-        if (D.occl && floor && (path_walls || m->gain[k] > g)) g = m->gain[k];   /* (the way round a corner, ours) */
-        else if (D.occl && path_walls && m->gain[k] < g) g = m->gain[k];          /* (never clearer than ours) */
+        if (D.occl && floor && (pw || m->gain[k] > g)) g = m->gain[k];   /* (the way round a corner, ours) */
+        else if (D.occl && pw && m->gain[k] < g) g = m->gain[k];          /* (never clearer than ours) */
         /* (a sound fixed to the head is the player's own, placed a third of a tile ahead; facing a wall nearer than
            that the place is in the rock and the step would come 39 dB down (work\steptwitch\steptest.c). Nothing
            stands between the player and their own sound: uwaudio.c's own filters never muffle it either, AC.here.) */
@@ -1371,7 +1449,12 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
         for (int k = 0; k < 3; k++) {
             float eq = m->eq[k] < 0 ? 0 : m->eq[k] > 1.0f ? 1.0f : m->eq[k];
             pa[k] = share * a * eq;
-            if (path_walls) {
+            /* (2026-11-30, the rays) the paths fill only what the straight line lost in this band: the occluded share
+               less what its transmission let by, (1 - occ) * (1 - trans). Without it, a share the transmission passed
+               whole (a portcullis: Steam Audio's transmission rays go between the bars) came twice, the straight line's
+               and the paths', and the sound was louder than with no door at all (+1.5 dB, measured) */
+            if (rays && D.occl) pa[k] *= 1.0f - (m->trans[k] < 0 ? 0 : m->trans[k] > 1.0f ? 1.0f : m->trans[k]);
+            if (pw) {
                 float room = m->gain[k] - o->tr[k];
                 if (pa[k] > room) pa[k] = room > 0 ? room : 0;
             }

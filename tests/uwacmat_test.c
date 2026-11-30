@@ -20,6 +20,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include <direct.h>
 #include "../port/win32/uwacmat.h"
 
@@ -125,19 +126,33 @@ int main(int argc, char **argv)
     check("missing", ok == 0 && uwacmat_count() == 0, why);
 
     ok = uwacmat_load(fixture("default", uwacmat_default(), NULL));
-    static const char *six[] = {"stone", "wood", "carpet", "metal", "water", "dirt"};
-    int all = ok == 1 && uwacmat_count() >= 6, bad = 0;
-    for (int i = 0; i < 6 && all; i++) all = named(i, six[i]);
-    const UwaMaterial *dwood = uwacmat_get(1);   /* the shipped doors are dull as well as quiet: low > mid > high */
-    all = all && dwood && dwood->transmit[0] > dwood->transmit[1] && dwood->transmit[1] > dwood->transmit[2] && dwood->transmit[2] > 0.0f;
+    /* (2026-11-30) by name, not by place: the table's order changed on 2026-11-19 (stone, rock, brick, marble, plaster,
+       wood, ...), which this case had kept failing on; the six the plan named are all there, and the doors' own
+       presets (planks, iron, slab) since 2026-11-30 */
+    static const char *six[] = {"stone", "wood", "carpet", "metal", "water", "dirt", "planks", "iron", "slab"};
+    int all = ok == 1 && uwacmat_count() >= 9, bad = 0, at[9];
+    for (int i = 0; i < 9; i++) {
+        at[i] = -1;
+        for (int p = 0; p < uwacmat_count(); p++) if (named(p, six[i])) at[i] = p;
+        all = all && at[i] >= 0;
+    }
+    /* the shipped doors are dull as well as quiet: low > mid > high, in the transmit (Set levels) and the through (the rays) */
+    const UwaMaterial *dwood = all ? uwacmat_get(uwacmat_door(0x140, 0)) : NULL;
+    all = all && dwood && !strcmp(dwood->name, "planks") && dwood->transmit[0] > dwood->transmit[1] && dwood->transmit[1] > dwood->transmit[2] &&
+          dwood->transmit[2] > 0.0f && dwood->through[0] > dwood->through[1] && dwood->through[1] > dwood->through[2];
     for (int kind = UWA_FLOOR; kind <= UWA_DOOR; kind++)
         for (int t = 0; t < 0x150; t++) bad += !uwacmat_get(uwacmat_for(kind, t));
-    snprintf(why, sizeof why, "load %d, count %d, the six first %d, %d numbers without a preset", ok, uwacmat_count(), all, bad);
+    snprintf(why, sizeof why, "load %d, count %d, the named presets and a dull plank door %d, %d numbers without a preset", ok, uwacmat_count(), all, bad);
     check("default", all && bad == 0, why);
     /* the table in the code without a file (uwacmat_load_default: the footsteps' materials when no acoustics.txt
-       is there, nothing written), with the footsteps' notes: stone its own (0), wood up, water down */
-    int okd = uwacmat_load_default();
-    const UwaMaterial *ds = uwacmat_get(0), *dw = uwacmat_get(1), *dwa = uwacmat_get(4);
+       is there, nothing written), with the footsteps' notes: stone its own (0), wood up, water down (by name) */
+    int okd = uwacmat_load_default(), iw = -1, iwa = -1, is = -1;
+    for (int p = 0; p < uwacmat_count(); p++) {
+        if (named(p, "stone")) is = p;
+        if (named(p, "wood")) iw = p;
+        if (named(p, "water")) iwa = p;
+    }
+    const UwaMaterial *ds = uwacmat_get(is), *dw = uwacmat_get(iw), *dwa = uwacmat_get(iwa);
     snprintf(why, sizeof why, "load %d, count %d; step: stone %d, wood %d, water %d (%s)", okd, uwacmat_count(), ds ? ds->step : 99, dw ? dw->step : 99,
              dwa ? dwa->step : 99, dwa ? dwa->name : "?");
     check("default in memory", okd == 1 && uwacmat_count() >= 7 && ds->step == 0 && dw->step > 0 && dwa && !strcmp(dwa->name, "water") && dwa->step < 0, why);
@@ -158,5 +173,27 @@ int main(int argc, char **argv)
     }
     snprintf(why, sizeof why, "first write %d, second %d, the file the default text %d, loads %d", w1, w2, same, uwacmat_load(fresh));
     check("write", w1 == 1 && w2 == 0 && same && uwacmat_load(fresh) == 1, why);
+    {   /* (2026-11-30) a player's own table, edited, gets the rays' lines added after theirs: the doors' own presets
+           (wood, metal and stone doors made planks, iron and slab, the secret door left stone), the walls' "through";
+           a second start adds nothing; the player's transmit numbers stay (Set levels hears the same) */
+        const char *ed = fixture("edited",
+            "preset stone absorb 0.13 0.20 0.24 transmit 0.015 0.002 0.001 scatter 0.3\n"
+            "preset wood absorb 0.11 0.07 0.06 transmit 0.070 0.014 0.005 step 3\n"
+            "preset metal absorb 0.02 0.02 0.03 transmit 0.018 0.004 0.001\n"
+            "preset water absorb 0.01 0.01 0.02 transmit 0.00 step -5\n"
+            "wall * stone\nfloor * stone\nceiling * stone\nfloor 003 water\ndoor * wood\ndoor 5 metal\ndoor 9 stone\ndoor 0x147 stone\n"
+            "# the player's own line\nwall 012 wood\n", NULL);
+        int a1 = uwacmat_write_default(ed), a2 = uwacmat_write_default(ed), l = uwacmat_load(ed);
+        int pd = uwacmat_door(0x140, 0), p5 = uwacmat_door(0x140, 5), p9 = uwacmat_door(0x140, 9), ps = uwacmat_door(0x147, 9);
+        const UwaMaterial *st = uwacmat_get(uwacmat_for(UWA_WALL, 1)), *pl = uwacmat_get(pd), *w12 = uwacmat_get(uwacmat_for(UWA_WALL, 12));
+        snprintf(why, sizeof why, "added %d, again %d, loads %d; doors %s %s %s, secret %s; stone through %g transmit %g; planks through %g; wall 12 %s",
+                 a1, a2, l, pl ? pl->name : "?", uwacmat_get(p5) ? uwacmat_get(p5)->name : "?", uwacmat_get(p9) ? uwacmat_get(p9)->name : "?",
+                 uwacmat_get(ps) ? uwacmat_get(ps)->name : "?", st ? st->through[0] : -1, st ? st->transmit[0] : -1, pl ? pl->through[0] : -1,
+                 w12 ? w12->name : "?");
+        printf("  %s\n", why);
+        check("rays add", a1 == 1 && a2 == 0 && l == 1 && pl && !strcmp(pl->name, "planks") && named(p5, "iron") && named(p9, "slab") && named(ps, "stone") &&
+              st && fabsf(st->through[0] - 0.001f) < 1e-6f && fabsf(st->transmit[0] - 0.015f) < 1e-6f && fabsf(pl->through[0] - 0.355f) < 1e-6f &&
+              w12 && !strcmp(w12->name, "wood") && fabsf(w12->transmit[0] - 0.070f) < 1e-6f, why);
+    }
     return fails;
 }

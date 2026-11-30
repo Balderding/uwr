@@ -14,9 +14,9 @@
 enum { UWAT_SOLID, UWAT_OPEN, UWAT_DIAG_SE, UWAT_DIAG_SW, UWAT_DIAG_NE, UWAT_DIAG_NW, UWAT_SLOPE_N, UWAT_SLOPE_S, UWAT_SLOPE_E, UWAT_SLOPE_W };
 
 typedef struct { unsigned char type, height, wall_mat, floor_mat; } UwaTile;   /* mats: preset indices */
-typedef struct { int id, tx, tz, heading, mat, shut; } UwaDoor;
+typedef struct { int id, tx, tz, heading, mat, shut, bars; } UwaDoor;   /* bars: a portcullis (2026-11-30) */
 typedef struct { float lo[3], hi[3]; int mat; } UwaBox;   /* a thing standing in the level (a table, a pillar): its box in tiles, its preset */
-typedef struct { float dist; int mat, kind; float n[3]; } UwaHit;   /* kind UWA_* (uwacmat.h); dist in tiles; n the
+typedef struct { float dist; int mat, kind; float n[3]; int door; } UwaHit;   /* door: 1 + the door hit (kind UWA_DOOR), else 0 */   /* kind UWA_* (uwacmat.h); dist in tiles; n the
                                                                      surface's unit normal, toward the ray's side */
 typedef struct { float rt60[3], mfp_m, first_m; int hits; } UwaRoom;   /* seconds, low / mid / high; the room's mean
                                                                      free path, and the mean distance from the point
@@ -61,9 +61,32 @@ int uwac_room(const float at[3], UwaRoom *out);
 int uwac_path(const float from[3], const float to[3], float gain[3]);
 /* (2026-11-29, the Esc menu) uwac_solid: 1 (as it comes) rock with no way round lets nothing through, 0 the old
    floor above. uwac_door_muffle: a wooden shut door's muffling and an open door's, in dB down (46 and 8 as they
-   come; 0 none); the open door's is also the way round a corner's (uwac_path_round) */
+   come; 0 none); the open door's is also the way round a corner's (uwac_path_round). shut_down_db is the solid
+   doors' (iron, stone) since 2026-11-30.
+   uwac_door_kinds (2026-11-30, the user: "wooden doors should let through a little more sound as they are made of
+   gapped wood planks ... [the] portcullis shouldn't block much either"): a shut plank door's muffling (a door of the
+   "wood" preset; 11 dB as it comes, its gaps letting the highs by more than a solid door does) and a shut
+   portcullis's (3 dB: open bars; a way round may pass it). The user's word (2026-11-30): "plank doors would muffle
+   more than porticles by probably 60%": a plank door lets by 40% of what a portcullis does, 8 dB more. 0 for
+   either: that door muffled as a solid one, as before 2026-11-30.
+   uwac_door_ours: 1 when that shut door's sound is ours alone (a plank door or a portcullis whose row is on), so
+   Steam Audio's mesh leaves its leaf out (its wood preset would hold a plank door at -23 to -46 dB). */
 void uwac_solid(int on);
 void uwac_door_muffle(float shut_down_db, float open_down_db);
+void uwac_door_kinds(float plank_down_db, float bars_down_db);
+int uwac_door_ours(const UwaDoor *d);
+
+/* (2026-11-30, the user: "We should be using rays to tell the game how much of the sound is actually getting there
+   not a blanket db reduction") uwac_rays: 1 (as it comes) the Esc menu's "How sound gets through: Rays": each ray
+   times what each face it crosses lets through (the materials' "through": a rock tile two faces, a door's leaf
+   one), a portcullis its bars, an open doorway air round its frame, uwac_path over 33 rays through a ball round
+   the source, and uwac_path_round's way round a corner diffraction from the geometry (Maekawa, by band, and the
+   longer way's spread); none of the door rows' numbers. 0: Set levels, as before. uwac_bars_hit / uwac_bar_layout:
+   the portcullis's bars, for Steam Audio's scene (uwsteam.c) to be the same bars. */
+void uwac_rays(int on);
+int uwac_rays_on(void);
+int uwac_bars_hit(float ua, float ub, float upa, float upb);
+int uwac_bar_layout(float u0, float u1, float *upright, int max, float cross[3], float *width, float *deep);
 
 /* Task 5, sound round corners: the way a sound takes from `from` to `to` when rock stands on the straight line, as a
    person would walk it: over the open tiles (8 neighbours, a diagonal step only when both tiles beside it are open),

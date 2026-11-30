@@ -32,10 +32,10 @@ static void check(const char *name, int ok, const char *why)
 
 enum { STONE, WOOD, CARPET, METAL };
 static const char *TABLE =
-    "preset stone   absorb 0.02 0.03 0.04  transmit 0.015 0.002 0.001\n"
-    "preset wood    absorb 0.10 0.08 0.10  transmit 0.070 0.014 0.005\n"
+    "preset stone   absorb 0.02 0.03 0.04  transmit 0.015 0.002 0.001 through 0.001 0.0003 0.0001\n"
+    "preset wood    absorb 0.10 0.08 0.10  transmit 0.070 0.014 0.005 through 0.355 0.266 0.20\n"
     "preset carpet  absorb 0.05 0.25 0.55  transmit 0.00\n"
-    "preset metal   absorb 0.02 0.02 0.03  transmit 0.018 0.004 0.001\n"
+    "preset metal   absorb 0.02 0.02 0.03  transmit 0.018 0.004 0.001 through 0.006 0.002 0.0005\n"
     "wall * stone\nfloor * stone\nceiling * stone\ndoor * wood\n";
 
 static UwaTile grid[64 * 64];
@@ -119,6 +119,7 @@ int main(int argc, char **argv)
     UwaRoom ra, rb, rc, rk, ro;
     snprintf(dir, sizeof dir, "%s", argc > 2 ? argv[2] : ".");
     if (!write_table(dir)) { printf("the fixture's acoustics.txt could not be written or read in %s\n", dir); return 99; }
+    uwac_rays(0);   /* (2026-11-30) the cases below as written: "Set levels"; the rays' own cases at the end */
 
     {   /* door frame (2026-11-16): the frame's slab stands whether the door is shut or open, its opening half a tile
            wide (0.25 to 0.75) and 13/16 high; the leaf in the opening when shut. Then the cases below with frames
@@ -237,11 +238,39 @@ int main(int argc, char **argv)
     snprintf(why, sizeof why, "behind the shared wall, solid walls off: %.3f %.3f %.3f", g[0], g[1], g[2]);
     check("path rock floor", about(g[0], 0.15f) && about(g[1], 0.10f) && about(g[2], 0.03f), why);
     fixture(STONE, 1, WOOD);
+    uwac_door_kinds(0, 0);               /* (the plank and portcullis rows As solid doors: the door as before 2026-11-30) */
     uwac_path(behind, lis, g);
-    snprintf(why, sizeof why, "behind the shut wood door: %.3f %.3f %.3f", g[0], g[1], g[2]);
+    snprintf(why, sizeof why, "behind the shut wood door, as a solid door: %.3f %.3f %.3f", g[0], g[1], g[2]);
     printf("  %s\n", why);
     /* (2026-11-29: a wooden door 0.006 / 0.002 / 0.0005, uwac_door_muffle's default -46 dB) */
     check("path door", fabsf(g[0] - 0.006f) < 0.001f && fabsf(g[1] - 0.002f) < 0.0004f && g[2] < g[1] && g[1] < g[0], why);
+    {   /* (2026-11-30) the plank door's own row (-11 dB: 0.355 / 0.266 / 0.20), the portcullis's (-3 dB: 0.79 / 0.71 /
+           0.60), an iron door kept solid; the plank door lets by 40% of what the portcullis does */
+        float gp[3], gb[3], gm[3];
+        uwac_door_kinds(11.0f, 3.0f);
+        uwac_path(behind, lis, gp);
+        door.bars = 1, uwac_doors(&door, 1);
+        uwac_path(behind, lis, gb);
+        door.bars = 0, door.mat = METAL, uwac_doors(&door, 1);
+        uwac_path(behind, lis, gm);
+        door.mat = WOOD, uwac_doors(&door, 1);
+        snprintf(why, sizeof why, "plank door %.3f %.3f %.3f; portcullis %.3f %.3f %.3f; iron door %.4f %.4f %.4f", gp[0], gp[1], gp[2], gb[0], gb[1], gb[2], gm[0], gm[1], gm[2]);
+        printf("  %s\n", why);
+        check("path door kinds", about(gp[0], 0.355f) && about(gp[1], 0.266f) && about(gp[2], 0.20f) &&
+              about(gb[0], 0.79f) && about(gb[1], 0.71f) && about(gb[2], 0.60f) && gm[1] < 0.002f &&
+              fabsf(gp[1] / gb[1] - 0.375f) < 0.03f, why);
+        {   /* a shut portcullis is no wall to the way round: a sound behind it is passed, a plank door's is not */
+            float far_b[3] = {20.5f, 1.0f, 11.5f};
+            door.bars = 1, uwac_doors(&door, 1);
+            float db = uwac_detour(far_b, lis);
+            door.bars = 0, uwac_doors(&door, 1);
+            float dp = uwac_detour(far_b, lis);
+            snprintf(why, sizeof why, "the way round: through the portcullis %.2f, through the plank door %.2f", db, dp);
+            printf("  %s\n", why);
+            check("detour portcullis", db >= 0 && db < 0.5f && dp == -1.0f, why);
+        }
+        uwac_door_kinds(0, 0);           /* (the tests below as written for 2026-11-29's doors) */
+    }
     /* the shut door's own sound (on the door, a little to its west side) heard from the east: not behind itself */
     float creak[3] = {14.44f, 1.0f, 11.5f}, east[3] = {16.5f, 1.0f, 11.5f};
     uwac_path(creak, east, gs);
@@ -304,6 +333,38 @@ int main(int argc, char **argv)
              g4[0], g4[1], g4[2], g5[0], g5[1], g5[2], raised, gs[0], gs[1], gs[2], raised2);
     printf("  %s\n", why);
     check("path round", raised == 1 && g5[1] > g4[1] + 0.1f && g5[1] < 0.32f && g5[2] < g5[1] && g5[1] < g5[0] && raised2 == 0 && fabsf(gs[1] - 0.002f) < 0.0004f, why);
+
+    {   /* (2026-11-30) "How sound gets through: Rays": what arrives is what the rays carry, each times what every face
+           it crosses lets through (the table's "through"), no door kind's or doorway's number laid on */
+        float gr[3], gw[3], gp[3], gb[3], go[3], gc[3], gk[3];
+        uwac_rays(1);
+        fixture(STONE, 1, STONE);
+        uwac_path(wall, lis, gr);                    /* rock: two faces of stone, 0.001^2 at the most */
+        fixture(STONE, 1, WOOD);
+        uwac_path(behind, lis, gw);                  /* the shut plank door, every ray through its leaf */
+        door.bars = 1, uwac_doors(&door, 1);
+        uwac_frames(1);
+        float lis3[3] = {12.5f, 0.5f, 11.5f}, beh3[3] = {15.5f, 0.5f, 11.5f};
+        uwac_path(beh3, lis3, gb);                   /* a shut portcullis: the rays between its bars pass */
+        door.bars = 0, uwac_doors(&door, 1);
+        uwac_path(beh3, lis3, gp);                   /* the plank door the same way, frames on */
+        door.shut = 0, uwac_doors(&door, 1);
+        uwac_path(beh3, lis3, go);                   /* the door open: air in its opening */
+        door.shut = 1, uwac_doors(&door, 1);
+        uwac_frames(0);
+        uwac_path(arm, c_l, gc);
+        int rr = uwac_path_round(arm, c_l, gk);      /* round the L: Maekawa from the way's extra length */
+        snprintf(why, sizeof why, "rock %.6f %.6f %.6f; plank door %.3f %.3f %.3f (frames %.3f %.3f %.3f); portcullis %.3f %.3f %.3f; open %.3f %.3f %.3f; "
+                 "round the L %.3f %.3f %.3f (%d, straight %.3f)", gr[0], gr[1], gr[2], gw[0], gw[1], gw[2], gp[0], gp[1], gp[2], gb[0], gb[1], gb[2],
+                 go[0], go[1], go[2], gk[0], gk[1], gk[2], rr, gc[1]);
+        printf("  %s\n", why);
+        check("rays rock", gr[0] < 1e-5f && gr[1] < 1e-5f && gr[2] < 1e-5f, why);
+        check("rays plank door", gw[0] > 0.25f && gw[0] <= 0.356f && gw[2] < gw[1] && gw[1] < gw[0] && gp[1] > 0.15f && gp[1] <= 0.267f, why);
+        check("rays portcullis", gb[1] > 0.45f && gb[1] < 0.9f && gb[1] > 1.5f * gp[1] && go[1] > gb[1], why);
+        check("rays open door", go[0] > 0.9f && go[1] > 0.9f && go[2] > 0.9f, why);
+        check("rays round", rr == 1 && gk[0] > gk[1] && gk[1] > gk[2] && gk[0] < 0.6f && gk[2] > 0.0f && gk[1] > gc[1], why);
+        uwac_rays(0);
+    }
 
     if (argc > 1) timing(argv[1]);
     return fails;

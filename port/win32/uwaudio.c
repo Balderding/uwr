@@ -1377,8 +1377,21 @@ static void tune_read(const char *datadir)
         int solid = setting_float(datadir, "acoustics_solid_walls", 1.0f) != 0;   /* rock with no way round: silent */
         uwac_solid(solid), uwst_solid(solid);
         uwst_echo_muffled(setting_float(datadir, "acoustics_echo_muffled", 1.0f) != 0);   /* an echo fed its sound as muffled */
-        uwac_door_muffle(clampf(setting_float(datadir, "acoustics_shut_door_db", 46.0f), 0, 80.0f),   /* dB down, a wooden door */
+        uwac_door_muffle(clampf(setting_float(datadir, "acoustics_shut_door_db", 46.0f), 0, 80.0f),   /* dB down, a solid door */
                          clampf(setting_float(datadir, "acoustics_open_door_db", 8.0f), 0, 30.0f));
+        {   /* (2026-11-30, the user: "We should be using rays to tell the game how much of the sound is actually getting
+               there not a blanket db reduction") How sound gets through: 1 Rays, 0 Set levels (the rows above and below) */
+            int rays = setting_float(datadir, "acoustics_rays", 1.0f) != 0;
+            uwac_rays(rays), uwst_rays(rays);
+        }
+        {   /* (2026-11-30, the user: plank doors let more through, a portcullis little; 0: as a solid door) */
+            static float was_p = -1, was_b = -1;
+            float pd = clampf(setting_float(datadir, "acoustics_plank_door_db", 11.0f), 0, 80.0f);
+            float bd = clampf(setting_float(datadir, "acoustics_bars_db", 3.0f), 0, 40.0f);
+            uwac_door_kinds(pd, bd);
+            if ((was_p >= 0 && ((pd > 0) != (was_p > 0) || (bd > 0) != (was_b > 0)))) uwst_door_kinds();   /* (the leaves in or out) */
+            was_p = pd, was_b = bd;
+        }
     }
     {   /* acoustics_door_frames 1: a door's frame stands in both ray codes (its opening half a tile wide, 13/16 high) */
         int fr = setting_float(datadir, "acoustics_door_frames", 1.0f) != 0;
