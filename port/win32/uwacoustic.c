@@ -161,10 +161,14 @@ static void diag_n(const UwaTile *t, UwaHit *h)
     }
 }
 
+/* the open doors a ray went through on its way (through the opening of a door's frame): their tiles, 4 at most */
+typedef struct { int n, tile[4]; } OpenCross;
+
 /* walks one ray tile by tile from o along dir for up to max: 1 hit (filled in), 0 nothing within max, -1 o is not in
-   open air */
-int uwac_ray(const float o[3], const float dir[3], float max, UwaHit *hit)
+   open air; oc (may be NULL): the open doors' openings it passed before that */
+static int ray_walk(const float o[3], const float dir[3], float max, UwaHit *hit, OpenCross *oc)
 {
+    if (oc) oc->n = 0;
     float len = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
     if (!open_air(o)) return -1;
     if (len < 1e-9f || max <= 0) return 0;
@@ -218,6 +222,7 @@ int uwac_ray(const float o[3], const float dir[3], float max, UwaHit *hit)
                 int opening = !door_frames || (u >= DOOR_LEFT && u <= DOOR_RIGHT && up <= DOOR_HIGH);
                 if (!opening) best = s, kind = UWA_WALL, mat = T->wall_mat, door_plane = span_x ? 1 : 2;
                 else if (d->shut) best = s, kind = UWA_DOOR, mat = d->mat, door_plane = span_x ? 1 : 2;
+                else if (oc && door_frames && oc->n < 4) oc->tile[oc->n++] = tz * N + tx;   /* (an open door's opening: noted) */
             }
         }
         if (t_box <= t1 && t_box < best) {   /* a thing in this tile's stretch, before anything of the tile's own */
@@ -264,6 +269,7 @@ int uwac_ray(const float o[3], const float dir[3], float max, UwaHit *hit)
     }
     return 0;
 }
+int uwac_ray(const float o[3], const float dir[3], float max, UwaHit *hit) { return ray_walk(o, dir, max, hit, NULL); }
 
 #define ROOM_SKIP 2       /* legs not counted in the mean free path: those still near where the rays began */
 
@@ -331,20 +337,59 @@ int uwac_room(const float at[3], UwaRoom *out)
 /* --- what stands between a sound and the listener --- */
 #define PATH_NEAR 0.1f
 #define PATH_SPREAD 0.3f
+/* the least a sound was ever heard at with rock on every ray (round a corner a sound is muffled, not gone): the
+   Esc menu's "Solid walls block sound" Off. On (as it comes, 2026-11-29): rock with no way round is silent, as a
+   metre of real rock is 70 dB and more down (work\steps\RESEARCH-occlusion.md); the way round (uwac_path_round) is
+   then the only way a sound gets past it */
 static const float PATH_FLOOR[3] = {0.15f, 0.10f, 0.03f};
+static int solid_block = 1;
+void uwac_solid(int on) { solid_block = on != 0; }
+/* What a door lets through, by band (2026-11-29, the user's targets, work\steps\RESEARCH-occlusion.md):
+   - shut: a wooden door 0.006 / 0.002 / 0.0005 of the sound's level (-44 / -54 / -66 dB, a footstep about -46 dB:
+     a dull thud, no click). A door of another material by its transmit against wood's (iron and stone about 6 dB
+     less), so the table's materials still differ. Before: the square root of the material's transmit (wood
+     0.26 / 0.12 / 0.07, heard clearly through the leaf).
+   - open: a ray through the opening of an open door's frame 0.50 / 0.32 / 0.18 (-6 / -10 / -15 dB, about -8 dB,
+     gently duller: the sound bends round the frame's edges). Before: nothing, an open door was clear air.
+   The Esc menu's "Shut door muffling" and "Open door muffling" set each in dB down for the whole (46 and 8 as it
+   comes; 0 none); the bands keep their shape, each a power of its own number (SHUT_WOOD ^ (dB / 46)). */
+static const float SHUT_WOOD[3] = {0.006f, 0.002f, 0.0005f}, WOOD_TRANSMIT[3] = {0.070f, 0.014f, 0.005f};
+static const float OPEN_DOOR[3] = {0.50f, 0.32f, 0.18f};
+static float shut_db = 46.0f, open_g[3] = {0.50f, 0.32f, 0.18f};
+static int open_none;   /* "Open door muffling" None: the way round a corner as before too (uwac_path_round) */
+void uwac_door_muffle(float shut_down_db, float open_down_db)
+{
+    shut_db = shut_down_db < 0 ? 0 : shut_down_db > 120.0f ? 120.0f : shut_down_db;
+    open_down_db = open_down_db < 0 ? 0 : open_down_db > 60.0f ? 60.0f : open_down_db;
+    for (int b = 0; b < 3; b++) open_g[b] = powf(OPEN_DOOR[b], open_down_db / 8.0f);
+    open_none = open_down_db <= 0;
+}
+/* a shut door of material m: its gain on the sound in band b */
+static float door_gain(const UwaMaterial *m, int b)
+{
+    float t = m->transmit[b] > 0 ? m->transmit[b] : 0, g;
+    if (shut_db <= 0) return sqrtf(t);   /* (None: the door as before, the square root of its transmit) */
+    g = SHUT_WOOD[b] * sqrtf(t / WOOD_TRANSMIT[b]);
+    g = g > 0 ? powf(g, shut_db / 46.0f) : 0;
+    return g > 1.0f ? 1.0f : g;
+}
 
 /* one ray from `to` to p: its gain by band. A shut door in the source's own tile (stx, stz) does not count: a door's
-   own creak, or a knock on it, is made on the door's plane and would be behind it from one side only. A material's
-   transmit is the share of the sound's energy that passes (Steam Audio's meaning, whose numbers the table carries),
-   so the gain on the sound itself is its square root. */
-static void path_ray(const float to[3], const float p[3], int stx, int stz, float g[3])
+   own creak, or a knock on it, is made on the door's plane and would be behind it from one side only. A shut door
+   gives door_gain; with open_too, an open door's opening the ray goes through gives open_g (not one in the source's
+   tile or the listener's: a sound made in a doorway, or heard standing in one, does not bend round its frame). */
+static void path_ray(const float to[3], const float p[3], int stx, int stz, float g[3], int open_too)
 {
     float d[3] = {p[0] - to[0], p[1] - to[1], p[2] - to[2]}, o[3] = {to[0], to[1], to[2]};
     float left = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]) - 2e-3f;   /* (short of p: a point against a wall is not behind it) */
+    int ltile = (int)floorf(to[2]) * N + (int)floorf(to[0]), stile = stz * N + stx;
     g[0] = g[1] = g[2] = 1.0f;
     for (int k = 0; k < 16 && left > 0; k++) {
         UwaHit h;
-        int r = uwac_ray(o, d, left, &h);
+        OpenCross oc;
+        int r = ray_walk(o, d, left, &h, open_too ? &oc : NULL);
+        for (int i = 0; open_too && i < oc.n; i++)
+            if (oc.tile[i] != ltile && oc.tile[i] != stile) for (int b = 0; b < 3; b++) g[b] *= open_g[b];
         if (r == 0) return;
         const UwaMaterial *m = r == 1 && h.kind == UWA_DOOR ? uwacmat_get(h.mat) : NULL;
         float adv = h.dist + 2e-3f, len = left + 2e-3f;        /* on from just past the door */
@@ -361,7 +406,7 @@ static void path_ray(const float to[3], const float p[3], int stx, int stz, floa
             continue;
         }
         if (!m) { g[0] = g[1] = g[2] = 0; return; }           /* rock, a floor, the ceiling (or a door of no material) */
-        for (int b = 0; b < 3 && !own; b++) g[b] *= sqrtf(m->transmit[b]);
+        for (int b = 0; b < 3 && !own; b++) g[b] *= door_gain(m, b);
         for (int i = 0; i < 3; i++) o[i] += d[i] / len * adv;
         d[0] = p[0] - o[0], d[1] = p[1] - o[1], d[2] = p[2] - o[2];
         left -= adv;
@@ -386,19 +431,19 @@ int uwac_path(const float from[3], const float to[3], float gain[3])
         if (c[1] > CEIL - 0.1f) c[1] = CEIL - 0.1f;
     }
     if (!open_air(c) || !open_air(to)) return 1;
-    path_ray(to, c, tx, tz, g);
+    path_ray(to, c, tx, tz, g, 1);
     for (int b = 0; b < 3; b++) sum[b] += g[b];
     n++;
     for (int k = 0; k < 8; k++) {
         float p[3] = {c[0] + (k & 1 ? PATH_SPREAD : -PATH_SPREAD), c[1] + (k & 2 ? PATH_SPREAD : -PATH_SPREAD), c[2] + (k & 4 ? PATH_SPREAD : -PATH_SPREAD)};
         if (!open_air(p)) continue;                            /* a corner of the cube in rock or under the floor: not a ray */
-        path_ray(to, p, tx, tz, g);
+        path_ray(to, p, tx, tz, g, 1);
         for (int b = 0; b < 3; b++) sum[b] += g[b];
         n++;
     }
     for (int b = 0; b < 3; b++) {
         gain[b] = sum[b] / (float)n;
-        if (gain[b] < PATH_FLOOR[b]) gain[b] = PATH_FLOOR[b];
+        if (!solid_block && gain[b] < PATH_FLOOR[b]) gain[b] = PATH_FLOOR[b];
     }
     return 1;
 }
@@ -508,24 +553,29 @@ int uwac_waypoint(const float from[3], const float to[3], float out[3])
         if (p[1] < f + 0.3f) p[1] = f + 0.3f;
         if (p[1] > CEIL - 0.1f) p[1] = CEIL - 0.1f;
         if (t == lt) { out[0] = p[0], out[1] = p[1], out[2] = p[2]; return 1; }
-        path_ray(to, p, st % N, st / N, g);
+        path_ray(to, p, st % N, st / N, g, 0);   /* (seen in a straight line, an open doorway on it or not) */
         if (g[1] > 0.99f) { out[0] = p[0], out[1] = p[1], out[2] = p[2]; return 1; }
     }
     return 0;
 }
 
-/* the path gain with the way round added where rock blocks the direct sound; 1 when the way round raised it */
+/* the path gain with the way round added where rock blocks the direct sound; 1 when the way round raised it. A short
+   way round a corner is heard as through an open door (open_g, 0.50 / 0.32 / 0.18 as it comes: the sound bends round
+   one edge), less the longer the way is than the straight line, gone at ROUND_REACH tiles more (2026-11-29; before:
+   1.0 / 0.8 / 0.5, round a corner nearly as clear as in plain sight). (A way no better than the straight line by a
+   thousandth does not count as raised: through an open doorway the two are the same.) */
+#define ROUND_REACH 4.0f
 int uwac_path_round(const float from[3], const float to[3], float gain[3])
 {
-    static const float K[3] = {1.0f, 0.8f, 0.5f};
     int raised = 0;
     uwac_path(from, to, gain);
     if (gain[1] >= 0.5f) return 0;
     float d = uwac_detour(from, to);
-    if (d < 0 || d >= 4.0f) return 0;
+    if (d < 0 || d >= ROUND_REACH) return 0;
     for (int b = 0; b < 3; b++) {
-        float k = K[b] * (1.0f - d / 4.0f);
-        if (k > gain[b]) gain[b] = k, raised = 1;
+        static const float OLD_K[3] = {1.0f, 0.8f, 0.5f};   /* ("Open door muffling" None: the way round as before) */
+        float k = (open_none ? OLD_K[b] : open_g[b]) * (1.0f - d / ROUND_REACH);
+        if (k > gain[b] + 1e-3f) gain[b] = k, raised = 1;
     }
     return raised;
 }

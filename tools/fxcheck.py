@@ -86,7 +86,7 @@ def test_audio():
     w = os.path.join(WORK, 'audio')
     os.makedirs(os.path.join(w, 'sfx'), exist_ok=True)
     exe = os.path.join(w, 'uwaudio_test.exe')
-    ok = clang(exe, [os.path.join(ROOT, 'tests', 'uwaudio_test.c')] + [os.path.join(ROOT, 'port', 'win32', f) for f in ('uwaudio.c', 'uwacoustic.c', 'uwacmat.c', 'uwsteam.c', 'rlog.c')])
+    ok = clang(exe, [os.path.join(ROOT, 'tests', 'uwaudio_test.c')] + [os.path.join(ROOT, 'port', 'win32', f) for f in ('uwaudio.c', 'uwacoustic.c', 'uwacmat.c', 'uwsteam.c', 'uwnear.c', 'rlog.c')])
     check('audio: tests\\uwaudio_test.c builds', ok)
     if ok:
         # (DATA's parent, dist\UW1, holds mt32emu.dll and roms\: the Roland cases run too)
@@ -513,7 +513,7 @@ def test_grid():
 
 # ---- acoustics, Tasks 3 and 4: our rays over the tile grid (port\win32\uwacoustic.c) ----
 ACOUSTIC_CASES = ['ray wall', 'ray floor', 'ray ceiling', 'ray step', 'ray door', 'ray diagonal', 'inside', 'edge',
-                  'room size', 'room mfp', 'room material', 'room open door', 'path clear', 'path rock', 'path door', 'path own door', 'path corner', 'path here',
+                  'room size', 'room mfp', 'room material', 'room open door', 'path clear', 'path rock', 'path rock floor', 'path door', 'path own door', 'path corner', 'path open door', 'path here',
                   'detour straight', 'detour corner', 'detour door', 'detour step', 'waypoint', 'path round']
 def test_acoustics():
     w = os.path.join(WORK, 'acoustics')
@@ -603,7 +603,7 @@ def test_steam():
     w = os.path.join(WORK, 'steam')
     os.makedirs(w, exist_ok=True)
     exe = os.path.join(w, 'uwsteam_test.exe')
-    ok = clang(exe, [os.path.join(ROOT, 'tests', 'uwsteam_test.c')] + [os.path.join(ROOT, 'port', 'win32', f) for f in ('uwsteam.c', 'uwacoustic.c', 'uwacmat.c', 'rlog.c')])
+    ok = clang(exe, [os.path.join(ROOT, 'tests', 'uwsteam_test.c')] + [os.path.join(ROOT, 'port', 'win32', f) for f in ('uwsteam.c', 'uwnear.c', 'uwacoustic.c', 'uwacmat.c', 'rlog.c')])
     check('steam: tests\\uwsteam_test.c builds', ok)
     if not ok: return
     r = subprocess.run([exe, PHONON_BIN, os.path.join(WORK, 'grid-dump.txt')], capture_output=True, text=True)
