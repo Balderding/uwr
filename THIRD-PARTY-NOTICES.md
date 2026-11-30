@@ -115,3 +115,17 @@ three pitches (4% apart).
   and 28662, released under CC0 with the recordist's permission), extracted and published by Iwan Gabovitch
   (qubodup), https://opengameart.org/content/42-snow-and-gravel-footsteps, CC0: rock\corsica (the first 16).
 The Esc menu's rows by floor (Stone floor steps, Dirt steps, ...) choose among these sets.
+
+## The SADIE II heads (Apache 2.0): uwr\hrtf, the Esc menu's "Head shape"
+The two measured heads the binaural sound uses (KEMAR is the default; Steam Audio's own head is the third choice) are
+the SADIE II database's D1 (Neumann KU 100) and D2 (KEMAR) dummy-head HRIRs, 48 kHz, 256 taps, unchanged and only
+renamed: D1_48K_24bit_256tap_FIR_SOFA.sofa is "KU100 head (SADIE II).sofa" (SHA-256
+9af7cb19531e52fb7ae8ec92621e6ab62b1d5fe584b3742be36699a0ddb0ccd4), D2_48K_24bit_256tap_FIR_SOFA.sofa is
+"KEMAR head (SADIE II).sofa" (SHA-256 bb4f3d4126e686f438c4dcd8c11541e62393c0d90db1da6f17d1dd13d01c8ef7).
+SADIE Database Copyright 2018 The University of York. Recorded and developed at The Audio Lab, University of York,
+by Cal Armstrong, Lewis Thresh and Gavin Kearney. Licensed under the Apache License, Version 2.0 (the text is shipped
+as uwr\hrtf\LICENSE-Apache-2.0.txt; http://www.apache.org/licenses/LICENSE-2.0).
+Source: https://www.york.ac.uk/sadie-project/database.html (https://zenodo.org/records/12092466).
+Paper: C. Armstrong, L. Thresh, D. Murphy, G. Kearney, "A Perceptual Evaluation of Individual and Non-Individual
+HRTFs: A Case Study of the SADIE II Database", Applied Sciences 8(11), 2029 (2018), doi 10.3390/app8112029.
+They are kept outside the repository (git-ignored, like the game's files) and go into the release packages.

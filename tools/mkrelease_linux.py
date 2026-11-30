@@ -66,6 +66,16 @@ for d, ds, fs in os.walk(STEPS):
             put(os.path.join(d, f), os.path.join('uwr', 'steps', os.path.relpath(os.path.join(d, f), STEPS)))
             nsteps += f.lower().endswith('.wav')
 if not nsteps: sys.exit('refused: no recorded footsteps in %s' % STEPS)
+# the measured heads (2026-11-29, the user: ship them): both SADIE II heads, their README and the Apache 2.0 text;
+# never without the notices' section (KEMAR is the default head; without it the game falls back to Steam's own)
+HRTF = os.path.join(DIST, 'uwr', 'hrtf')
+HEADS = ('KEMAR head (SADIE II).sofa', 'KU100 head (SADIE II).sofa')
+if b'## The SADIE II heads' not in open(os.path.join(ROOT, 'THIRD-PARTY-NOTICES.md'), 'rb').read():
+    sys.exit('refused: THIRD-PARTY-NOTICES.md has no section for the SADIE II heads')
+for f in HEADS + ('README.txt',):
+    if not os.path.isfile(os.path.join(HRTF, f)): sys.exit('refused: missing %s' % os.path.join(HRTF, f))
+    put(os.path.join(HRTF, f), os.path.join('uwr', 'hrtf', f))
+put(os.path.join(ROOT, 'tools', 'public', 'apache-2.0.txt'), os.path.join('uwr', 'hrtf', 'LICENSE-Apache-2.0.txt'))
 open(os.path.join(OUT, 'uwr.sh'), 'w', encoding='utf-8', newline='\n').write('''#!/bin/sh
 # uwr.sh: uwr on Linux, started from the game's own folder (the one with uw.exe / UW.EXE). Everything it prints is
 # shown here and added to uwr/logs/uwr.log (past 5 MB that becomes uwr.1.log). Start it with: sh uwr.sh
@@ -84,12 +94,13 @@ exh = subprocess.run(['git', '-C', os.path.join(ROOT, 'underworld-exhumed'), 'lo
 open(os.path.join(OUT, 'VERSION.txt'), 'w', encoding='utf-8', newline='\n').write(
     'uwr, %s (Linux)\nBuilt from uwr %s (public repository snapshot %s), underworld-exhumed uw-new %s.\n'
     'Source: https://github.com/Balderding/uwr\n' % (NAME, head, PUBLIC, exh))
-BAD = ('.ark', '.gr', '.tr', '.byt', '.pak', '.voc', '.xmi', '.rom', '.gguf', '.png', '.jpg', '.sav', '.bmp', '.dat', '.sofa', '.exe', '.dll')
+BAD = ('.ark', '.gr', '.tr', '.byt', '.pak', '.voc', '.xmi', '.rom', '.gguf', '.png', '.jpg', '.sav', '.bmp', '.dat', '.exe', '.dll')
 files = []
 for d, ds, fs in os.walk(OUT):
     for f in fs:
         p = os.path.join(d, f)
         assert not f.lower().endswith(BAD), p
+        assert not f.lower().endswith('.sofa') or os.path.relpath(p, OUT).replace(os.sep, '/') in ['uwr/hrtf/' + h for h in HEADS], p
         files.append(p)
 z = zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED, compresslevel=9)
 for p in sorted(files):
@@ -100,4 +111,6 @@ for p in sorted(files):
     i.compress_type = zipfile.ZIP_DEFLATED
     with open(p, 'rb') as f: z.writestr(i, f.read(), compresslevel=9)
 z.close()
+names = zipfile.ZipFile(ZIP).namelist()
+for h in HEADS: assert 'uwr/uwr/hrtf/' + h in names, 'the zip lacks ' + h
 print('wrote %s: %d files, %d MB' % (ZIP, len(files), os.path.getsize(ZIP) >> 20))

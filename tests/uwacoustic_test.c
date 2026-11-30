@@ -12,7 +12,8 @@
      corner      (0, 0) open
    Cases, one PASS / FAIL line each; the exit code is the failures:
      ray wall, ray floor, ray ceiling, ray step, ray door, ray diagonal, inside, edge, room size, room mfp,
-     room material, room open door (Task 3); path clear, path rock, path door, path own door, path corner, path here (Task 4);
+     room material, room open door (Task 3); path clear, path rock, path rock floor, path door, path own door, path corner, path open door,
+     path here (Task 4);
      detour straight, detour corner, detour door, detour step, waypoint, path round (Task 5). */
 #include <stdio.h>
 #include <stdlib.h>
@@ -228,12 +229,19 @@ int main(int argc, char **argv)
     uwac_path(behind, lis, gs);
     snprintf(why, sizeof why, "behind the shared wall: %.3f %.3f %.3f; behind the stone door: %.3f %.3f %.3f", g[0], g[1], g[2], gs[0], gs[1], gs[2]);
     printf("  %s\n", why);
-    check("path rock", about(g[0], 0.15f) && about(g[1], 0.10f) && about(g[2], 0.03f) && gs[1] <= 0.10f + 0.01f, why);
+    /* (2026-11-29: rock with no way round is silent; the old floor with uwac_solid(0)) */
+    check("path rock", g[0] == 0 && g[1] == 0 && g[2] == 0 && gs[1] > 0 && gs[1] < 0.002f, why);
+    uwac_solid(0);
+    uwac_path(wall, lis, g);
+    uwac_solid(1);
+    snprintf(why, sizeof why, "behind the shared wall, solid walls off: %.3f %.3f %.3f", g[0], g[1], g[2]);
+    check("path rock floor", about(g[0], 0.15f) && about(g[1], 0.10f) && about(g[2], 0.03f), why);
     fixture(STONE, 1, WOOD);
     uwac_path(behind, lis, g);
     snprintf(why, sizeof why, "behind the shut wood door: %.3f %.3f %.3f", g[0], g[1], g[2]);
     printf("  %s\n", why);
-    check("path door", g[1] > 0.03f && g[1] < 0.3f && g[2] < g[1] && g[1] < g[0] && g[1] > 0.10f + 0.005f, why);
+    /* (2026-11-29: a wooden door 0.006 / 0.002 / 0.0005, uwac_door_muffle's default -46 dB) */
+    check("path door", fabsf(g[0] - 0.006f) < 0.001f && fabsf(g[1] - 0.002f) < 0.0004f && g[2] < g[1] && g[1] < g[0], why);
     /* the shut door's own sound (on the door, a little to its west side) heard from the east: not behind itself */
     float creak[3] = {14.44f, 1.0f, 11.5f}, east[3] = {16.5f, 1.0f, 11.5f};
     uwac_path(creak, east, gs);
@@ -246,7 +254,19 @@ int main(int argc, char **argv)
     uwac_path(behind, lis, gs);
     snprintf(why, sizeof why, "half hidden: %.3f %.3f %.3f; through the open door: %.3f %.3f %.3f", g[0], g[1], g[2], gs[0], gs[1], gs[2]);
     printf("  %s\n", why);
+    /* (frames off here: an open door leaves its whole tile open, so it does not muffle: "path open door" below) */
     check("path corner", g[1] > 0.3f && g[1] < 0.9f && gs[1] == 1.0f, why);
+    {   /* (2026-11-29) with the frames, a ray through an open door's opening: 0.50 / 0.32 / 0.18 (uwac_door_muffle's
+           -8 dB); the points under the lintel (13/16 of a tile), every ray through the opening */
+        float lis3[3] = {12.5f, 0.5f, 11.5f}, beh3[3] = {15.5f, 0.5f, 11.5f}, in_door[3] = {14.3f, 0.5f, 11.5f}, g3[3], gd[3];
+        uwac_frames(1);
+        uwac_path(beh3, lis3, g3);
+        uwac_path(in_door, lis3, gd);     /* a sound made in the doorway's own tile: not round its frame */
+        uwac_frames(0);
+        snprintf(why, sizeof why, "frames on, through the open door: %.3f %.3f %.3f; made in the doorway: %.3f %.3f %.3f", g3[0], g3[1], g3[2], gd[0], gd[1], gd[2]);
+        printf("  %s\n", why);
+        check("path open door", about(g3[0], 0.50f) && about(g3[1], 0.32f) && about(g3[2], 0.18f) && gd[1] == 1.0f, why);
+    }
     fixture(STONE, 1, STONE);
     float here[3] = {12.55f, 1.0f, 11.5f}, inrock[3] = {5.5f, 1.0f, 5.5f};
     uwac_path(here, lis, g);
@@ -283,7 +303,7 @@ int main(int argc, char **argv)
     snprintf(why, sizeof why, "round the L: straight %.3f %.3f %.3f, with the way round %.3f %.3f %.3f (%d); behind the shut door %.3f %.3f %.3f (%d)",
              g4[0], g4[1], g4[2], g5[0], g5[1], g5[2], raised, gs[0], gs[1], gs[2], raised2);
     printf("  %s\n", why);
-    check("path round", raised == 1 && g5[1] > g4[1] + 0.2f && g5[1] < 1.0f && g5[2] < g5[1] && g5[1] < g5[0] && raised2 == 0 && about(gs[1], 0.118f), why);
+    check("path round", raised == 1 && g5[1] > g4[1] + 0.1f && g5[1] < 0.32f && g5[2] < g5[1] && g5[1] < g5[0] && raised2 == 0 && fabsf(gs[1] - 0.002f) < 0.0004f, why);
 
     if (argc > 1) timing(argv[1]);
     return fails;

@@ -32,6 +32,7 @@
 #endif
 #include "phonon.h"
 #include "uwsteam.h"
+#include "uwnear.h"
 #include "rlog.h"
 
 #define N 64
@@ -152,12 +153,16 @@ typedef struct {
     float rel_right, rel_ahead, rel_below;   /* ... this far to the right, ahead and under the ears, tiles */
     int fresh;               /* 1: a new sound since the last block (the effects' memory to be cleared) */
     unsigned gen;            /* counts the sounds this voice has had */
+    unsigned psig, psig_gen; /* the last paths' answer read for it (a sum of its numbers) and the sound it was for */
+    int psig_set;            /* ... (direct_run: an answer the same as an older sound's was never made for this one) */
+    float psig_at[6];        /* ... where that sound and the listener were */
 } Voice;
 /* a sound's echoes: fed by its sound while that sounds, then ringing out on their own (the sound's voice may have a
    new sound by then) */
 typedef struct {
     IPLSource src;
     IPLReflectionEffect fx;
+    IPLDirectEffect dfx;     /* its sound muffled on the way in as the sound itself is (muffle) */
     float p[3];              /* where its sound was */
     int state;               /* 0 free, 1 fed by its sound, 2 ringing out */
     int voice;               /* the sound feeding it ... */
@@ -179,7 +184,7 @@ static struct {
     IPLHRTF hrtf;
     IPLReflectionMixer mixer;
     IPLAmbisonicsDecodeEffect decode;
-    IPLAudioBuffer in, amb, out;
+    IPLAudioBuffer in, ein, amb, out;   /* (ein: an echo's feed before its muffling) */
     int on, rate, tris, irsize;
     float ir_s;              /* the response's length this start was made with (T.length then) */
     /* The listener's own place as a source: a sound's echoes would be silent until the rays had run once for it,
@@ -607,11 +612,13 @@ static void release_all(void)
     for (int i = 0; i < UWST_VOICES; i++) S.v[i].slot = -1;
     for (int i = 0; i < UWST_ECHOES; i++) {
         if (S.e[i].fx) p_iplReflectionEffectRelease(&S.e[i].fx);
+        if (S.e[i].dfx) p_iplDirectEffectRelease(&S.e[i].dfx);
         if (S.e[i].src) p_iplSourceRelease(&S.e[i].src);
     }
     memset(S.e, 0, sizeof S.e);
     if (S.ctx) {
         if (S.in.data) p_iplAudioBufferFree(S.ctx, &S.in);
+        if (S.ein.data) p_iplAudioBufferFree(S.ctx, &S.ein);
         if (S.amb.data) p_iplAudioBufferFree(S.ctx, &S.amb);
         if (S.out.data) p_iplAudioBufferFree(S.ctx, &S.out);
         if (S.din.data) p_iplAudioBufferFree(S.ctx, &S.din);
@@ -625,13 +632,14 @@ static void release_all(void)
         p_iplProbeBatchRelease(&S.probes);
     }
     S.nprobes = 0, S.path_key = 0, S.path_ran = 0;
-    memset(&S.in, 0, sizeof S.in), memset(&S.amb, 0, sizeof S.amb), memset(&S.out, 0, sizeof S.out);
+    memset(&S.in, 0, sizeof S.in), memset(&S.ein, 0, sizeof S.ein), memset(&S.amb, 0, sizeof S.amb), memset(&S.out, 0, sizeof S.out);
     memset(&S.din, 0, sizeof S.din), memset(&S.dmono, 0, sizeof S.dmono), memset(&S.bin, 0, sizeof S.bin);
     if (S.dsim) p_iplSimulatorRelease(&S.dsim);
     if (S.ear) p_iplSourceRelease(&S.ear);
     S.ear_added = S.ear_ok = 0;
     if (S.decode) p_iplAmbisonicsDecodeEffectRelease(&S.decode);
     if (S.mixer) p_iplReflectionMixerRelease(&S.mixer);
+    uwnear_stop();   /* (uwnear.c: the feet's head) */
     if (S.hrtf) p_iplHRTFRelease(&S.hrtf);
     if (S.sim) p_iplSimulatorRelease(&S.sim);
     if (S.mesh) p_iplStaticMeshRelease(&S.mesh);
@@ -728,13 +736,16 @@ int uwst_init(const char *bindir, int rate)
         ds.speakerLayout.type = layout_for(S.och), ds.hrtf = S.hrtf, ds.maxOrder = S.order;
         if (p_iplAmbisonicsDecodeEffectCreate(S.ctx, &au, &ds, &S.decode) != IPL_STATUS_SUCCESS) why = "no ambisonics decoder";
         else if (p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &S.in) != IPL_STATUS_SUCCESS ||
+                 p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &S.ein) != IPL_STATUS_SUCCESS ||
                  p_iplAudioBufferAllocate(S.ctx, S.nch, UWST_FRAME, &S.amb) != IPL_STATUS_SUCCESS ||
                  p_iplAudioBufferAllocate(S.ctx, S.och, UWST_FRAME, &S.out) != IPL_STATUS_SUCCESS) why = "no audio buffers";
     }
     for (int i = 0; i < UWST_ECHOES && !why; i++) {   /* (the echoes' slots) */
         IPLSourceSettings so = {IPL_SIMULATIONFLAGS_REFLECTIONS};
+        IPLDirectEffectSettings de1 = {1};
         if (p_iplSourceCreate(S.sim, &so, &S.e[i].src) != IPL_STATUS_SUCCESS) why = "no source";
         else if (p_iplReflectionEffectCreate(S.ctx, &au, &rs, &S.e[i].fx) != IPL_STATUS_SUCCESS) why = "no reflection effect";
+        else if (p_iplDirectEffectCreate(S.ctx, &au, &de1, &S.e[i].dfx) != IPL_STATUS_SUCCESS) why = "no direct effect";
     }
     for (int i = 0; i < UWST_VOICES; i++) S.v[i].slot = -1;
     if (!why) {
@@ -781,6 +792,7 @@ int uwst_init(const char *bindir, int rate)
     p_iplSimulatorSetScene(S.dsim, S.scene);
     p_iplSimulatorCommit(S.dsim);
     S.level_dirty = S.have_tiles;
+    uwnear_start(S.dll, S.ctx, rate, UWST_FRAME, S.head, S.hrtf);   /* (uwnear.c: the near field, the feet's head) */
     S.on = 1;
     fprintf(stderr, "fx: acoustics high on (Steam Audio %d.%d.%d, %s's rays, %d threads)\n", STEAMAUDIO_VERSION_MAJOR, STEAMAUDIO_VERSION_MINOR, STEAMAUDIO_VERSION_PATCH,
             st_scene_type == IPL_SCENETYPE_EMBREE ? "Embree" : "Steam Audio", sim.numThreads);
@@ -904,6 +916,17 @@ void uwst_direct_mode(int on, int steam_occlusion, float radius_m, int samples, 
     InterlockedExchange(&D.rays, rays < 1 ? 1 : rays > 32 ? 32 : rays);
 }
 int uwst_direct_on(void) { return S.on && D.on; }
+/* (2026-11-29, the user: "i can hear them too well, they're not being muffled": a creature behind rock came back along
+   the paths at Steam Audio's eq, 0.60 0.25 0.14, where the way round (ours) gives 0.15 0.10 0.03; work\occl) */
+static volatile LONG path_walls = 1;
+void uwst_path_walls(int on) { InterlockedExchange(&path_walls, on != 0); }
+/* (2026-11-29, the user: "all sound should be treated the same and go through the same pipeline", "echo shouldn't
+   skip being muffled"; work\steps\MEASURE-before.md) echo_muffled: a sound's echoes fed its sound as muffled as the
+   listener hears it (muffle), not its raw samples: Off, as before. solid_walls: a sound our rays find behind rock
+   with no way round (uwaudio.c's gains all 0) is silent, straight and along the paths alike */
+static volatile LONG echo_muffled = 1, solid_walls = 1;
+void uwst_echo_muffled(int on) { InterlockedExchange(&echo_muffled, on != 0); }
+void uwst_solid(int on) { InterlockedExchange(&solid_walls, on != 0); }
 void uwst_pathing(int on, float level)
 {
     P.level = level < 0 ? 0 : level > 4.0f ? 4.0f : level;
@@ -926,6 +949,18 @@ int uwst_pathing_heard(int voice, float eq[3], float sh[4])
     for (int k = 0; k < 4; k++) sh[k] = ok ? S.v[voice].sh[k] : 0;
     LeaveCriticalSection(&S.lock);
     return ok;
+}
+/* the next uwst_begin's sound fixed to the head at once (in the same lock as its start: the player's own step is
+   never mixed, not even its first block, as someone else's sound; 2026-11-29 review). Cleared by uwst_begin and by
+   uwst_next_relative(0, ...) */
+static int nr_on;
+static float nr_right, nr_ahead, nr_below;
+void uwst_next_relative(int on, float right, float ahead, float below)
+{
+    if (!S.on) return;
+    EnterCriticalSection(&S.lock);
+    nr_on = on != 0, nr_right = right, nr_ahead = ahead, nr_below = below;
+    LeaveCriticalSection(&S.lock);
 }
 void uwst_relative(int voice, float right, float ahead, float below)
 {
@@ -995,9 +1030,12 @@ int uwst_begin(float x, float y, float z, const short *mono, int frames, int rat
         int s = -1, lim = (int)XT.limit;
         free(v->pcm);
         v->pcm = pcm, v->frames = n, v->pos = 0, v->p[0] = x, v->p[1] = y, v->p[2] = z;
+        /* (our gains until uwaudio.c gives them, hi_push right after this: clear, Steam Audio's own alone. 0 there
+           would be read as rock by muffle, and the sound's first block, its attack, lost with its echo) */
         v->state = 1, v->fresh = 1, v->gen++, v->slot = -1;
-        v->heard[0] = x, v->heard[1] = y, v->heard[2] = z, v->gain[0] = v->gain[1] = v->gain[2] = 0, v->floor = 1;
+        v->heard[0] = x, v->heard[1] = y, v->heard[2] = z, v->gain[0] = v->gain[1] = v->gain[2] = 1, v->floor = 0;
         v->occ = 1, v->trans[0] = v->trans[1] = v->trans[2] = 1, v->rel = 0, v->path_ok = 0;
+        if (nr_on) v->rel = 1, v->rel_right = nr_right, v->rel_ahead = nr_ahead, v->rel_below = nr_below;   /* (uwst_next_relative) */
         /* its echoes: a free slot, else the one whose echoes have rung out longest (a walk's footsteps ring some
            3 s each); with every slot fed by a sound, none */
         for (int i = 0; i < lim && s < 0; i++) if (!S.e[i].state) s = i;
@@ -1013,6 +1051,7 @@ int uwst_begin(float x, float y, float z, const short *mono, int frames, int rat
             if (!said++) RLOG_I("steam", "every echo slot fed by a sound: a new sound plays without echoes (%d slots in use)", lim);
         }
     }
+    nr_on = 0;
     LeaveCriticalSection(&S.lock);
     if (k < 0) {
         static int said;
@@ -1182,6 +1221,22 @@ static void direct_run(const float lis[3], float yaw)
             p_iplSimulatorSetSharedInputs(S.dsim, fl, &sh);
             p_iplSimulatorRunDirect(S.dsim);
             if (paths) p_iplSimulatorRunPathing(S.dsim);
+            {   /* (UWPORT_DIRECT_LOG=1, the checks: each sound's first answer, from the run that made it) */
+                static int dl = -1;
+                static unsigned seen[UWST_VOICES];
+                if (dl < 0) { const char *e = getenv("UWPORT_DIRECT_LOG"); dl = e && *e == '1'; }
+                if (dl)
+                    for (int i = 0; i < UWST_VOICES; i++)
+                        if (asked[i] && seen[i] != gen[i] + 1) {
+                            IPLSimulationOutputs o;
+                            memset(&o, 0, sizeof o);
+                            p_iplSourceGetOutputs(S.v[i].dsrc, IPL_SIMULATIONFLAGS_DIRECT, &o);
+                            seen[i] = gen[i] + 1;
+                            RLOG_I("steam", "new sound: voice %d at (%.2f, %.2f, %.2f), listener (%.2f, %.2f, %.2f), %d triangles: occlusion %.3f transmission %.3f %.3f %.3f",
+                                   i, S.v[i].p[0], S.v[i].p[1], S.v[i].p[2], lis[0], lis[1], lis[2], S.tris, o.direct.occlusion,
+                                   o.direct.transmission[0], o.direct.transmission[1], o.direct.transmission[2]);
+                        }
+            }
             for (int i = 0; i < UWST_VOICES; i++) {
                 IPLSimulationOutputs out;
                 /* (a sound begun on this voice while the run was under way would take the numbers of the sound
@@ -1194,9 +1249,23 @@ static void direct_run(const float lis[3], float yaw)
                     S.v[i].occ = out.direct.occlusion;
                     for (int k = 0; k < 3; k++) S.v[i].trans[k] = out.direct.transmission[k];
                     if (paths) {   /* (copied: the run's own memory is written again by the next run, on another thread) */
-                        S.v[i].pp = out.pathing;
-                        if (out.pathing.shCoeffs) memcpy(S.v[i].sh, out.pathing.shCoeffs, sizeof(float) * 4);
-                        S.v[i].pp.shCoeffs = S.v[i].sh, S.v[i].path_ok = out.pathing.shCoeffs != NULL;
+                        Voice *v = &S.v[i];
+                        unsigned sig = 2166136261u;
+                        int stale;
+                        v->pp = out.pathing;
+                        if (out.pathing.shCoeffs) memcpy(v->sh, out.pathing.shCoeffs, sizeof(float) * 4);
+                        /* Steam Audio 4.8.1's issue 549: a source with no probe near it that it can see keeps the
+                           paths' answer of its last run, never cleared, and it plays on. Such an answer is the same
+                           to the last bit as the one read for the voice's sound before, from another place: that
+                           one is not used (a new sound where the last one was, the listener still, may well get the
+                           same answer again) */
+                        float at[6] = {v->p[0], v->p[1], v->p[2], lis[0], lis[1], lis[2]}, moved = 0;
+                        for (int k = 0; k < 6; k++) moved += fabsf(at[k] - v->psig_at[k]);
+                        for (int k = 0; k < 3; k++) { unsigned u; memcpy(&u, &v->pp.eqCoeffs[k], sizeof u); sig = (sig ^ u) * 16777619u; }
+                        for (int k = 0; k < 4; k++) { unsigned u; memcpy(&u, &v->sh[k], sizeof u); sig = (sig ^ u) * 16777619u; }
+                        stale = out.pathing.shCoeffs && v->psig_set && v->psig_gen != gen[i] && sig == v->psig && moved > 1e-3f;
+                        if (!stale) v->psig = sig, v->psig_gen = gen[i], v->psig_set = 1, memcpy(v->psig_at, at, sizeof at);
+                        v->pp.shCoeffs = v->sh, v->path_ok = out.pathing.shCoeffs != NULL && !stale;
                     }
                 }
                 LeaveCriticalSection(&S.lock);
@@ -1218,6 +1287,107 @@ void uwst_direct_tick(void)
     memcpy(lis, S.lis, sizeof lis), yaw = S.yaw, hrtf = S.hrtf_now;
     LeaveCriticalSection(&S.lock);
     if (hrtf || XT.speakers) direct_run(lis, yaw);
+}
+/* --- what a sound is muffled by: one reckoning for the sound itself and for its echoes --- */
+/* (2026-11-29, the user: "all sound should be treated the same and go through the same pipeline", "echo shouldn't
+   skip being muffled"; the targets: work\steps\RESEARCH-occlusion.md) A voice's numbers as block() takes them under
+   S.lock: Steam Audio's last occlusion and transmission, uwaudio.c's gains (ours) and whether they are the way round
+   a corner's (floor), its paths' last answer (eq, and sh0: the first directional coefficient, 0.2821 / the way's
+   metres), where it is and where it is heard from (for the player's own sounds, fixed to the head: rel) */
+typedef struct {
+    float occ, trans[3], gain[3], eq[3], sh0, p[3], heard[3];
+    int floor, rel, path_ok;
+} MuffleIn;
+typedef struct {
+    float tr[3];             /* the straight line's gain by band (the direct effect's transmission) */
+    int paths;               /* 1: Steam Audio's paths are played as well ... */
+    float eq[3], share;      /* ... their bands' gains and their level (before the speakers' makeup) */
+    float echo[3];           /* what the listener hears of the sound by band, both ways together: its echoes' feed */
+    float heard[3];          /* where the straight line's share is heard from */
+} Muffle;
+/* a voice's numbers, under S.lock */
+static void muffle_in(const Voice *v, const float lis[3], float yaw, MuffleIn *m)
+{
+    memcpy(m->trans, v->trans, sizeof m->trans), memcpy(m->gain, v->gain, sizeof m->gain), memcpy(m->eq, v->pp.eqCoeffs, sizeof m->eq);
+    memcpy(m->p, v->p, sizeof m->p), memcpy(m->heard, v->heard, sizeof m->heard);
+    m->occ = v->occ, m->sh0 = v->sh[0], m->floor = v->floor, m->rel = v->rel, m->path_ok = v->path_ok;
+    if (m->rel) {   /* fixed to the head: it walks and turns with the listener (ours: yaw 0 looks north, +z) */
+        m->heard[0] = lis[0] + cosf(yaw) * v->rel_right + sinf(yaw) * v->rel_ahead, m->heard[1] = lis[1] - v->rel_below;
+        m->heard[2] = lis[2] - sinf(yaw) * v->rel_right + cosf(yaw) * v->rel_ahead;
+    }
+}
+/* What reaches the listener of a voice's sound, band by band (direct: the sound itself is Steam Audio's this block).
+   - The straight line: Steam Audio's occlusion and transmission (occ + (1 - occ) * transmission), or our gains when
+     its occlusion is off. With path_walls never clearer than ours (Steam Audio's rock preset lets a step through at
+     -36 dB, its wood door at -23 dB: ours are the doors' and the walls' own targets), and on the way round a corner
+     ours (floor) itself.
+   - The paths (Steam Audio's routes round corners, for a sound the straight line does not reach): their share is what
+     the occlusion took away, at their own eq. With path_walls the two ways together are never clearer than ours, so
+     a route through a shut door (its bake has every door open) adds nothing that the door does not let through.
+   - solid_walls: ours all 0 (rock, no way round) is silence on the straight line, and on the paths too with
+     path_walls (they may have an old answer then, issue 549). With path_walls Off Steam Audio's paths still carry it
+     (its routes reach farther round than our way round's 4 tiles), as before.
+   - On our way round a corner (floor: uwaudio.c raised our gains and hears the sound from the opening) with
+     path_walls, the straight share is ours, heard from that opening, and the paths only fill what is left above it
+     (nothing: the way round is the whole of what is heard). Without path_walls the paths take its place, as before.
+   - A sound fixed to the head (the player's own) is never muffled.
+   - echo: the two ways' gains added, what the listener hears of it (its echoes are fed that, echo_muffled); with
+     the sound itself not Steam Audio's (OpenAL plays it, through our gains), ours. */
+static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
+{
+    float pa[3] = {0, 0, 0};   /* the paths' share as heard by band, against the straight line in plain sight */
+    int blocked = solid_walls && !m->rel && !m->floor && m->gain[0] <= 0 && m->gain[1] <= 0 && m->gain[2] <= 0;
+    int round = m->floor && path_walls;   /* (our way round kept, the paths only above it) */
+    o->paths = direct && D.occl && S.path_ran && m->path_ok && !m->rel && (!blocked || !path_walls);
+    /* (with paths, and not keeping our way round, it stands back: the straight share from the sound's own place,
+       the rest along the paths) */
+    memcpy(o->heard, o->paths && !round ? m->p : m->heard, sizeof o->heard);
+    int floor = o->paths && !round ? 0 : m->floor;
+    for (int k = 0; k < 3; k++) {
+        float g = D.occl ? m->occ + (1.0f - m->occ) * m->trans[k] : m->gain[k];
+        if (D.occl && floor && (path_walls || m->gain[k] > g)) g = m->gain[k];   /* (the way round a corner, ours) */
+        else if (D.occl && path_walls && m->gain[k] < g) g = m->gain[k];          /* (never clearer than ours) */
+        /* (a sound fixed to the head is the player's own, placed a third of a tile ahead; facing a wall nearer than
+           that the place is in the rock and the step would come 39 dB down (work\steptwitch\steptest.c). Nothing
+           stands between the player and their own sound: uwaudio.c's own filters never muffle it either, AC.here.) */
+        if (m->rel) g = 1.0f;
+        if (blocked) g = 0;
+        o->tr[k] = g < 0 ? 0 : g > 1 ? 1 : g;
+        o->eq[k] = 0;
+    }
+    o->share = 0;
+    if (o->paths) {
+        /* The paths' level. Steam Audio's coefficients carry 1 / the way's length in metres (measured: the first is
+           0.2821 / metres), and the sound's samples already carry the game's own falloff by the straight line
+           (play_effect's, in the gain uwaudio.c starts it with). So a way as long as the straight line plays at that
+           level, and a longer one at straight / way of it: `way` undoes the metres down to that. `share` is what the
+           straight line lost (in plain sight none). The bands' gains never 0 into the effect (4.8.1 gave NaN from
+           then on). */
+        float d[3] = {o->heard[0] - lis[0], o->heard[1] - lis[1], o->heard[2] - lis[2]}, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+        float a = fabsf(m->sh0) / 0.2820948f, way = l * S.tile_m, share = (1.0f - m->occ) * P.level, top = 0;
+        if (way < 1.0f) way = 1.0f;
+        if (a > 1e-6f && way > 1.0f / a) way = 1.0f / a;
+        share = a > 1e-6f && share > 0 ? share * way : 0;
+        for (int k = 0; k < 3; k++) {
+            float eq = m->eq[k] < 0 ? 0 : m->eq[k] > 1.0f ? 1.0f : m->eq[k];
+            pa[k] = share * a * eq;
+            if (path_walls) {
+                float room = m->gain[k] - o->tr[k];
+                if (pa[k] > room) pa[k] = room > 0 ? room : 0;
+            }
+            if (pa[k] > top) top = pa[k];
+        }
+        if (top < 1e-6f) o->paths = 0, pa[0] = pa[1] = pa[2] = 0;   /* (nothing left for them to add) */
+        else {
+            for (int k = 0; k < 3; k++) o->eq[k] = pa[k] / top < 0.001f ? 0.001f : pa[k] / top;
+            o->share = top / a;
+        }
+    }
+    for (int k = 0; k < 3; k++) {
+        float e = !direct ? (blocked ? 0 : m->gain[k]) : o->tr[k] + pa[k];
+        if (m->rel) e = 1.0f;
+        o->echo[k] = e < 0 ? 0 : e > 1 ? 1 : e;
+    }
 }
 /* one block: every voice's next samples through its response into the mixer, the mixer decoded into S.out; with the
    sound itself Steam Audio's (D.on, and a listener on headphones: hrtf), every sounding voice's samples through its
@@ -1252,32 +1422,48 @@ static int block(int hrtf)
         }
     }
     /* the echoes: each slot fed by its sound's next samples while that sounds (before the sounds below move on),
-       then its tail */
+       muffled on the way in as the sound itself is heard (muffle, the same reckoning as below), then its tail */
     for (int i = 0; i < UWST_ECHOES; i++) {
         Echo *e = &S.e[i];
         IPLSimulationOutputs out;
-        int state, simulated, fresh, by_ear;
+        MuffleIn mi;
+        Muffle mo;
+        int state, simulated, fresh, by_ear, fed = 0, muffled = (int)echo_muffled;
         EnterCriticalSection(&S.lock);
         state = e->state, simulated = e->simulated, fresh = e->fresh, e->fresh = 0;
         by_ear = !simulated && S.ear_ok && T.ear;   /* its own response not made yet: the listener's place's */
         if (state == 1) {
             const Voice *v = &S.v[e->voice];
-            memset(S.in.data[0], 0, sizeof(float) * UWST_FRAME);
+            memset(S.ein.data[0], 0, sizeof(float) * UWST_FRAME);
             if (v->state == 1 && v->gen == e->vgen) {
                 int n = v->frames - v->pos < UWST_FRAME ? v->frames - v->pos : UWST_FRAME;
                 if (n > 0 && (simulated || by_ear)) {    /* (with no response at all: silence, in step) */
-                    memcpy(S.in.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
-                    if (e->echo != 1.0f) for (int k = 0; k < n; k++) S.in.data[0][k] *= e->echo;
+                    memcpy(S.ein.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
+                    if (e->echo != 1.0f) for (int k = 0; k < n; k++) S.ein.data[0][k] *= e->echo;
                 }
+                muffle_in(v, lis, yaw, &mi), fed = 1;
                 if (v->pos + UWST_FRAME >= v->frames) e->state = 2, e->ring = 0;   /* (this block has its last) */
             } else e->state = 2, e->ring = 0;           /* (its sound was cut) */
         } else if (state == 2) e->ring++;
         LeaveCriticalSection(&S.lock);
         if (!state) continue;
         busy++;
-        if (fresh) p_iplReflectionEffectReset(e->fx), e->applied = 0;
+        if (fresh) p_iplReflectionEffectReset(e->fx), p_iplDirectEffectReset(e->dfx), e->applied = 0;
         if (state == 1) {
             if (!simulated && !by_ear) continue;     /* nothing to ring with yet */
+            /* the feed: through the slot's own direct effect at what the listener hears of the sound, band by band
+               (Steam Audio eases a change of its gains over the block, as for the sound itself). Its echoes were
+               fed the raw samples until 2026-11-29: a step behind rock rang in the listener's room at its full
+               strength, louder than a step in plain sight (work\steps\MEASURE-before.md) */
+            if (muffled && fed) {
+                IPLDirectEffectParams de;
+                muffle(&mi, lis, direct, &mo);
+                memset(&de, 0, sizeof de);
+                de.flags = IPL_DIRECTEFFECTFLAGS_APPLYOCCLUSION | IPL_DIRECTEFFECTFLAGS_APPLYTRANSMISSION, de.transmissionType = IPL_TRANSMISSIONTYPE_FREQDEPENDENT;
+                de.occlusion = 0;                    /* (Steam Audio applies the transmission to the occluded share alone: all of it, by the bands) */
+                for (int k = 0; k < 3; k++) de.transmission[k] = mo.echo[k] < 1e-5f ? 1e-5f : mo.echo[k];   /* (never 0 into the effect) */
+                p_iplDirectEffectApply(e->dfx, &de, &S.ein, &S.in);
+            } else memcpy(S.in.data[0], S.ein.data[0], sizeof(float) * UWST_FRAME);
             memset(&out, 0, sizeof out);
             p_iplSourceGetOutputs(by_ear ? S.ear : e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);
             if (!out.reflections.ir) continue;
@@ -1294,8 +1480,10 @@ static int block(int hrtf)
     /* the sounds themselves */
     for (int i = 0; i < UWST_VOICES; i++) {
         Voice *v = &S.v[i];
-        int state, fresh, floor, rel, path_ok, n = 0;
-        float heard[3], gain[3], p[3], occ, trans[3], sh[16];
+        int state, fresh, feet = 0, n = 0;   /* feet: the player's own step at the feet (uwnear.c) */
+        MuffleIn mi;
+        Muffle mo;
+        float sh[16];
         IPLPathEffectParams pp;
         EnterCriticalSection(&S.lock);
         state = v->state, fresh = v->fresh, v->fresh = 0;
@@ -1303,13 +1491,9 @@ static int block(int hrtf)
             n = v->frames - v->pos < UWST_FRAME ? v->frames - v->pos : UWST_FRAME;
             memset(S.din.data[0], 0, sizeof(float) * UWST_FRAME);
             if (n > 0 && direct) memcpy(S.din.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
-            memcpy(heard, v->heard, sizeof heard), memcpy(gain, v->gain, sizeof gain), memcpy(p, v->p, sizeof p), floor = v->floor;
-            occ = v->occ, memcpy(trans, v->trans, sizeof trans), rel = v->rel, path_ok = v->path_ok;
+            muffle_in(v, lis, yaw, &mi);
+            feet = v->rel && v->rel_below > 0.25f;
             pp = v->pp, memcpy(sh, v->sh, sizeof sh), pp.shCoeffs = sh;
-            if (rel) {   /* fixed to the head: it walks and turns with the listener (ours: yaw 0 looks north, +z) */
-                heard[0] = lis[0] + cosf(yaw) * v->rel_right + sinf(yaw) * v->rel_ahead, heard[1] = lis[1] - v->rel_below;
-                heard[2] = lis[2] - sinf(yaw) * v->rel_right + cosf(yaw) * v->rel_ahead;
-            }
             v->pos += UWST_FRAME;
             if (v->pos >= v->frames) voice_over(i);
         }
@@ -1319,27 +1503,21 @@ static int block(int hrtf)
         if (fresh) p_iplDirectEffectReset(v->dfx), p_iplBinauralEffectReset(v->bfx), p_iplPanningEffectReset(v->nfx), p_iplPathEffectReset(v->pfx);
         if (direct && n > 0) {                       /* the sound itself */
             IPLDirectEffectParams de;
-            /* Steam Audio's paths for this sound (the last direct run made them): our own way round a corner stands
-               back, the sound's straight share comes from its own place and the rest along the paths */
-            int paths = D.occl && S.path_ran && path_ok && !rel;
-            if (paths) memcpy(heard, p, sizeof heard), floor = 0;
-            float d[3] = {heard[0] - lis[0], heard[1] - lis[1], heard[2] - lis[2]}, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+            /* what reaches the listener by the straight line and along Steam Audio's paths: muffle's (the echoes'
+               feed above is the same reckoning) */
+            muffle(&mi, lis, direct, &mo);
+            float d[3] = {mo.heard[0] - lis[0], mo.heard[1] - lis[1], mo.heard[2] - lis[2]}, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
             float lvl = hrtf ? 1.0f : XT.spk;        /* (on speakers: the makeups' ratio, uwaudio.c) */
             memset(&de, 0, sizeof de);
             de.flags = IPL_DIRECTEFFECTFLAGS_APPLYOCCLUSION | IPL_DIRECTEFFECTFLAGS_APPLYTRANSMISSION;
             de.transmissionType = IPL_TRANSMISSIONTYPE_FREQDEPENDENT;
             de.occlusion = 0;                        /* (all of it by the three bands below) */
-            for (int k = 0; k < 3; k++) {
-                float g = D.occl ? occ + (1.0f - occ) * trans[k] : gain[k];
-                if (D.occl && floor && gain[k] > g) g = gain[k];   /* (the way round a corner, ours: never quieter than that) */
-                /* (a sound fixed to the head is the player's own, placed a third of a tile ahead; facing a wall
-                   nearer than that the place is in the rock and the step would come 39 dB down
-                   (work\steptwitch\steptest.c). Nothing stands between the player and their own sound:
-                   uwaudio.c's own filters never muffle it either, AC.here.) */
-                if (rel) g = 1.0f;
-                de.transmission[k] = g < 0 ? 0 : g > 1 ? 1 : g;
-            }
+            for (int k = 0; k < 3; k++) de.transmission[k] = mo.tr[k] < 1e-5f ? 1e-5f : mo.tr[k];   /* (never 0 into the effect: rock is -100 dB) */
             p_iplDirectEffectApply(v->dfx, &de, &S.din, &S.dmono);
+            /* (close sounds louder and the close-by effect only for a sound in plain sight: one close behind a door or
+               reached round a corner is not "beside you" (2026-11-29 review); 1000 tiles is never close) */
+            float l_near = mi.rel || (!mo.paths && !mi.floor && mo.tr[1] > 0.99f) ? l : 1000.0f;
+            uwnear_dry(i, fresh, hrtf, mi.rel, feet, l_near, S.tile_m, S.dmono.data[0], UWST_FRAME);   /* (uwnear.c: close sounds louder, the feet lower) */
             /* the direction in the listener's own frame (x right, y up, -z ahead; ours: yaw 0 looks north, +z) */
             {
                 IPLVector3 dir = {0, 0, -1.0f};
@@ -1353,8 +1531,9 @@ static int block(int hrtf)
                     IPLBinauralEffectParams be;
                     memset(&be, 0, sizeof be);
                     be.direction = dir, be.spatialBlend = blend;   /* (at the listener, blend 0: in the head) */
-                    be.interpolation = IPL_HRTFINTERPOLATION_BILINEAR, be.hrtf = S.hrtf;
+                    be.interpolation = IPL_HRTFINTERPOLATION_BILINEAR, be.hrtf = (IPLHRTF)uwnear_head(S.hrtf, feet);   /* (uwnear.c: the feet's head) */
                     p_iplBinauralEffectApply(v->bfx, &be, &S.dmono, &S.bin);
+                    uwnear_close(i, dir.x, blend > 0 ? l_near * S.tile_m : 0, S.bin.data[0], S.bin.data[1], UWST_FRAME);   /* (uwnear.c: the near field) */
                 } else {   /* speakers: panned (at the listener: the middle) */
                     IPLPanningEffectParams pe;
                     if (blend == 0) dir.x = 0, dir.y = 0, dir.z = -1.0f;
@@ -1364,25 +1543,28 @@ static int block(int hrtf)
             }
             for (int c = 0; c < S.och; c++)
                 for (int k = 0; k < UWST_FRAME; k++) S.dry[c][k] += S.bin.data[c][k] * lvl;
-            if (paths) {
-                /* The paths' level. Steam Audio's coefficients carry 1 / the way's length in metres (measured:
-                   the first is 0.2821 / metres), and the sound's samples already carry the game's own falloff by
-                   the straight line (play_effect's, in the gain uwaudio.c starts it with). So a way as long as the
-                   straight line plays at that level, and a longer one at straight / way of it: `way` undoes the
-                   metres down to that. `share` is what the straight line lost (in plain sight none). The bands'
-                   gains never 0 into the effect (4.8.1 gave NaN from then on). */
-                float a = fabsf(sh[0]) / 0.2820948f, way = l * S.tile_m, share = (1.0f - occ) * P.level;
-                if (way < 1.0f) way = 1.0f;
-                if (a > 1e-6f && way > 1.0f / a) way = 1.0f / a;
-                share = a > 1e-6f && share > 0 ? share * way * lvl : 0;
+            if (mo.paths) {
+                float share = mo.share * lvl;
                 pp.order = 1, pp.binaural = hrtf ? IPL_TRUE : IPL_FALSE, pp.hrtf = S.hrtf, pp.listener = space_at(lis, yaw), pp.normalizeEQ = IPL_FALSE;
-                for (int k = 0; k < 3; k++) pp.eqCoeffs[k] = pp.eqCoeffs[k] < 0.001f ? 0.001f : pp.eqCoeffs[k] > 1.0f ? 1.0f : pp.eqCoeffs[k];
+                for (int k = 0; k < 3; k++) pp.eqCoeffs[k] = mo.eq[k];
                 p_iplPathEffectApply(v->pfx, &pp, &S.din, &S.pbin);
                 {
                     float g0 = fresh ? share : v->pgain, dg = (share - g0) / UWST_FRAME;
                     for (int c = 0; c < S.och; c++)
                         for (int k = 0; k < UWST_FRAME; k++) S.dry[c][k] += S.pbin.data[c][k] * (g0 + dg * (float)k);
                     v->pgain = share;
+                }
+                {   /* (UWPORT_DIRECT_LOG=1, the checks: each sound's paths share, its first block with paths) */
+                    static int dl = -1;
+                    static unsigned pseen[UWST_VOICES];
+                    if (dl < 0) { const char *e = getenv("UWPORT_DIRECT_LOG"); dl = e && *e == '1'; }
+                    if (dl && pseen[i] != v->gen + 1) {
+                        float a = fabsf(sh[0]) / 0.2820948f;
+                        pseen[i] = v->gen + 1;
+                        RLOG_I("steam", "paths: voice %d at (%.2f, %.2f, %.2f): straight %.2f m, way %.2f m, share %.3f, eq %.3f %.3f %.3f, the straight line's own %.3f %.3f %.3f",
+                               i, mi.p[0], mi.p[1], mi.p[2], l * S.tile_m, a > 1e-6f ? 1.0f / a : 0.0f, share, pp.eqCoeffs[0], pp.eqCoeffs[1], pp.eqCoeffs[2],
+                               de.transmission[0], de.transmission[1], de.transmission[2]);
+                    }
                 }
             } else v->pgain = 0;
         }

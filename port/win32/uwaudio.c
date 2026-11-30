@@ -44,6 +44,7 @@
 #include <math.h>
 #include "uwaudio.h"
 #include "uwsteam.h"
+#include "uwnear.h"   /* (2026-11-29: the distance fall, the sound close by, the feet) */
 #ifndef _WIN32
 #include <dirent.h>   /* (uwaudio_heads) */
 #endif
@@ -171,6 +172,10 @@ static float feet_spread = 1.0f;
    play_effect's own (nothing beyond dist 0x30); a longer one stretches its line: full within a tile, falling to
    nothing at the range. The walls' muffling and the way round corners go on as they are. */
 static int hear_range = 6;
+/* fx_hear_curve (2026-11-29, the Esc menu's "Distance fall"; 1 unless written 0): 1 Real, the fall of a sound in a
+   stone corridor (uwnear_fall: full within a tile, -4.5 dB a doubling, a soft fade to nothing over the range's last
+   quarter), its velocity by the cube root (the Roland's level goes as the cube); 0 Original, play_effect's line */
+static int hear_curve = 1;
 /* the footsteps' own level and their echoes' (settings.txt
    fx_step_volume and fx_step_echo, percentages, 80 and 50 unless written): effects 1 and 2 of anyone who steps. The
    echo's share is Acoustics High's (the voice's gain in uwsteam.c); the level scales both. */
@@ -274,8 +279,15 @@ static float gain = 1.0f;          /* the menu's Sound volume */
      acoustics_steam_speakers 1  High, on speakers: the sound itself by Steam Audio too (panned), with its muffling
                                  and paths (0: OpenAL's on speakers, as before)
      acoustics_echo_order 1      High: the echoes' direction detail, 1 or 2 (from the next start of the echoes)
-     acoustics_head 0            High, headphones: the head the sound is made for: 0 Steam Audio's own, N the Nth
-                                 .sofa file in our data's hrtf folder (uwaudio_heads)
+     acoustics_head 1            High, headphones: the head the sound is made for: 0 Steam Audio's own, N the Nth
+                                 .sofa file in our data's hrtf folder (uwaudio_heads; 1: KEMAR head (SADIE II), since
+                                 2026-11-29: a torso, so "below" is heard; no file: Steam Audio's own)
+   (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md)
+     fx_hear_curve 1             the distance fall: 1 Real (uwnear_fall), 0 Original (play_effect's line)
+     fx_close_louder 1           High: the sound itself (not its echoes) up to 3 x louder inside a tile (not your own)
+     fx_close_by 3               High, headphones: the near field under 1 m, 0 off to 9 (Resonance Audio's gain)
+     fx_feet_head 1              High, headphones: your own steps through the KEMAR head whatever Head shape says
+     fx_feet_lower 1             High, headphones: your own steps -4 dB above 3 kHz (the torso's shadow)
      acoustics_scatter_by_mat 1  High: each material's own scattering (acoustics.txt "scatter"), else Wall roughness
      acoustics_materials 0       the material table: 0 acoustics.txt (the research's), 1 acoustics-2026-11-14.txt */
 static struct {
@@ -1249,10 +1261,18 @@ static void ac_filter_apply(int k)
     }
     float sg[3];   /* (the heat shimmer's dips on top: heat_step) */
     for (int b = 0; b < 3; b++) sg[b] = AC.g[k][b] * (shim[k][b] > 0 ? shim[k][b] : 1.0f);
-    float mid = clampf(sg[1], 0.001f, 1.0f);
-    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAIN, mid);
-    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINLF, clampf(sg[0] / mid, 0.001f, 1.0f));
-    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINHF, clampf(sg[2] / mid, 0.001f, 1.0f));
+    /* (EFX's band-pass is one gain with a low and a high shelf under it, each at most 1: the gain is the loudest band's
+       and the shelves the other two against it. Until 2026-11-29 the gain was the middle band's, so the low could
+       never be louder than the middle: behind a shut door the low thud came out 10 dB too quiet, and rock's middle
+       band was held at 0.001, -60 dB, not silent. All three 0 (rock, no way round): gain 0, silent, the send too.
+       A shelf's number is its gain AT its reference (EFX: 250 Hz, 5 kHz), its far side the square of it, so each is
+       the square root of its band against the loudest: the low and the high bands then come out as asked, the
+       middle a few dB over (work\steps\MEASURE-after.md, computed from OpenAL Soft's own filters)) */
+    float top = sg[0] > sg[1] ? sg[0] : sg[1];
+    top = clampf(top > sg[2] ? top : sg[2], 0, 1.0f);
+    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAIN, top);
+    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINLF, top > 0 ? clampf(sqrtf(sg[0] / top), 0.001f, 1.0f) : 1.0f);
+    AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINHF, top > 0 ? clampf(sqrtf(sg[2] / top), 0.001f, 1.0f) : 1.0f);
     A.alSourcei(src[k], AL_DIRECT_FILTER, (int)AC.filter[k]);
     A.alSource3i(src[k], AL_AUXILIARY_SEND_FILTER, (int)AC.slot, 0, (int)AC.filter[k]);
 }
@@ -1352,6 +1372,14 @@ static void tune_read(const char *datadir)
     TU.spath = setting_float(datadir, "acoustics_steam_pathing", 1.0f) != 0;
     TU.plevel = clampf(setting_float(datadir, "acoustics_path_level", 100.0f) / 100.0f, 0, 4.0f);
     uwst_pathing(TU.spath, TU.plevel);
+    uwst_path_walls(setting_float(datadir, "acoustics_path_walls", 1.0f) != 0);   /* (2026-11-29, the user: creatures behind walls heard too clearly) */
+    {   /* (2026-11-29, the user: every sound muffled the same way, its echo too: work\steps\RESEARCH-occlusion.md) */
+        int solid = setting_float(datadir, "acoustics_solid_walls", 1.0f) != 0;   /* rock with no way round: silent */
+        uwac_solid(solid), uwst_solid(solid);
+        uwst_echo_muffled(setting_float(datadir, "acoustics_echo_muffled", 1.0f) != 0);   /* an echo fed its sound as muffled */
+        uwac_door_muffle(clampf(setting_float(datadir, "acoustics_shut_door_db", 46.0f), 0, 80.0f),   /* dB down, a wooden door */
+                         clampf(setting_float(datadir, "acoustics_open_door_db", 8.0f), 0, 30.0f));
+    }
     {   /* acoustics_door_frames 1: a door's frame stands in both ray codes (its opening half a tile wide, 13/16 high) */
         int fr = setting_float(datadir, "acoustics_door_frames", 1.0f) != 0;
         uwac_frames(fr), uwst_frames(fr);
@@ -1372,9 +1400,18 @@ static void tune_read(const char *datadir)
         {
             static char names[32][96];
             char p[800] = "";
-            int h = (int)setting_float(datadir, "acoustics_head", 0), n = uwaudio_heads(datadir, names, 32);
+            /* (2026-11-29) 1 unless written: the first head, a KEMAR one when there is one (uwaudio_heads' order); no head
+               files at all: Steam Audio's own */
+            int h = (int)setting_float(datadir, "acoustics_head", 1), n = uwaudio_heads(datadir, names, 32);
             if (h >= 1 && h <= n) snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[h - 1]);
             uwst_head(p);
+            p[0] = 0;   /* the feet's head (uwnear.c, Head for your feet): the KEMAR file, whatever its spelling */
+            for (int i = 0; i < n && !p[0]; i++)
+                if ((names[i][0] == 'K' || names[i][0] == 'k') && (names[i][1] == 'E' || names[i][1] == 'e') && (names[i][2] == 'M' || names[i][2] == 'm'))
+                    snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[i]);
+            uwnear_feet_path(p);
+            uwnear_set(setting_float(datadir, "fx_close_louder", 1.0f) != 0, (int)clampf(setting_float(datadir, "fx_close_by", 3.0f), 0, 9.0f),
+                       setting_float(datadir, "fx_feet_head", 1.0f) != 0, setting_float(datadir, "fx_feet_lower", 1.0f) != 0);
         }
     }
     uwst_scatter(clampf(setting_float(datadir, "acoustics_scatter", 25.0f) / 100.0f, 0, 1.0f));
@@ -1483,6 +1520,7 @@ void uwaudio_tune(const char *datadir)
         footsteps = setting_get(datadir, "fx_footsteps", 1) != 0;
         if (!fe || !*fe) feet_spread = clampf(setting_float(datadir, "fx_feet_spread", 100.0f) / 100.0f, 0, 8.0f);
         hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
+        hear_curve = setting_get(datadir, "fx_hear_curve", 1) != 0;
         step_vol = clampf(setting_float(datadir, "fx_step_volume", 80.0f) / 100.0f, 0, 2.0f);
         step_echo = clampf(setting_float(datadir, "fx_step_echo", 50.0f) / 100.0f, 0, 2.0f);
         step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
@@ -1521,7 +1559,20 @@ void uwaudio_tune(const char *datadir)
     }
 }
 int uwaudio_acoustics_on(void) { return AC.on ? (HI.on ? 2 : 1) : 0; }
-static int head_cmp(const void *a, const void *b) { return strcmp((const char *)a, (const char *)b); }
+/* (2026-11-29) the heads' order: a KEMAR head first (the default, row value 1: its torso is what puts the feet
+   below), then by name, case ignored; so any other file added, or the names' spelling, never moves the default */
+static int head_kemar(const char *s) { return (s[0] | 32) == 'k' && (s[1] | 32) == 'e' && (s[2] | 32) == 'm'; }
+static int head_cmp(const void *a, const void *b)
+{
+    const char *x = (const char *)a, *y = (const char *)b;
+    if (head_kemar(x) != head_kemar(y)) return head_kemar(x) ? -1 : 1;
+    for (;; x++, y++) {
+        int cx = (unsigned char)*x, cy = (unsigned char)*y;
+        if (cx >= 'A' && cx <= 'Z') cx += 32;
+        if (cy >= 'A' && cy <= 'Z') cy += 32;
+        if (cx != cy || !cx) return cx - cy;
+    }
+}
 int uwaudio_heads(const char *datadir, char names[][96], int max)
 {
     char p[800];
@@ -1545,7 +1596,7 @@ int uwaudio_heads(const char *datadir, char names[][96], int max)
     if ((d = opendir(p)) != NULL) {
         while ((de = readdir(d)) != NULL) {
             size_t l = strlen(de->d_name);
-            if (l > 5 && l < 96 && !strcmp(de->d_name + l - 5, ".sofa") && n < max) snprintf(names[n++], 96, "%s", de->d_name);
+            if (l > 5 && l < 96 && (de->d_name[l - 5] == '.' && (de->d_name[l - 4] | 32) == 's' && (de->d_name[l - 3] | 32) == 'o' && (de->d_name[l - 2] | 32) == 'f' && (de->d_name[l - 1] | 32) == 'a') && n < max) snprintf(names[n++], 96, "%s", de->d_name);
         }
         closedir(d);
     }
@@ -1608,6 +1659,7 @@ static int start(const char *datadir)
         fe = getenv("UWPORT_FX_FEET");   /* percent of the game's own pan */
         feet_spread = clampf((fe && *fe ? (float)atof(fe) : setting_float(datadir, "fx_feet_spread", 100.0f)) / 100.0f, 0, 8.0f);
         hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
+        hear_curve = setting_get(datadir, "fx_hear_curve", 1) != 0;
         step_vol = clampf(setting_float(datadir, "fx_step_volume", 80.0f) / 100.0f, 0, 2.0f);
         step_echo = clampf(setting_float(datadir, "fx_step_echo", 50.0f) / 100.0f, 0, 2.0f);
         step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
@@ -1967,7 +2019,8 @@ static int event_distance(float x, float z, int base, int *vol, int *by_vel)
     if (*vol < 0 && base >= 0) *vol = base;
     if (*vol >= 0) {
         *by_vel = 1;
-        if (dist >= 8) *vol = *vol * (far8 - dist) / (far8 - 8);
+        if (dist >= 8 && hear_curve) *vol = (int)((float)*vol * cbrtf(uwnear_fall((float)dist / 8.0f, (float)hear_range)) + 0.5f);   /* (Real) */
+        else if (dist >= 8) *vol = *vol * (far8 - dist) / (far8 - 8);
         if (*vol <= 0) return 0;   /* (a note at velocity 0 is no note) */
     }
     return 1;
@@ -2265,7 +2318,9 @@ static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int 
             at[2] = lis[2] - sinf(lis_yaw) * sd + cosf(lis_yaw) * fw;
         } else uwac_lift(at);
         float echo = fx == 1 || fx == 2 ? step_echo * (soft_echo ? uwacmat_step_echo(floor) : 1.0f) : 1.0f;
+        if (x < 0 && HI.on) uwst_next_relative(1, sd, fw, -up);   /* (fixed to the head from its first block) */
         int took = hi_voice(k, use, at[0], at[1], at[2], g, echo);
+        if (x < 0 && HI.on) uwst_next_relative(0, 0, 0, 0);
         if (x < 0 && HI.on && HI.voice[k] >= 0) uwst_relative(HI.voice[k], sd, fw, -up);
         if (took) A.alSourcef(src[k], AL_GAIN, 0);
     }
@@ -2289,6 +2344,12 @@ void uwaudio_event(int kind, float x, float y, float z, int fx, int vol)
     int plain = step_plain && (fx == 1 || fx == 2) && x < 0;   /* the player's own step, as the rendering is */
     const UwaMaterial *floor = event_floor(fx, x, y, z, plain, &fmat);
     use = event_buffer(fx, vol, base, floor, fmat, &g);
+    if (fx == 1 || fx == 2) {   /* UWPORT_STEP_LOG=1 (the checks): every footstep, whose, the floor it took, its level */
+        static int sl = -1;
+        if (sl < 0) { const char *e = getenv("UWPORT_STEP_LOG"); sl = e && *e == '1'; }
+        if (sl) RLOG_I("audio", "step: %s fx %d at (%.2f, %.2f) from (%.2f, %.2f) floor %s vol %d gain %.4f%s",
+                       x < 0 ? "player" : "creature", fx, x, z, lis[0], lis[2], floor ? floor->name : "(none)", vol, g, use ? "" : " (not played)");
+    }
     if (!use) return;
     k = event_source(fx);
     g = event_source_set(k, fx, x, y, z, pan, vol, by_vel, use, g);

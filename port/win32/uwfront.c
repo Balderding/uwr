@@ -1733,7 +1733,7 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 41 */ {"acoustics_echo_voices", 8, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
     /* 42 */ {"acoustics_direct_thread", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 43 */ {"acoustics_steam_speakers", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 44 */ {"acoustics_head", 0, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name) */
+    /* 44 */ {"acoustics_head", 1, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 1 since 2026-11-29: KEMAR head (SADIE II)) */
     /* 45 */ {"acoustics_echo_order", 1, 1, 2, 1, DK_NUM, DN_HIGH, ""},  /* (Steam Audio started again: uwaudio_tune) */
     /* 46 */ {"acoustics_scatter_by_mat", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 47 */ {"acoustics_materials", 0, 0, 1, 1, DK_NUM, DN_AC, ""},     /* (the sound started again: the table is read then) */
@@ -1750,6 +1750,19 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 55 */ {"fx_steps_dirt", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
     /* 56 */ {"fx_steps_water", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},
     /* 57 */ {"fx_steps_carpet", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
+    /* 58 */ {"acoustics_path_walls", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_path_walls: the paths no louder than the way round) */
+    /* (2026-11-29, every sound muffled the same way, its echo too: work\steps\RESEARCH-occlusion.md) */
+    /* 59 */ {"acoustics_echo_muffled", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_echo_muffled, muffle) */
+    /* 60 */ {"acoustics_shut_door_db", 46, 0, 80, 2, DK_NUM, DN_AC, ""},      /* (uwacoustic.c uwac_door_muffle; dial_text: dB down) */
+    /* 61 */ {"acoustics_open_door_db", 8, 0, 30, 1, DK_NUM, DN_AC, ""},       /* (... an open door's, and round a corner) */
+    /* 62 */ {"acoustics_solid_walls", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},       /* (uwacoustic.c uwac_solid, uwsteam.c uwst_solid) */
+    /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
+       free: a dial with no key is no row, dial_shown) */
+    [70] = {"fx_hear_curve", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real; uwaudio.c event_distance) */
+    [71] = {"fx_close_louder", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    [72] = {"fx_close_by", 3, 0, 9, 1, DK_NUM, DN_HIGH, ""},        /* (dial_text: Off, 1-9) */
+    [73] = {"fx_feet_head", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    [74] = {"fx_feet_lower", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1772,6 +1785,7 @@ static void dials_load(void)
     if (dials_read || !plat_base_dir()) return;
     uwf_our_data(data, sizeof data);
     for (int i = 0; i < SOUND_NDIALS; i++) {
+        if (!SOUND_DIALS[i].key) continue;   /* (a free number) */
         int v = uwaudio_setting(data, SOUND_DIALS[i].key, SOUND_DIALS[i].dflt);
         dial_val[i] = v < SOUND_DIALS[i].lo ? SOUND_DIALS[i].lo : v > SOUND_DIALS[i].hi ? SOUND_DIALS[i].hi : v;
     }
@@ -1811,6 +1825,7 @@ static void fx_setting_save(const char *key, int value)
 /* a dial's row is shown: its part of the sound runs */
 static int dial_shown(int i)
 {
+    if (!SOUND_DIALS[i].key) return 0;   /* (a free number: no row) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
@@ -1842,6 +1857,9 @@ static void dial_text(int i, char *out, size_t n)
     if (i == 45) snprintf(out, n, "%s", v == 2 ? "Fine (2nd order, 9 channels)" : "Plain (1st order, 4 channels)");
     if (i == 47) snprintf(out, n, "%s", v == 1 ? "Earlier (2026-11-14)" : "Researched (2026-11-19)");
     if (i == 51) snprintf(out, n, "%s", v ? "Recorded" : "Original");
+    if (i == 60 || i == 61) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "None"); }   /* (the doors: dB down) */
+    if (i == 70) snprintf(out, n, "%s", v ? "Real" : "Original");
+    if (i == 72 && v == 0) snprintf(out, n, "Off");
     if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
     if (i == 36) {   /* the Roland voices: 32 is the real unit; a change is heard from the next start */
         size_t l = strlen(out);
@@ -1981,12 +1999,16 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HRTF, "Headphone 3D sound", 19, "For headphones: each sound is made for your two ears, so it comes from where it is, ahead, behind, above or below. Automatic: on when Windows sees headphones. The value says whether it is working now. Default On."},
     {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
     {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
+    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Original: the game's own steep fade. Default Real."},
     {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound."},
     {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder."},
     {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 60%."},
     {MO_ACSIZE, "Map square size", 27, "Metres to a map square: 1.5 to 4.0. Bigger makes every room sound bigger, with longer echoes. The game's own: 2.4."},
     {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
     {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
+    {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
+    {MO_DIAL + 60, "Shut door muffling", -1, "How much a shut wooden door quietens a sound behind it: None (as before: heard fairly clearly), or down to -80 dB. Iron and stone doors a little more. Default -46 dB, a dull thud."},
+    {MO_DIAL + 61, "Open door muffling", -1, "How much a sound coming through an open doorway, or a short way round a corner, is quietened and dulled: None (as before: an open doorway is clear air), or down to -30 dB. Default -8 dB."},
     {MO_HEAD, "#Footsteps", -1, ""},
     {MO_FOOTSTEPS, "Footsteps by floor", 30, "On: steps sound like the floor under them (wood, water, earth, metal). Off: the original's two step sounds."},
     {MO_DIAL + 51, "Footstep sounds", -1, "Recorded: footsteps recorded on real floors (stone, rough rock, marble, dirt, water, the straw bed), a different take at each step and never the same twice running, a little higher or lower each time. Original: the game's own step, its note moved for the floor. Needs Footsteps by floor. The sounds' makers: THIRD-PARTY-NOTICES.md. Default Recorded."},
@@ -2001,6 +2023,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 100%."},
     {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 50%. Acoustics High only."},
     {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart)."},
+    {MO_DIAL + 73, "Head for your feet", -1, "On: your own footsteps are made for the KEMAR head (it has a body), whatever Head shape says, so they sound below you. Headphones, Acoustics High. Default On."},
+    {MO_DIAL + 74, "Feet sound lower", -1, "On: your own footsteps lose a little treble (4 dB above 3 kHz), as your body shades them, so they sound lower. Headphones, Acoustics High. Default On."},
     {MO_DIAL + 49, "Footsteps at your feet", -1, "On: your own footsteps come from below you, where your feet are, as they would. Off: from just in front of you at ear height, as before. Best heard with Headphone 3D sound. Default On."},
     {MO_DIAL + 27, "Own footsteps plain", -1, "On: your own footsteps play untouched: no echo, floor sound, 3D or muffling. For comparing by ear. Default Off."},
     {MO_HEAD, "#Sound tuning", -1, ""},
@@ -2010,13 +2034,17 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 42, "Muffling on its own thread", -1, "On: Steam Audio's muffling and sound paths are worked out on a thread of their own, so the sound is never late waiting for them. Off: worked out while the sound is mixed, as before. Default On."},
     {MO_DIAL + 43, "Steam Audio on speakers", -1, "On: with speakers (no Headphone 3D) Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the speakers. Off: speakers get OpenAL's sound, as before. Default On."},
     {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
-    {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again."},
+    {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KEMAR head (SADIE II)."},
+    {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder the closer it is (up to 3 times), its echo staying the same, so it sounds right beside you. Not your own sounds. Default On."},
+    {MO_DIAL + 72, "Close-by effect", -1, "A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does: Off, or 1 to 9. Headphones only. Default 3."},
     {MO_DIAL + 45, "Echo direction detail", -1, "Plain: echoes come from 4 broad directions. Fine: 9, so each echo comes more clearly from its wall; about twice the work. Starts the echoes again. Default Plain."},
     {MO_DIAL + 21, "Sound by Steam Audio", -1, "On: Steam Audio shapes each sound for your two ears. Off: OpenAL does. Needs Headphone 3D sound. Default On."},
     {MO_DIAL + 22, "Muffling by Steam Audio", -1, "On: Steam Audio works out what walls, doors and floors let through, by their material. Off: the game's own rays."},
     {MO_DIAL + 23, "Sound level (Steam Audio)", -1, "How loud the sounds played by Steam Audio are, next to the game's own mix: 0% to 100%. Default 30%."},
     {MO_DIAL + 31, "Sound paths by Steam Audio", -1, "On: a sound you cannot see reaches you along real routes, round corners and through open doors. A shut door blocks it."},
     {MO_DIAL + 32, "Sound paths level", -1, "How loud a sound is when it reaches you along a route round corners: 0% to 400%. Default 100%."},
+    {MO_DIAL + 58, "Paths muffled by walls", -1, "On: a sound behind rock or a door is never clearer than the walls and doors between say, whether it comes straight through or round corners. Off: Steam Audio's own levels, much clearer. Default On."},
+    {MO_DIAL + 59, "Echoes muffled too", -1, "On: a sound's echo is muffled the same as the sound, so a sound behind a wall does not ring in your room. Off: echoes are made from the unmuffled sound. Default On."},
     {MO_DIAL + 24, "Sound source size", -1, "How big a sound's source counts as: 5 to 300 cm. Bigger: it fades more gently behind a corner. Default 50 cm."},
     {MO_DIAL + 29, "Music buffer", -1, "Music kept ready ahead: 50 to 600 ms. More: fewer gaps when the PC is busy, but the music answers later. Default 150."},
     {MO_DIAL + 30, "Music thread first", -1, "On: making the music comes before the game's other work, so a busy moment leaves no gap in the tune. Default On."},

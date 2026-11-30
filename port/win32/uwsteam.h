@@ -63,12 +63,22 @@ void uwst_direct(int voice, const float heard[3], const float gain[3], int floor
    use (0 none yet); _busy: a bake is under way; _heard: a voice's last paths, for the checks (the three bands'
    gains and the first four of the directional coefficients; 0 when it has none). */
 void uwst_pathing(int on, float level);
+/* (2026-11-29) 1: a sound no louder, band by band, than uwaudio.c's own gains give it (the walls' and the doors'
+   muffling), its straight share and its share along the paths together; 0: Steam Audio's levels alone */
+void uwst_path_walls(int on);
+/* (2026-11-29) uwst_echo_muffled 1 (as it comes): a sound's echoes are fed the sound as muffled as it is heard (its
+   straight share and its paths', band by band), 0: its raw samples, as before. uwst_solid 1 (as it comes): a sound
+   whose gains from uwaudio.c are all 0 (rock, no way round) is silent, Steam Audio's own leak through rock and its
+   paths too */
+void uwst_echo_muffled(int on);
+void uwst_solid(int on);
 void uwst_level_change(void);   /* a level change under way: no pathing until the new level's tiles come */
 int  uwst_pathing_probes(void);
 int  uwst_pathing_busy(void);
 int  uwst_pathing_heard(int voice, float eq[3], float sh[4]);
 /* a voice heard from a place fixed to the listener's head, `right` and `ahead` of it in tiles (the player's own
    sounds: the two feet). Until 2026-11-16 the place stood in the world, and the walking player went through it. */
+void uwst_next_relative(int on, float right, float ahead, float below);   /* (the next uwst_begin fixed to the head from its first block) */
 void uwst_relative(int voice, float right, float ahead, float below);   /* (below: tiles under the ears: the feet) */
 void uwst_echo(int voice, float share);            /* a voice's echoes as a share of its own level (a footstep's) */
 void uwst_listener(float x, float y, float z, float yaw);   /* yaw 0 looks north, east positive (radians) */

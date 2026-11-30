@@ -54,7 +54,7 @@ for d in ('dlss', 'bin', 'roms', 'fonts', 'freefonts') + (('llm',) if '--llm' in
     if os.path.isdir(os.path.join(OLD, d)): tree(os.path.join(OLD, d), os.path.join(OUT, d))
 # our own files: uwr\ (dist\UW1\data's own, not the extracted copies), and the user's home
 OURS = os.path.join(OUT, 'uwr')
-for d in ('laigter', 'upscaled', 'sfx', 'lights', 'newsprites'):
+for d in ('laigter', 'upscaled', 'sfx', 'lights', 'newsprites', 'hrtf'):   # (hrtf: the Head shape row's SOFA heads, KEMAR the default since 2026-11-29)
     if os.path.isdir(os.path.join(OLD, 'data', d)): tree(os.path.join(OLD, 'data', d), os.path.join(OURS, d))
 # the recorded footsteps (2026-11-28, tools\make_steps.py; their makers in THIRD-PARTY-NOTICES.md): from the repository
 if os.path.isdir(os.path.join(HERE, 'sounds', 'steps')): tree(os.path.join(HERE, 'sounds', 'steps'), os.path.join(OURS, 'steps'))

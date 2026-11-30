@@ -52,11 +52,18 @@ int uwac_room(const float at[3], UwaRoom *out);
 
 /* how much of a sound at `from` reaches `to`, by band (low, mid, high; 1: all of it): 1 always. Nine rays from `to`:
    one to the source and eight to the corners of a cube 0.3 tile round it (those of them in open air). A ray is 1
-   when clear; through shut doors only, the product of their materials' transmit[band]; through rock, a floor or the
-   ceiling, 0. The mean over the rays, never under {0.15, 0.10, 0.03} (round a corner a sound is muffled, not gone).
-   A shut door in the source's own tile does not count (a door's own creak is not behind the door).
-   A source within 0.1 tile of `to`, or either point not in open air: {1, 1, 1}. */
+   when clear; through a shut door, the door's gain (a wooden one 0.006 / 0.002 / 0.0005, other materials by their
+   transmit against wood's: uwac_door_muffle); through an open door's opening (with the frames), 0.50 / 0.32 / 0.18;
+   through rock, a floor or the ceiling, 0. The mean over the rays (with uwac_solid(0), never under
+   {0.15, 0.10, 0.03}, as before 2026-11-29). A door in the source's own tile does not count (a door's own creak is
+   not behind the door), nor an open one in the listener's. A source within 0.1 tile of `to`, or either point not in
+   open air: {1, 1, 1}. */
 int uwac_path(const float from[3], const float to[3], float gain[3]);
+/* (2026-11-29, the Esc menu) uwac_solid: 1 (as it comes) rock with no way round lets nothing through, 0 the old
+   floor above. uwac_door_muffle: a wooden shut door's muffling and an open door's, in dB down (46 and 8 as they
+   come; 0 none); the open door's is also the way round a corner's (uwac_path_round) */
+void uwac_solid(int on);
+void uwac_door_muffle(float shut_down_db, float open_down_db);
 
 /* Task 5, sound round corners: the way a sound takes from `from` to `to` when rock stands on the straight line, as a
    person would walk it: over the open tiles (8 neighbours, a diagonal step only when both tiles beside it are open),
@@ -67,8 +74,8 @@ float uwac_detour(const float from[3], const float to[3]);
 /* where that sound seems to come from at `to`: the last place on its way that `to` sees in a straight line (the
    opening it comes through), a tile's middle at to's height. 1 and *out; 0 when there is no way (out untouched). */
 int uwac_waypoint(const float from[3], const float to[3], float out[3]);
-/* uwac_path with the way round: when the middle band is under 0.5 and there is a way, each band is at least
-   {1, 0.8, 0.5} * (1 - detour / 4) (nothing beyond a detour of 4 tiles). 1 when the way raised it, else 0. */
+/* uwac_path with the way round: when the middle band is under 0.5 and there is a way, each band is at least the open
+   door's {0.50, 0.32, 0.18} * (1 - detour / 4) (nothing beyond a detour of 4 tiles). 1 when the way raised it, else 0. */
 int uwac_path_round(const float from[3], const float to[3], float gain[3]);
 
 /* Task 6, footsteps by the floor: the preset of the floor under a point; -1 none (rock, outside the map, no level) */
