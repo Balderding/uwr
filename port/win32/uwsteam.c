@@ -287,6 +287,21 @@ static int nthings, things_on = 1;
    a portcullis its bars, and muffle() takes Steam Audio's rays as they come (none of our caps); 0 Set levels, as
    before (uwacoustic.c has the why) */
 static volatile LONG rays_mode = 1;
+/* (2026-11-30 evening, the user: round a corner a rat "sounds like he is coming through the wall not from around the
+   corner", too loud, too dry) With the rays: corner_open 1 (as it comes): our way round a corner (uwaudio.c: heard
+   from the opening it comes through, at Maekawa's diffraction, uwacoustic.c uwac_path_round) stands, and Steam
+   Audio's paths add nothing above it (they came uncapped from the sound's own place, measured +12 dB low in the
+   harness's corner); 0: Steam Audio's paths as they come (before). corner_echo 1: round a corner the echoes are fed
+   half the way-round's loss in dB (the square root of what is heard), as the corridor's walls carry the sound round
+   while its straight line is gone: more echo than in plain sight; 0: the echoes fed what is heard (before). */
+static volatile LONG corner_open = 1, corner_echo = 1, no_way = 1;
+/* (step 3) 1 (as it comes): with corner_open, a sound our rays find no way to at all is not played by the paths */
+void uwst_no_way(int on) { InterlockedExchange(&no_way, on != 0); }
+void uwst_corner(int open, int echo)
+{
+    InterlockedExchange(&corner_open, open != 0);
+    InterlockedExchange(&corner_echo, echo != 0);
+}
 void uwst_rays(int on)
 {
     if ((on != 0) == (rays_mode != 0)) return;
@@ -1414,9 +1429,20 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
        which are our own rays then */
     const int rays = rays_mode != 0, pw = path_walls && !rays, sw = solid_walls && !rays;
     int blocked = sw && !m->rel && !m->floor && m->gain[0] <= 0 && m->gain[1] <= 0 && m->gain[2] <= 0;
-    int rf = rays && direct && D.occl ? 0 : m->floor;   /* (our way round, where it stands) */
-    int round = rf && pw;   /* (our way round kept, the paths only above it) */
-    o->paths = direct && D.occl && S.path_ran && m->path_ok && !m->rel && (!blocked || !pw);
+    const int copen = rays && corner_open != 0;   /* (the rays: our way round heard from the opening, corner_open) */
+    /* (2026-11-30 night, step 4) through a shut door, heard from its slot or leaf (uwaudio.c, uwacoustic.c uwac_door_hear):
+       our gains are the whole of it, heard from there; Steam Audio's straight line (one ray: past the leaf's edge it is
+       rock at once) and its paths stand back */
+    const int door = rays && (m->floor & UWST_DOOR) && !m->rel;
+    int rf = door ? 1 : rays && direct && D.occl && !copen ? 0 : m->floor;   /* (our way round, where it stands) */
+    int round = rf && (pw || copen || door);   /* (our way round kept, the paths only above it) */
+    o->paths = direct && D.occl && S.path_ran && m->path_ok && !m->rel && (!blocked || !pw) && !door;
+    /* (2026-11-30 night, step 3: the harness's winding way, five tiles apart round two bends, past our way finder's
+       reach) with corner_open, when our rays find no way at all (the straight line through rock, -80 dB or less in
+       every band, and no way round within acoustics_way_reach), Steam Audio's paths are not played either: they were
+       heard from the sound's own place, through the wall, at -10 dB in the lows, louder than a shorter way round */
+    /* (the review of step 3: its own row, "Silent with no way", acoustics_no_way; Off: as the evening's) */
+    if (copen && no_way && !m->rel && !m->floor && m->gain[0] < 1e-4f && m->gain[1] < 1e-4f && m->gain[2] < 1e-4f) o->paths = 0;
     /* (with paths, and not keeping our way round, it stands back: the straight share from the sound's own place,
        the rest along the paths) */
     memcpy(o->heard, o->paths && !round ? m->p : m->heard, sizeof o->heard);
@@ -1425,6 +1451,7 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
         float g = D.occl ? m->occ + (1.0f - m->occ) * m->trans[k] : m->gain[k];
         if (D.occl && floor && (pw || m->gain[k] > g)) g = m->gain[k];   /* (the way round a corner, ours) */
         else if (D.occl && pw && m->gain[k] < g) g = m->gain[k];          /* (never clearer than ours) */
+        if (door) g = m->gain[k];                                          /* (through a shut door: ours) */
         /* (a sound fixed to the head is the player's own, placed a third of a tile ahead; facing a wall nearer than
            that the place is in the rock and the step would come 39 dB down (work\steptwitch\steptest.c). Nothing
            stands between the player and their own sound: uwaudio.c's own filters never muffle it either, AC.here.) */
@@ -1454,7 +1481,7 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
                whole (a portcullis: Steam Audio's transmission rays go between the bars) came twice, the straight line's
                and the paths', and the sound was louder than with no door at all (+1.5 dB, measured) */
             if (rays && D.occl) pa[k] *= 1.0f - (m->trans[k] < 0 ? 0 : m->trans[k] > 1.0f ? 1.0f : m->trans[k]);
-            if (pw) {
+            if (pw || (round && copen)) {   /* (with corner_open the way round is the whole of it: room 0) */
                 float room = m->gain[k] - o->tr[k];
                 if (pa[k] > room) pa[k] = room > 0 ? room : 0;
             }
@@ -1468,6 +1495,8 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
     }
     for (int k = 0; k < 3; k++) {
         float e = !direct ? (blocked ? 0 : m->gain[k]) : o->tr[k] + pa[k];
+        /* (corner_echo: round a corner with the rays, half the loss in dB) */
+        if (rays && corner_echo && m->floor && !door && !m->rel && !blocked && e > 0) e = sqrtf(e > 1 ? 1 : e);
         if (m->rel) e = 1.0f;
         o->echo[k] = e < 0 ? 0 : e > 1 ? 1 : e;
     }

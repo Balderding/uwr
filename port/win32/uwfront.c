@@ -1764,6 +1764,13 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
        not a blanket db reduction": uwacoustic.c uwac_rays, uwsteam.c uwst_rays; dial_text Rays / Set levels. With
        Rays the rows of Set levels (58, 60-64) are not shown: they do nothing then) */
     /* 65 */ {"acoustics_rays", 1, 0, 1, 1, DK_NUM, DN_AC, ""},
+    /* (2026-11-30 evening, the user: round a corner a rat "sounds like he is coming through the wall", too loud, too
+       dry: uwsteam.c uwst_corner; shown with Rays only, dial_shown) */
+    /* 66 */ {"acoustics_corner_opening", 2, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Off / Tile middle / Edge) */
+    /* 67 */ {"acoustics_corner_echo", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-11-30, the user: "it needs to default to headset setup": uwaudio.c context_attrs; the sound started again) */
+    /* 68 */ {"fx_headphones", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    /* 69 */ {"acoustics_corner_taut", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},   /* (uwacoustic.c uwac_corner_taut; Rays only) */
     /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
        free: a dial with no key is no row, dial_shown) */
     [70] = {"fx_hear_curve", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real; uwaudio.c event_distance) */
@@ -1771,6 +1778,15 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [72] = {"fx_close_by", 3, 0, 9, 1, DK_NUM, DN_HIGH, ""},        /* (dial_text: Off, 1-9) */
     [73] = {"fx_feet_head", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     [74] = {"fx_feet_lower", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-11-30 night, the review of step 3: uwsteam.c uwst_no_way; shown with Rays and the corner row on) */
+    [75] = {"acoustics_no_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md, the user: a rat behind a shut wooden door "doesn't
+       sound like he is behind anything"; "the way that rays get to the player should dictate the way the sound
+       sounds": uwacoustic.c uwac_door_hear, uwac_bend_each; shown with Rays, dial_shown) */
+    [76] = {"acoustics_door_gap", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    [77] = {"acoustics_door_gap_level", 0, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Today / -4 dB / Physics) */
+    [78] = {"acoustics_door_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    [79] = {"acoustics_bend_each", 0, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Off until the user's ear test) */
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1835,6 +1851,11 @@ static int dial_shown(int i)
 {
     if (!SOUND_DIALS[i].key) return 0;   /* (a free number: no row) */
     if ((i == 58 || (i >= 60 && i <= 64)) && (dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Set levels' own rows, with Rays) */
+    if (i == 75 && !(dials_read ? dial_val[66] : SOUND_DIALS[66].dflt)) return 0;   /* (with the corner row on only) */
+    if (i == 77 && !(dials_read ? dial_val[76] : SOUND_DIALS[76].dflt)) return 0;   /* (with Sound under doors on only) */
+    if (i == 79 && !(dials_read ? dial_val[69] : SOUND_DIALS[69].dflt)) return 0;   /* (with Corner bend by the edge on only) */
+    if (i == 78 && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
+    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 79)) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
@@ -1869,6 +1890,8 @@ static void dial_text(int i, char *out, size_t n)
     if (i == 60 || i == 61) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "None"); }   /* (the doors: dB down) */
     if (i == 63 || i == 64) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "As solid doors"); }
     if (i == 65) snprintf(out, n, "%s", v ? "Rays" : "Set levels");
+    if (i == 66) snprintf(out, n, "%s", v >= 2 ? "Edge" : v ? "Tile middle" : "Off");
+    if (i == 77) snprintf(out, n, "%s", v >= 2 ? "Physics" : v ? "-4 dB" : "Today");
     if (i == 70) snprintf(out, n, "%s", v ? "Real" : "Original");
     if (i == 72 && v == 0) snprintf(out, n, "Off");
     if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
@@ -1903,7 +1926,7 @@ static void dial_step(int i, int step)
     if (v == dial_val[i]) return;
     dial_val[i] = v;
     fx_setting_save(SOUND_DIALS[i].key, v);
-    if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48) { fx_restart_soon(); return; }   /* (the Roland's own reverb is in the renderings: made again;
+    if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48 || i == 68) { fx_restart_soon(); return; }   /* (the Roland's own reverb is in the renderings: made again;
                                                                the limiter is the device's: opened again;
                                                                the echoes' ray tracer is chosen as Steam Audio starts) */
     fx_acoustics_tune();   /* heard at once */
@@ -2018,6 +2041,14 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
     {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
     {MO_DIAL + 65, "How sound gets through", -1, "Rays: rays from your head to the sound decide how much arrives; each wall, door or bar they cross lets through what its material does (acoustics.txt), sound bends round corners and door frames by the shape of the place. Set levels: fixed muffling levels for walls and each kind of door (the rows that then show). Default Rays."},
+    {MO_DIAL + 66, "Corner sound from the opening", -1, "Edge: a sound round a corner is heard from the corner's edge it bends round, where the first of it reaches you, quieter and duller the further round it bends. Tile middle: from the middle of the opening's square (2026-11-30). Off: Steam Audio's own routes round corners, as before (heard from the sound's own place, as if through the wall). Needs Acoustics High and Rays. Default Edge."},
+    {MO_DIAL + 75, "Silent with no way", -1, "On: a sound the rays find no way to at all (solid rock between, and no way round within reach) is not heard; Steam Audio's own routes played it from the sound's own place, as if through the wall. Off: they play it, as before. Needs Corner sound from the opening. Default On."},
+    {MO_DIAL + 69, "Corner bend by the edge", -1, "On: how much a sound round a corner is quietened and dulled follows how far it really bends, grazing the corner's edge. Off: as if it went through the middle of every square on the way, so it bends much further and comes out quieter and duller, as before. Needs Rays. Default On."},
+    {MO_DIAL + 67, "Corner echoes", -1, "On: a sound round a corner rings more than one in plain sight, as the passage's walls carry it round to you (its echoes lose half as much as the sound itself). Off: its echoes as quiet as the sound, as before. Needs Acoustics High and Rays. Default On."},
+    {MO_DIAL + 76, "Sound under doors", -1, "On: a sound behind a shut door comes from the gap under it, low down at the foot of the door, as the gap is where it gets through; never louder than before. Off: from the sound's own place, as if the door were not there. Needs Acoustics High and Rays. Default On."},
+    {MO_DIAL + 77, "Sound under doors level", -1, "How loud a sound under a shut door is: Today (as the door's material lets it through), -4 dB (a little quieter), or Physics (a 1 cm gap under the door worked out by Gomperts' formula, -21 / -19 / -24 dB, used only where that is quieter than Today: a plank door 1 dB quieter in the lows, an iron door unchanged). Needs Sound under doors. Default Today."},
+    {MO_DIAL + 78, "Ways through doors", -1, "On: a sound behind a shut door but to its side is still heard through the door, fading as it moves aside, quieter by every corner on its way. Off: it is silent a step to the side, as before. Never louder than the sound straight through the door itself, so iron and stone doors stay very quiet. With a way round as well, the louder of the two. Needs Acoustics High, Rays and Sound round corners. Default On."},
+    {MO_DIAL + 79, "Each bend counts", -1, "On: a sound coming round two corners or more is quietened and dulled by each corner on its way, so the longer winding way is quieter than one corner. Off: by the whole way's length at once, as before. Never louder than Off; a way round one corner sounds as before either way. Needs Acoustics High, Rays and Corner bend by the edge. Default Off, until it is tried by ear."},
     {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
     {MO_DIAL + 60, "Solid door muffling", -1, "How much a shut iron or stone door quietens a sound behind it (and every shut door whose own row says As solid doors): None (as before: heard fairly clearly), or down to -80 dB. Default -46 dB, a dull thud."},
     {MO_DIAL + 63, "Plank door muffling", -1, "How much a shut wooden plank door quietens a sound behind it; its gaps let the highs through: As solid doors (as before), or -1 to -80 dB. Default -11 dB, heard but duller."},
@@ -2048,6 +2079,7 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 42, "Muffling on its own thread", -1, "On: Steam Audio's muffling and sound paths are worked out on a thread of their own, so the sound is never late waiting for them. Off: worked out while the sound is mixed, as before. Default On."},
     {MO_DIAL + 43, "Steam Audio on speakers", -1, "On: with speakers (no Headphone 3D) Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the speakers. Off: speakers get OpenAL's sound, as before. Default On."},
     {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
+    {MO_DIAL + 68, "Always headphones", -1, "On: the sound is made for headphones (the 3D head) even when the device says it is surround speakers, as many headsets do (turn the headset's own virtual surround off in its app, or it changes the sound a second time). On real 5.1 or 7.1 speakers only the front two play: choose Off. Off: the device's own speaker layout, as before. Needs Headphone 3D sound On. Starts the sound again. Default On."},
     {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KEMAR head (SADIE II)."},
     {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder the closer it is (up to 3 times), its echo staying the same, so it sounds right beside you. Not your own sounds. Default On."},
     {MO_DIAL + 72, "Close-by effect", -1, "A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does: Off, or 1 to 9. Headphones only. Default 3."},
@@ -3194,7 +3226,7 @@ static void tab_preset_apply(int k)
             if (!dial_shown(i) || menu_tab_of(MO_DIAL + i) != t || dial_val[i] == SOUND_DIALS[i].dflt) continue;   /* (its own tab's dials) */
             dial_val[i] = SOUND_DIALS[i].dflt, any = 1;
             fx_setting_save(SOUND_DIALS[i].key, dial_val[i]);
-            if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48) again = 1;   /* (the Roland's own reverb, the echoes' ray tracer, the limiter: started again, as dial_step) */
+            if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48 || i == 68) again = 1;   /* (the Roland's own reverb, the echoes' ray tracer, the limiter: started again, as dial_step) */
         }
         if (again) fx_restart_soon();
         else if (any) fx_acoustics_tune();

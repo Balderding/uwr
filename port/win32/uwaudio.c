@@ -701,6 +701,14 @@ static int *context_attrs(const char *datadir, const int *more, int *attrs)
     int lim = le && *le ? atoi(le) != 0 : uwaudio_setting(datadir, "fx_limiter", 1) != 0;
     attrs[n++] = ALC_HRTF_SOFT, attrs[n++] = h == 1 ? 1 : h == 0 ? 0 : ALC_DONT_CARE_SOFT;
     attrs[n++] = 0x199A /* ALC_OUTPUT_LIMITER_SOFT */, attrs[n++] = lim;
+    /* (2026-11-30, the user: "it needs to default to headset setup") fx_headphones 1 (as it comes): the output asked
+       for as stereo for headphones, ALC_OUTPUT_MODE_SOFT = ALC_STEREO_HRTF_SOFT (OpenAL Soft 1.23 on), even when the
+       device says it is 4, 5.1 or 7.1 speakers: many headsets do (their own virtual surround), and OpenAL Soft then
+       turned the HRTF off ("unsupported by the output format") and Steam Audio's sound went out for speakers, with no
+       head. 0: the device's own layout, as before. Not for the checks' loopback (its format is the caller's). */
+    if (h == 1 && !more && dev && A.alcIsExtensionPresent && A.alcIsExtensionPresent(dev, "ALC_SOFT_output_mode") &&
+        uwaudio_setting(datadir, "fx_headphones", 1) != 0)
+        attrs[n++] = 0x19AC /* ALC_OUTPUT_MODE_SOFT */, attrs[n++] = 0x19B2 /* ALC_STEREO_HRTF_SOFT */;
     for (; more && *more && n < 14; more += 2) attrs[n++] = more[0], attrs[n++] = more[1];
     attrs[n] = 0;
     return attrs;
@@ -806,6 +814,9 @@ static struct {
     float pos[NSRC][3], g[NSRC][3], gt[NSRC][3];   /* each source's place, its gains by band now and wanted */
     unsigned char here[NSRC];        /* 1: the source is at the listener (never muffled) */
     int detour;                      /* acoustics_detour: a sound round a corner comes along the way a person would walk */
+    int corner_mode;                 /* acoustics_corner_opening: 0 Off, 1 the opening's tile middle, 2 the corner's edge */
+    int door_gap, gap_level;         /* (step 4) acoustics_door_gap: heard from under a shut door; its level 0 Today, 1 -4 dB, 2 Physics */
+    int door_way, bend_each;         /* (step 4) acoustics_door_way: ways through shut doors; acoustics_bend_each: each bend counts */
     unsigned char moved[NSRC];       /* 1: the source is placed at the opening its sound comes through, not at its own place */
     float heard[NSRC][3];            /* ... that place (the sound's own when not moved) */
     unsigned char raised[NSRC];      /* 1: its gains were raised by a way round a corner */
@@ -1213,41 +1224,83 @@ static void ac_room(void)
         ac_reverb_apply(1);
     }
 }
-/* source k heard from toward (the way round's opening), at its own distance from the listener; NULL: from its own place */
-static void ac_place(int k, const float *toward)
+/* source k heard from toward (the way round's opening), at its own distance from the listener, at the listener's
+   height; keep_y (2026-11-30 night, step 4: the slot under a shut door) along toward's own height too; NULL: from its
+   own place */
+static void ac_place(int k, const float *toward, int keep_y)
 {
     if (!toward) {
         if (AC.moved[k]) A.alSource3f(src[k], AL_POSITION, AC.pos[k][0], AC.pos[k][1], -AC.pos[k][2]), AC.moved[k] = 0;
         memcpy(AC.heard[k], AC.pos[k], sizeof AC.heard[k]);
         return;
     }
-    float d[3] = {toward[0] - lis[0], 0, toward[2] - lis[2]}, s[3] = {AC.pos[k][0] - lis[0], AC.pos[k][1] - lis[1], AC.pos[k][2] - lis[2]};
-    float dl = sqrtf(d[0] * d[0] + d[2] * d[2]), sl = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    float d[3] = {toward[0] - lis[0], keep_y ? toward[1] - lis[1] : 0, toward[2] - lis[2]}, s[3] = {AC.pos[k][0] - lis[0], AC.pos[k][1] - lis[1], AC.pos[k][2] - lis[2]};
+    float dl = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]), sl = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
     if (dl < 1e-3f) return;
-    A.alSource3f(src[k], AL_POSITION, lis[0] + d[0] / dl * sl, lis[1], -(lis[2] + d[2] / dl * sl));
-    AC.heard[k][0] = lis[0] + d[0] / dl * sl, AC.heard[k][1] = lis[1], AC.heard[k][2] = lis[2] + d[2] / dl * sl;
+    A.alSource3f(src[k], AL_POSITION, lis[0] + d[0] / dl * sl, lis[1] + d[1] / dl * sl, -(lis[2] + d[2] / dl * sl));
+    AC.heard[k][0] = lis[0] + d[0] / dl * sl, AC.heard[k][1] = lis[1] + d[1] / dl * sl, AC.heard[k][2] = lis[2] + d[2] / dl * sl;
     AC.moved[k] = 1;
 }
 /* source k's voice in uwsteam.c told what ac_path found (the sound itself by Steam Audio): where it is heard from,
    our gains, and whether they are a floor under Steam Audio's own (a way round a corner raised them) */
 static void hi_push(int k);
+/* UWPORT_PATH_LOG=1 (2026-11-30, step 2 of work\steps\PLAN-rays-paths.md; nothing heard changes): the ways source k's
+   sound reaches the listener as our rays find them (uwac_paths), a line each, once a second a source at most.
+   Unset: uwac_paths is never called */
+static int path_log = -1;
+static double path_said[NSRC];
+static void ac_path_log(int k)
+{
+    if (path_log < 0) { const char *e = getenv("UWPORT_PATH_LOG"); path_log = e && *e == '1'; }
+    if (!path_log) return;
+    double now = hi_ms();
+    if (path_said[k] != 0 && now - path_said[k] < 1000.0) return;
+    path_said[k] = now;
+    UwaPath p[4];
+    int n = uwac_paths(AC.pos[k], lis, p, 4);
+    RLOG_I("audio", "(paths) sound %d (source %d) at (%.2f, %.2f, %.2f), the listener at (%.2f, %.2f, %.2f): %d way(s), raised %d", src_fx[k], k,
+           AC.pos[k][0], AC.pos[k][1], AC.pos[k][2], lis[0], lis[1], lis[2], n, AC.raised[k]);
+    for (int i = 0; i < n; i++)
+        RLOG_I("audio", "(paths)   source %d way %d: type %d id %08x from (%.2f, %.2f, %.2f), %.2f tiles, gains %.4f %.4f %.4f, %d bend(s)", k, i, p[i].type, p[i].id,
+               p[i].arrive[0], p[i].arrive[1], p[i].arrive[2], p[i].length, p[i].gain[0], p[i].gain[1], p[i].gain[2], p[i].edges);
+}
 /* what reaches the listener of source k's sound, by band, as acoustics_occlusion scales it */
 static void ac_path(int k, float g[3])
 {
     g[0] = g[1] = g[2] = 1.0f;
     AC.raised[k] = 0;
-    if (AC.here[k] || AC.occl <= 0) { ac_place(k, NULL); hi_push(k); return; }
+    if (AC.here[k] || AC.occl <= 0) { ac_place(k, NULL, 0); hi_push(k); return; }
     /* sound round corners: with rock on the straight line and a way round, the sound is louder by that way
        (uwac_path_round) and is heard from the opening it comes through (uwac_waypoint), at its own distance (the
-       falloff stays the original's, by the straight line) */
+       falloff stays the original's, by the straight line). (2026-11-30 night) Where the opening is: the row "Corner
+       sound from the opening" at Edge (2, as it comes) the corner's edge the way bends round (the first sound to
+       arrive comes from there); Tile middle (1) and Off (0) the opening's tile middle, as before. Edge only where the
+       row is shown (Acoustics High and Rays: dial_shown); Acoustics On and Set levels as before (the review, step 3) */
     float wp[3];
-    if (AC.detour && uwac_path_round(AC.pos[k], lis, g) && uwac_waypoint(AC.pos[k], lis, wp)) ac_place(k, wp), AC.raised[k] = 1;
-    else {
+    int deep = HI.on && uwac_rays_on(), edge = AC.corner_mode >= 2 && deep;
+    /* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md) the rows Sound under doors, Ways through doors and
+       Each bend counts, where they are shown (Acoustics High and Rays: dial_shown); elsewhere as before. Through a shut
+       door (uwac_door_hear): heard from the slot under it (its height kept) or its leaf, our gains the whole of it
+       (uwsteam.c muffle, UWST_DOOR) */
+    uwac_bend_each(deep && AC.bend_each);
+    /* (the review of step 4) round_from: 1 raised and placed, 2 raised with no place found (as before: not moved, and
+       not taken for the straight line), 0 not raised. A way round raised: the way through a door asked too, the
+       louder of the two by band, heard from the louder in the middle band */
+    int rr = AC.detour ? uwac_round_from(AC.pos[k], lis, g, wp, edge ? 2 : 1) : 0;
+    if (rr == 1) {
+        float dp[3];
+        int dh = deep ? uwac_door_hear(AC.pos[k], lis, g, dp, AC.door_gap, AC.gap_level, AC.door_way, 1) : 0;
+        if (dh) ac_place(k, dp, dh == UWAC_HEAR_SLOT), AC.raised[k] = UWST_DOOR;
+        else ac_place(k, wp, 0), AC.raised[k] = 1;
+    } else {
         if (!AC.detour) uwac_path(AC.pos[k], lis, g);
-        ac_place(k, NULL);
+        int dh = deep && !rr ? uwac_door_hear(AC.pos[k], lis, g, wp, AC.door_gap, AC.gap_level, AC.door_way && AC.detour, 0) : 0;
+        if (dh) ac_place(k, wp, dh == UWAC_HEAR_SLOT), AC.raised[k] = UWST_DOOR;
+        else ac_place(k, NULL, 0);
     }
     for (int b = 0; b < 3; b++) g[b] = 1.0f - (1.0f - g[b]) * AC.occl;
     hi_push(k);
+    ac_path_log(k);
 }
 /* source k's band-pass filter set to its gains now (the heat shimmer's on top), on its direct sound and its send */
 static void ac_filter_apply(int k)
@@ -1383,6 +1436,16 @@ static void tune_read(const char *datadir)
                there not a blanket db reduction") How sound gets through: 1 Rays, 0 Set levels (the rows above and below) */
             int rays = setting_float(datadir, "acoustics_rays", 1.0f) != 0;
             uwac_rays(rays), uwst_rays(rays);
+            /* (2026-11-30 evening) round a corner: from the opening, its echoes stronger (uwsteam.c uwst_corner) */
+            AC.corner_mode = (int)clampf(setting_float(datadir, "acoustics_corner_opening", 2.0f), 0, 2.0f);
+            uwst_corner(AC.corner_mode != 0, setting_float(datadir, "acoustics_corner_echo", 1.0f) != 0);
+            uwst_no_way(setting_float(datadir, "acoustics_no_way", 1.0f) != 0);   /* (row "Silent with no way") */
+            uwac_corner_taut(setting_float(datadir, "acoustics_corner_taut", 1.0f) != 0);   /* (the bend by the edge) */
+            /* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md: ac_path) */
+            AC.door_gap = setting_float(datadir, "acoustics_door_gap", 1.0f) != 0;
+            AC.gap_level = (int)clampf(setting_float(datadir, "acoustics_door_gap_level", 0), 0, 2.0f);
+            AC.door_way = setting_float(datadir, "acoustics_door_way", 1.0f) != 0;
+            AC.bend_each = setting_float(datadir, "acoustics_bend_each", 0) != 0;   /* (Off until the user's ear test) */
         }
         {   /* (2026-11-30, the user: plank doors let more through, a portcullis little; 0: as a solid door) */
             static float was_p = -1, was_b = -1;
@@ -1475,6 +1538,7 @@ static int ac_start(const char *datadir)
         RLOG_W("audio", "acoustics off (no materials: data\\acoustics.txt)");
         return 0;
     }
+    uwac_materials();   /* (the review of step 4: the door way's kept answers hold the leaves' through) */
     A.alGetError();
     AC.alGenAuxiliaryEffectSlots(1, &AC.slot);
     AC.alGenEffects(1, &AC.effect);
@@ -1572,6 +1636,7 @@ void uwaudio_tune(const char *datadir)
     }
 }
 int uwaudio_acoustics_on(void) { return AC.on ? (HI.on ? 2 : 1) : 0; }
+int uwaudio_detour_on(void) { return AC.detour; }
 /* (2026-11-29) the heads' order: a KEMAR head first (the default, row value 1: its torso is what puts the feet
    below), then by name, case ignored; so any other file added, or the names' spelling, never moves the default */
 static int head_kemar(const char *s) { return (s[0] | 32) == 'k' && (s[1] | 32) == 'e' && (s[2] | 32) == 'm'; }
@@ -1668,6 +1733,7 @@ static int start(const char *datadir)
         const char *fe = getenv("UWPORT_FX_FOOTSTEPS");   /* 0 / 1 (the checks) */
         snprintf(ap, sizeof ap, "%s" UWOS_SEP "acoustics.txt", datadir ? datadir : ".");
         if (GetFileAttributesA(ap) == INVALID_FILE_ATTRIBUTES || !uwacmat_load(datadir)) uwacmat_load_default();
+        uwac_materials();
         footsteps = fe && *fe ? atoi(fe) != 0 : setting_get(datadir, "fx_footsteps", 1) != 0;
         fe = getenv("UWPORT_FX_FEET");   /* percent of the game's own pan */
         feet_spread = clampf((fe && *fe ? (float)atof(fe) : setting_float(datadir, "fx_feet_spread", 100.0f)) / 100.0f, 0, 8.0f);

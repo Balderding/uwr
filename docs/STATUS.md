@@ -11,7 +11,8 @@ close the game's rules are to the 1992 original.
 - 526 commits in this repository since 2026-11-07, plus our additions on Exhumed's code (`underworld-exhumed/`).
 - Releases: pre-releases on the [releases page](https://github.com/Balderding/uwr/releases); the newest is about how sound gets through walls
   and doors.
-- Not yet done: listening tests of the newest sound work, a play-through on real Linux hardware (so far only WSL).
+- Linux: runs on a real Linux PC (2026-11-30), not only under WSL.
+- Not yet done: listening tests of the newest sound work.
 
 ## What is in it
 

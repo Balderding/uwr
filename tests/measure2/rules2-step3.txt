@@ -1,0 +1,119 @@
+rules2.py on results2-step3c.json (no MEASURE_ switches)
+
+PASS 1 old harness, dry within 0.2      rock_3             step: old direct -90.82, new dry -90.82 (-0.00 dB)
+PASS 1 old harness, dry within 0.2      rock_7             step: old direct -90.78, new dry -90.78 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      shut_3             step: old direct -20.52, new dry -20.52 (-0.00 dB)
+PASS 1 old harness, dry within 0.2      shut_7             step: old direct -20.49, new dry -20.49 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      open_3             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      open_7             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_3            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_7            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      corner_3           step: old direct -15.57, new dry -15.63 (-0.06 dB)
+PASS 1 old harness, dry within 0.2      corner_7           step: old direct -11.91, new dry -11.81 (+0.10 dB)
+PASS 1b Off = step3 (dry 0.2, echo 1)   rock_3             worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   rock_7             worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   shut_3             worst dry diff 0.00 dB, worst echo diff 0.06 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   shut_7             worst dry diff 0.00 dB, worst echo diff 0.03 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   open_3             worst dry diff 0.00 dB, worst echo diff 0.04 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   open_7             worst dry diff 0.00 dB, worst echo diff 0.03 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   clear_3            worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   clear_7            worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   corner_3           worst dry diff 0.00 dB, worst echo diff 0.03 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   corner_7           worst dry diff 0.00 dB, worst echo diff 0.03 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   lcorner_3          worst dry diff 0.00 dB, worst echo diff 0.14 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   lcorner_5          worst dry diff 0.00 dB, worst echo diff 0.04 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   tjunc_3            worst dry diff 0.00 dB, worst echo diff 0.15 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   tjunc_5            worst dry diff 0.00 dB, worst echo diff 0.14 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   plank_2            worst dry diff 0.00 dB, worst echo diff 0.09 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   winding_3          worst dry diff 0.00 dB, worst echo diff 0.04 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   winding_5          worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   offaxis_3          worst dry diff 0.00 dB, worst echo diff 0.06 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   offaxis_5          worst dry diff 0.00 dB, worst echo diff 0.11 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   wide_0.6           worst dry diff 0.00 dB, worst echo diff 0.07 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   wide_1.5           worst dry diff 0.00 dB, worst echo diff 0.08 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   doorside_1.5       worst dry diff 0.00 dB, worst echo diff 0.03 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   doorside_2.5       worst dry diff 0.00 dB, worst echo diff 0.12 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   plankside_1        worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 1b Off = step3 (dry 0.2, echo 1)   plankside_2        worst dry diff 0.00 dB, worst echo diff 0.00 dB
+PASS 2 rock at most -60                 rock_3             loudest band -90.8 dB
+PASS 2 rock at most -60                 rock_7             loudest band -90.8 dB
+PASS 3 corner heard from the edge       corner_3           handed 131.0, edge 135.0, source -180.0: 4.0 from the edge, 49.0 from the source
+SKIP 3 corner heard from the edge       corner_7           handed 167.7, edge 168.7, source -180.0: 0.9 from the edge, 12.3 from the source (source and edge 11.3 apart)
+PASS 3 corner heard from the edge       lcorner_3          handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       lcorner_5          handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       tjunc_3            handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       tjunc_5            handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       wide_0.6           handed 10.2, edge 14.0, source 60.1: 3.8 from the edge, 49.9 from the source
+PASS 3 corner heard from the edge       wide_1.5           handed 4.3, edge 5.7, source 50.6: 1.4 from the edge, 46.3 from the source
+PASS 3 corner heard from the edge       doorside_1.5       handed 9.0, edge 11.3, source 97.7: 2.3 from the edge, 88.7 from the source
+PASS 3 corner heard from the edge       doorside_2.5       handed 4.6, edge 5.7, source 82.3: 1.1 from the edge, 77.7 from the source
+PASS 4 plank no louder than af2859c     shut_3             dry -20.7 / -26.0 / -31.4 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_3             high less low -10.7 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_3             handed -180.0 / el -6.5, the door -180.0 (0.0 off), the source -180.0; the elevation is the source's own (lifted 0.3 under the ear 0.64), not a slot (not counted)
+PASS 4 plank no louder than af2859c     shut_7             dry -20.7 / -26.0 / -31.4 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_7             high less low -10.7 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_7             handed -180.0 / el -2.8, the door -180.0 (0.0 off), the source -180.0; the elevation is the source's own (lifted 0.3 under the ear 0.64), not a slot (not counted)
+PASS 4 plank no louder than af2859c     plank_2            dry -20.7 / -26.1 / -32.0 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plank_2            high less low -11.2 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door plank_2            handed -0.0 / el -11.5, the door -0.0 (0.0 off), the source -0.0; the elevation is the source's own (lifted 0.3 under the ear 0.64), not a slot (not counted)
+PASS 4 plank no louder than af2859c     plankside_1        dry -91.3 / -99.9 / -100.9 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+SKIP 4 plank duller than open by 6      plankside_1        silent (-91.3 dB): no tilt to read
+FAIL 4 [step 4] heard from under the door plankside_1        handed 31.0 / el -9.9, the door -0.0 (31.0 off), the source 31.0; the elevation is the source's own (lifted 0.3 under the ear 0.64), not a slot (not counted)
+PASS 4 plank no louder than af2859c     plankside_2        dry -91.3 / -99.9 / -100.8 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+SKIP 4 plank duller than open by 6      plankside_2        silent (-91.3 dB): no tilt to read
+FAIL 4 [step 4] heard from under the door plankside_2        handed 50.2 / el -7.4, the door -0.0 (50.2 off), the source 50.2; the elevation is the source's own (lifted 0.3 under the ear 0.64), not a slot (not counted)
+PASS 5 open door 0 dB within 0.2        open_3             worst band 0.00 dB
+PASS 5 open door 0 dB within 0.2        open_7             worst band 0.00 dB
+FAIL 6 longer way quieter (mid)         winding_3          winding -29.1 dB, L-corner -33.3 dB
+PASS 6 longer way quieter (mid)         winding_5          winding -100.0 dB, L-corner -36.8 dB (winding past the way finder's 10 tiles: no way at all)
+SKIP 7 early echo at most dry +10       rock_3             silent in every band
+SKIP 7 early echo at most dry +10       rock_7             silent in every band
+PASS 7 early echo at most dry +10       shut_3             worst step: echo -28.6 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       shut_7             worst step: echo -29.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_3             worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_7             worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_3            worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_7            worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_3           worst step: echo -21.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_7           worst b12k: echo -22.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_3          worst step: echo -7.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_5          worst step: echo -6.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_3            worst step: echo -7.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_5            worst step: echo -6.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plank_2            worst step: echo -26.8 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       winding_3          worst step: echo -10.1 dB against the dry (0-50 ms)
+SKIP 7 early echo at most dry +10       winding_5          silent in every band
+PASS 7 early echo at most dry +10       offaxis_3          worst step: echo -28.1 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       offaxis_5          worst step: echo -25.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_0.6           worst step: echo -18.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_1.5           worst step: echo -16.6 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_1.5       worst step: echo -12.8 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_2.5       worst step: echo -10.4 dB against the dry (0-50 ms)
+SKIP 7 early echo at most dry +10       plankside_1        silent in every band
+SKIP 7 early echo at most dry +10       plankside_2        silent in every band
+PASS 8 early direction not the source   corner_3 mix50     lateral 42.7, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+FAIL 8 early direction not the source   corner_3 echo_first lateral 1.4, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+SKIP 8 early direction not the source   corner_7           source lateral -0.0, edge 11.3: under 15 apart
+PASS 8 early direction not the source   lcorner_3 mix50    lateral 12.1, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_3 echo_first lateral -15.8, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_5 mix50    lateral 8.3, source 44.9, edge 6.3
+PASS 8 early direction not the source   lcorner_5 echo_first lateral -15.7, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_3 mix50      lateral 12.2, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_3 echo_first lateral -15.8, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_5 mix50      lateral 8.3, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_5 echo_first lateral -15.7, source 44.9, edge 6.3
+PASS 8 early direction not the source   winding_3 mix50    lateral -0.4, source -26.5, edge -11.3
+PASS 8 early direction not the source   winding_3 echo_first lateral 12.8, source -26.5, edge -11.3
+SKIP 8 early direction not the source   winding_5          silent (no way round)
+PASS 8 early direction not the source   wide_0.6 mix50     lateral 11.9, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_0.6 echo_first lateral 1.3, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_1.5 mix50     lateral 7.3, source 50.4, edge 5.7
+PASS 8 early direction not the source   wide_1.5 echo_first lateral 1.4, source 50.4, edge 5.7
+PASS 8 early direction not the source   doorside_1.5 mix50 lateral 10.8, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_1.5 echo_first lateral 1.4, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_2.5 mix50 lateral 7.5, source 80.7, edge 5.7
+PASS 8 early direction not the source   doorside_2.5 echo_first lateral -1.9, source 80.7, edge 5.7
+PASS 9 CPU worst tick at most 1 ms      8 sources          worst 0.539 ms, mean 0.336 ms, 828 taut misses (8 in the worst tick)
+PASS 9 CPU worst tick at most 1 ms      16 sources         worst 0.952 ms, mean 0.646 ms, 1646 taut misses (15 in the worst tick)
+
+98 PASS, 2 FAIL, 10 SKIP (counted); 5 not counted (later steps)
