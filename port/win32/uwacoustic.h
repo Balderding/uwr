@@ -163,6 +163,8 @@ float uwac_heard_extra_m(void);
 /* (step 5) 1: round a corner, uwac_heard_extra_m by the way made exact (its bends on the rock corners: a little more
    work once a pulled way), for the delay; 0 (as it comes): the pulled way's, as the levels use */
 void uwac_way_exact(int on);
+/* (2026-12-01) 1: round a corner the level by the way made exact as well (Distance fall at Physics); 0 as before */
+void uwac_level_exact(int on);
 #define UWAC_REACH_IN 1.0f         /* tiles */
 #define UWAC_REACH_FADE_S 0.25f    /* seconds */
 #define UWAC_REACH_FLOOR_DB 40.0f

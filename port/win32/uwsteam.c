@@ -27,6 +27,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdint.h>   /* (intptr_t: the echo workers' numbers) */
+#if defined(__x86_64__) || defined(_M_X64) || defined(__i386__)
+#include <xmmintrin.h>   /* (the echo workers' float mode: _mm_getcsr) */
+#define MT_CSR 1
+#endif
 #ifndef _WIN32
 #include <unistd.h>   /* (sysconf: st_threads) */
 #endif
@@ -157,6 +162,12 @@ typedef struct {
     int psig_set;            /* ... (direct_run: an answer the same as an older sound's was never made for this one) */
     float psig_at[6];        /* ... where that sound and the listener were */
     float dl_t, dl_c, dl_v;  /* (step 5) its delay by its way, frames: wanted, now, and how fast it moves (frames a frame) */
+    int occ_ok;              /* (2026-12-01) 1: a direct run has written this sound's own occ and trans (until then ours) */
+    /* (2026-12-01, Echoes wait for the sound) the block's delay frame by frame, planned once (delay_plan) and read by
+       its echo feed and its sound alike; the state at the block's end; the pos it was planned for; 1 until its first
+       block (a new sound starts at its delay) */
+    float dl_plan[UWST_FRAME], dl_cn, dl_vn;
+    int dl_plan_pos, dl_snap;
 } Voice;
 /* a sound's echoes: fed by its sound while that sounds, then ringing out on their own (the sound's voice may have a
    new sound by then) */
@@ -173,6 +184,7 @@ typedef struct {
     int fresh;               /* 1: new since the last block (the effect's memory to be cleared) */
     int ring;                /* blocks it has rung since its sound ended */
     int added, simulated;    /* in the simulator; a response for its place exists */
+    int ear_fed;             /* (the by_ear sharing bug) this sound fed the listener's own effect (S.earfx) */
     unsigned gen;            /* counts the sounds this slot has had */
 } Echo;
 
@@ -205,6 +217,24 @@ static struct {
     IPLSource ear;
     int ear_added, ear_ok;   /* in the simulator; a response exists */
     float ear_at[3];         /* where it was made */
+    /* (2026-12-01, the by_ear sharing bug: work\steps\PLAN-steam-pathing.md) the sounds ringing by ear, all through
+       this one effect, their feeds summed in ein_ear. Steam Audio hands a response to ONE effect only: the first
+       iplReflectionEffectApply after a run takes the new response into that effect (TripleBuffer updateReadBuffer,
+       then the effect's own copy swapped with it: overlap_save_convolution_effect.cpp); any other effect given the
+       same IPLReflectionEffectIR keeps its own, empty after a reset, and was silent. So of two sounds begun before
+       their own runs only the first was heard (with Echoes on more cores, the one whose worker came first). The
+       convolution is linear: one effect for their sum rings each as before. It is never reset (that would empty its
+       response too); ear_live: the blocks of silence still to apply after the last sound fed it, its tail (Steam's
+       own tail call leaves the input's history in the effect, and a new response would ring it all again) */
+    IPLReflectionEffect earfx;
+    IPLAudioBuffer ein_ear;
+    int ear_live;
+    /* the sound whose feed alone is in its history (slot, its gen), -1 none, -2 two or more; hin: such a sound's feed
+       this block, for its own effect's history (one thread) */
+    int ear_who;
+    unsigned ear_who_gen;
+    IPLAudioBuffer hin[UWST_ECHOES];
+    IPLAudioBuffer ear_fade;   /* (at that change) its last block, faded out over the block */
     CRITICAL_SECTION lock;
     int lock_made;
     /* word left for uwst_simulate */
@@ -677,9 +707,264 @@ static void path_service(const UwaTile *tiles, const UwaDoor *doors, int nd, int
 
 /* --- start and stop --- */
 /* everything of Steam Audio's released (the bake stopped first), the module off; the level's tiles kept */
+/* (2026-12-01, Echoes on more cores, acoustics_echo_threads: work\steps\PLAN-steam-pathing.md) the echoes' convolution
+   on worker threads. Echo slot i is worker (i % MT.n)'s for life: its effect applied into that worker's own mixer (its
+   tail lives there; phonon.h gives the mixer no thread-safety, so a mixer is never shared). Each block the feed makes
+   every slot's input as before (its own copy in MT.in[i], its response's numbers in MT.par[i]) and hands the work
+   out; each worker applies its slots, then its own iplReflectionMixerApply into its own buffer; the feed, after the
+   sounds themselves, waits for them until 90% of the block is gone (never longer: the dry is never held back) and
+   sums their buffers in worker order 0..n-1 into S.amb, decoded once. A worker late loses that block's share (counted,
+   logged), and its slots sit the next block out if it is still at work then. n 0: the row Off, today's path. */
+#define MT_MAX 8
+static volatile LONG mt_want = 1;    /* the row (uwst_echo_threads) */
+static struct {
+    int n, asked;                    /* workers this start (0: one thread, as before); the row's value at the start */
+    HANDLE th[MT_MAX], go[MT_MAX], done[MT_MAX];
+    IPLReflectionMixer mixer[MT_MAX];
+    IPLAudioBuffer amb[MT_MAX];      /* each worker's own sum */
+    IPLAudioBuffer in[UWST_ECHOES];  /* each slot's own input, this block */
+    IPLReflectionEffectParams par[UWST_ECHOES], mp;
+    unsigned char job[UWST_ECHOES];  /* 0 none, 1 apply, 2 its tail */
+    unsigned char tail_done[UWST_ECHOES];   /* (the worker's: its tail rung out) */
+    IPLAudioBuffer ear_in;           /* (the by_ear sharing bug) the listener's own effect: worker 0's, its feed */
+    IPLReflectionEffectParams ear_par;
+    unsigned char ear_job;           /* 1: apply it this block */
+    unsigned char ear_hist[UWST_ECHOES];   /* 1: then that slot's own effect, its history (its feed in MT.in[i]) */
+    volatile LONG busy[MT_MAX], quit;
+    int handed[MT_MAX], skip[MT_MAX];
+    double ms[MT_MAX], worst[MT_MAX];   /* (the worker's own: its time in all and its worst block) */
+    unsigned long long blocks, drops;
+} MT;
+void uwst_echo_threads(int on) { InterlockedExchange(&mt_want, on != 0); }
+static double mt_now(void) { LARGE_INTEGER c, f; QueryPerformanceCounter(&c), QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1000.0 / (double)f.QuadPart; }
+/* EP-PROF BEGIN (2026-12-01, test-only, uncommitted: the workers' per-slot slowness). UWPORT_ECHO_PROF=1: each
+   reflection call timed on its own thread (row w a worker, row MT_MAX the feed): the sounding slots' applies (the
+   block's first apply also on its own), the tails, the listener's effect's applies, the mixer apply, the worker's whole
+   block, its wake (hand-out to start), its CPU against the feed's; a line a second. Test switches: UWPORT_ECHO_MT_AFFINITY
+   (1 each worker on its own physical core, the top ones; 2 that and the feed pinned to its own core too; 3 workers 0
+   and 1 on the two siblings of one core, the feed on its own; 4 the feed and worker 0 siblings), UWPORT_ECHO_MT_SPIN=1
+   (workers spin instead of sleeping on their events), UWPORT_ECHO_MT_SYNC=1 (the feed waits for its workers at once
+   after the hand-out: never at work beside them), UWPORT_FEED_FTZ=1 (the feed's own float mode FTZ+DAZ). Nothing when
+   unset. */
+#define EP_ROWS (MT_MAX + 1)
+#ifdef MT_CSR
+#define EP_PAUSE() _mm_pause()
+#else
+#define EP_PAUSE() ((void)0)
+#endif
+static int ep_on = -1, ep_aff, ep_spin, ep_sync, ep_ftz, ep_ncore, ep_cores_of[256];
+static unsigned long long ep_mask[128][2];   /* each physical core's two logical CPUs (its siblings) */
+typedef struct {
+    double apply_ms, first_ms, tail_ms, ear_ms, mix_ms, own_ms, wake_ms, wake_max;
+    unsigned long long apply_n, first_n, tail_n, ear_n, blocks, same_feed, same_other;
+    volatile int cpu;
+} EpRow;
+static EpRow EP[EP_ROWS], EPs[EP_ROWS];
+static double ep_go, ep_last;
+static void ep_init(void)
+{
+    if (ep_on >= 0) return;
+    const char *e = getenv("UWPORT_ECHO_PROF");
+    ep_on = e && *e == '1';
+    ep_aff = st_env_int("UWPORT_ECHO_MT_AFFINITY", 0), ep_spin = st_env_int("UWPORT_ECHO_MT_SPIN", 0);
+    ep_sync = st_env_int("UWPORT_ECHO_MT_SYNC", 0), ep_ftz = st_env_int("UWPORT_FEED_FTZ", 0);
+    for (int i = 0; i < 256; i++) ep_cores_of[i] = -1;
+#ifdef _WIN32
+    SYSTEM_LOGICAL_PROCESSOR_INFORMATION lp[256];
+    DWORD len = sizeof lp;
+    if (GetLogicalProcessorInformation(lp, &len))
+        for (DWORD k = 0; k < len / sizeof lp[0] && ep_ncore < 128; k++)
+            if (lp[k].Relationship == RelationProcessorCore) {
+                int s = 0;
+                for (int b = 0; b < 64; b++)
+                    if (lp[k].ProcessorMask & ((DWORD_PTR)1 << b)) {
+                        ep_cores_of[b] = ep_ncore;
+                        if (s < 2) ep_mask[ep_ncore][s++] = 1ULL << b;
+                    }
+                if (s == 1) ep_mask[ep_ncore][1] = ep_mask[ep_ncore][0];
+                ep_ncore++;
+            }
+    RLOG_I("steam", "echo prof: on %d, %d physical cores; affinity %d spin %d sync %d feed ftz %d", ep_on, ep_ncore, ep_aff, ep_spin, ep_sync, ep_ftz);
+#endif
+}
+static int ep_cpu(void)
+{
+#ifdef _WIN32
+    return (int)GetCurrentProcessorNumber();
+#else
+    return -1;
+#endif
+}
+static int ep_core(int cpu) { return cpu >= 0 && cpu < 256 ? ep_cores_of[cpu] : -1; }
+#define EP_T(row, ms, n, call) do { if (ep_on > 0) { double ep_a = mt_now(); call; EP[row].ms += mt_now() - ep_a, EP[row].n++; } else { call; } } while (0)
+/* a sounding slot's apply, the block's first counted on its own too */
+#define EP_APPLY(row, first, call) do { if (ep_on > 0) { double ep_a = mt_now(); call; double ep_d = mt_now() - ep_a; EP[row].apply_ms += ep_d, EP[row].apply_n++; \
+        if (first) EP[row].first_ms += ep_d, EP[row].first_n++, first = 0; } else { call; } } while (0)
+static void ep_log(void)
+{
+    double now = mt_now();
+    if (ep_last == 0) { ep_last = now, memcpy(EPs, EP, sizeof EP); return; }
+    if (now - ep_last < 1000.0) return;
+    ep_last = now;
+    for (int r = 0; r < EP_ROWS; r++) {
+        EpRow c = EP[r], *p = &EPs[r];
+        double b = (double)(c.blocks - p->blocks);
+        unsigned long long an = c.apply_n - p->apply_n, fn = c.first_n - p->first_n, tn = c.tail_n - p->tail_n, en = c.ear_n - p->ear_n;
+        if (b <= 0) continue;
+        double am = c.apply_ms - p->apply_ms, fm = c.first_ms - p->first_ms;
+        RLOG_I("steam", "echo prof row %s%d: blocks %.0f; applies %.2f/blk %.4f ms each (first %.4f, later %.4f); tails %.2f/blk %.4f ms each; ear %.2f/blk %.4f ms each; mixer %.4f ms/blk; sum %.4f ms/blk; own %.4f ms/blk; wake mean %.4f max %.4f ms; same core as feed %.0f%%, as other worker %.0f%%; cpu %d",
+               r == MT_MAX ? "feed" : "w", r == MT_MAX ? 0 : r, b, an / b, an ? am / an : 0, fn ? fm / fn : 0, an > fn ? (am - fm) / (double)(an - fn) : 0,
+               tn / b, tn ? (c.tail_ms - p->tail_ms) / tn : 0, en / b, en ? (c.ear_ms - p->ear_ms) / en : 0, (c.mix_ms - p->mix_ms) / b,
+               (am + c.tail_ms - p->tail_ms + c.ear_ms - p->ear_ms + c.mix_ms - p->mix_ms) / b, (c.own_ms - p->own_ms) / b,
+               (c.wake_ms - p->wake_ms) / b, c.wake_max, 100.0 * (c.same_feed - p->same_feed) / b, 100.0 * (c.same_other - p->same_other) / b, c.cpu);
+        EP[r].wake_max = 0;
+    }
+    memcpy(EPs, EP, sizeof EP);
+}
+/* EP-PROF END */
+static DWORD WINAPI mt_worker(LPVOID arg)
+{
+    int w = (int)(intptr_t)arg;
+#ifdef MT_CSR
+    /* (the float mode: tiny numbers flushed to zero, FTZ and DAZ. A tail dying away goes through numbers too small
+       for full precision (denormals), each sum then many times slower: the crowd's worker took 4 ms a block for what the
+       feed does in 1. Inaudible: they are under 1e-38.) */
+    unsigned csr0 = _mm_getcsr();
+    if (!st_env_int("UWPORT_ECHO_MT_NOFTZ", 0)) _mm_setcsr(csr0 | 0x8040);
+    RLOG_I("steam", "echoes on more cores: worker %d float mode 0x%04x (was 0x%04x)", w, _mm_getcsr(), csr0);
+#endif
+    for (;;) {
+        if (ep_spin) { while (!InterlockedCompareExchange(&MT.busy[w], 1, 1) && !MT.quit) EP_PAUSE(); }   /* EP-PROF (test) */
+        else WaitForSingleObject(MT.go[w], INFINITE);
+        if (MT.quit) break;
+        if (!InterlockedCompareExchange(&MT.busy[w], 1, 1)) continue;   /* (a stray wake) */
+        double t0 = mt_now();
+        int ep_first = 1;   /* EP-PROF */
+        if (ep_on > 0) {    /* EP-PROF: its wake and its CPU against the feed's and the other workers' */
+            double wk = t0 - ep_go;
+            int cpu = ep_cpu(), cf = ep_core(EP[MT_MAX].cpu), cc = ep_core(cpu);
+            EP[w].cpu = cpu, EP[w].wake_ms += wk, EP[w].blocks++;
+            if (wk > EP[w].wake_max) EP[w].wake_max = wk;
+            if (cc >= 0 && cc == cf) EP[w].same_feed++;
+            for (int o = 0; o < MT.n; o++)
+                if (o != w && cc >= 0 && ep_core(EP[o].cpu) == cc) { EP[w].same_other++; break; }
+        }
+        for (int i = w; i < UWST_ECHOES; i += MT.n) {
+            if (MT.job[i] == 1) EP_APPLY(w, ep_first, p_iplReflectionEffectApply(S.e[i].fx, &MT.par[i], &MT.in[i], &MT.amb[w], MT.mixer[w]));
+            else if (MT.job[i] == 2) EP_T(w, tail_ms, tail_n, MT.tail_done[i] = p_iplReflectionEffectGetTail(S.e[i].fx, &MT.amb[w], MT.mixer[w]) == IPL_AUDIOEFFECTSTATE_TAILCOMPLETE);
+        }
+        if (w == 0 && MT.ear_job) {          /* (the sounds ringing by ear, all on worker 0: one effect, one owner) */
+            EP_T(0, ear_ms, ear_n, p_iplReflectionEffectApply(S.earfx, &MT.ear_par, &MT.ear_in, &MT.amb[0], MT.mixer[0]));
+            for (int i = 0; i < UWST_ECHOES; i++)   /* (after it: the response taken, their own effects get silence) */
+                if (MT.ear_hist[i]) EP_T(0, ear_ms, ear_n, p_iplReflectionEffectApply(S.e[i].fx, &MT.ear_par, &MT.in[i], &MT.amb[0], MT.mixer[0]));
+        }
+        { double ep_a = ep_on > 0 ? mt_now() : 0;   /* EP-PROF */
+        p_iplReflectionMixerApply(MT.mixer[w], &MT.mp, &MT.amb[w]);
+        if (ep_on > 0) EP[w].mix_ms += mt_now() - ep_a; }
+        double d = mt_now() - t0;
+        if (ep_on > 0) EP[w].own_ms += d;   /* EP-PROF */
+        MT.ms[w] += d;
+        if (d > MT.worst[w]) MT.worst[w] = d;
+        InterlockedExchange(&MT.busy[w], 0);   /* (a full barrier: its sum and tail results written before) */
+        SetEvent(MT.done[w]);
+    }
+    return 0;
+}
+static int mt_idle(int w) { return InterlockedCompareExchange(&MT.busy[w], 0, 0) == 0; }
+/* a worker done with the block it was handed: its slots whose tails rang out freed (as the one thread does at once) */
+static void mt_collect(int w)
+{
+    if (!MT.handed[w]) return;
+    for (int i = w; i < UWST_ECHOES; i += MT.n) {
+        if (MT.job[i] == 2 && MT.tail_done[i]) {
+            EnterCriticalSection(&S.lock);
+            if (S.e[i].state == 2) S.e[i].state = 0;   /* rung out: the slot is free */
+            LeaveCriticalSection(&S.lock);
+        }
+        MT.job[i] = 0, MT.tail_done[i] = 0;
+    }
+    if (w == 0) MT.ear_job = 0, memset(MT.ear_hist, 0, sizeof MT.ear_hist);   /* (the listener's own effect: applied) */
+    MT.handed[w] = 0;
+}
+/* the workers ended and their mixers and buffers freed (release_all, before the effects they apply) */
+static void mt_stop(void)
+{
+    InterlockedExchange(&MT.quit, 1);
+    for (int w = 0; w < MT_MAX; w++) {
+        if (MT.th[w]) {
+            SetEvent(MT.go[w]);
+            if (WaitForSingleObject(MT.th[w], 5000) != WAIT_OBJECT_0) RLOG_W("steam", "echoes on more cores: worker %d did not end in 5 s", w);
+            CloseHandle(MT.th[w]);
+        }
+        if (MT.go[w]) CloseHandle(MT.go[w]);
+        if (MT.done[w]) CloseHandle(MT.done[w]);
+        if (MT.mixer[w]) p_iplReflectionMixerRelease(&MT.mixer[w]);
+        if (S.ctx && MT.amb[w].data) p_iplAudioBufferFree(S.ctx, &MT.amb[w]);
+    }
+    for (int i = 0; i < UWST_ECHOES; i++)
+        if (S.ctx && MT.in[i].data) p_iplAudioBufferFree(S.ctx, &MT.in[i]);
+    if (S.ctx && MT.ear_in.data) p_iplAudioBufferFree(S.ctx, &MT.ear_in);
+    if (MT.n && MT.blocks) {
+        double tot = 0, worst = 0;
+        for (int w = 0; w < MT.n; w++) { tot += MT.ms[w]; if (MT.worst[w] > worst) worst = MT.worst[w]; }
+        RLOG_I("steam", "echoes on more cores: %d workers, %llu blocks, %llu shares dropped (late), the workers' mean %.3f ms a block each, worst %.3f ms",
+               MT.n, MT.blocks, MT.drops, tot / (double)MT.n / (double)MT.blocks, worst);
+    }
+    memset(&MT, 0, sizeof MT);
+}
+/* the workers for this start (uwst_init, Steam Audio made): 2 (UWPORT_ECHO_THREADS=N the checks'), never more than the
+   cores less 2; none with the row Off or when anything fails (then one thread, as before, and a warning) */
+static void mt_start(const IPLAudioSettings *au, IPLReflectionEffectSettings *rs)
+{
+    ep_init();   /* EP-PROF */
+    int n = st_env_int("UWPORT_ECHO_THREADS", mt_want ? 2 : 0), cores;
+#ifdef _WIN32
+    SYSTEM_INFO si;
+    GetSystemInfo(&si);
+    cores = (int)si.dwNumberOfProcessors;
+#else
+    cores = (int)sysconf(_SC_NPROCESSORS_ONLN);
+#endif
+    memset(&MT, 0, sizeof MT);
+    MT.asked = (int)mt_want;
+    if (n > cores - 2) n = cores - 2;
+    n = n < 0 ? 0 : n > MT_MAX ? MT_MAX : n;
+    if (!n) return;
+    const char *why = NULL;
+    for (int w = 0; w < n && !why; w++) {
+        if (p_iplReflectionMixerCreate(S.ctx, (IPLAudioSettings *)au, rs, &MT.mixer[w]) != IPL_STATUS_SUCCESS) why = "no reflection mixer";
+        else if (p_iplAudioBufferAllocate(S.ctx, S.nch, UWST_FRAME, &MT.amb[w]) != IPL_STATUS_SUCCESS) why = "no audio buffer";
+    }
+    for (int i = 0; i < UWST_ECHOES && !why; i++)
+        if (p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &MT.in[i]) != IPL_STATUS_SUCCESS) why = "no audio buffer";
+    if (!why && p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &MT.ear_in) != IPL_STATUS_SUCCESS) why = "no audio buffer";
+    MT.n = n;   /* (before the threads: they read it) */
+    for (int w = 0; w < n && !why; w++) {
+        if (!(MT.go[w] = CreateEventA(NULL, FALSE, FALSE, NULL)) || !(MT.done[w] = CreateEventA(NULL, FALSE, FALSE, NULL))) why = "no event";
+        else if (!(MT.th[w] = CreateThread(NULL, 0, mt_worker, (LPVOID)(intptr_t)w, 0, NULL))) why = "no thread";
+        else SetThreadPriority(MT.th[w], THREAD_PRIORITY_TIME_CRITICAL);   /* (the feed's own: they feed its real-time queue) */
+#ifdef _WIN32
+        if (!why && ep_aff && ep_ncore > 3) {   /* EP-PROF (test): the workers pinned */
+            DWORD_PTR m = (DWORD_PTR)(ep_aff == 3 ? ep_mask[ep_ncore - 1][w & 1] : ep_aff == 4 ? ep_mask[w == 0 ? ep_ncore - 2 : ep_ncore - 1][w == 0] : ep_mask[ep_ncore - 1 - w][0]);
+            DWORD_PTR was = SetThreadAffinityMask(MT.th[w], m);
+            RLOG_I("steam", "echo prof: worker %d pinned to mask 0x%llx (%s)", w, (unsigned long long)m, was ? "done" : "failed");
+        }
+#endif
+    }
+    if (why) {
+        RLOG_W("steam", "echoes on more cores: %s; the echoes on one thread, as before", why);
+        mt_stop();
+        MT.asked = (int)mt_want;
+        return;
+    }
+    memset(&MT.mp, 0, sizeof MT.mp);
+    MT.mp.type = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION, MT.mp.numChannels = S.nch, MT.mp.irSize = S.irsize;
+    RLOG_I("steam", "echoes on more cores: %d worker threads (%d cores), slot i on worker i %% %d", n, cores, n);
+}
 static void release_all(void)
 {
     if (S.ctx) bake_stop();
+    mt_stop();   /* (Echoes on more cores: the workers ended before the effects they apply go) */
     for (int i = 0; i < UWST_VOICES; i++) {
         if (S.v[i].dfx) p_iplDirectEffectRelease(&S.v[i].dfx);
         if (S.v[i].bfx) p_iplBinauralEffectRelease(&S.v[i].bfx);
@@ -705,7 +990,14 @@ static void release_all(void)
         if (S.dmono.data) p_iplAudioBufferFree(S.ctx, &S.dmono);
         if (S.bin.data) p_iplAudioBufferFree(S.ctx, &S.bin);
         if (S.pbin.data) p_iplAudioBufferFree(S.ctx, &S.pbin);
+        if (S.ein_ear.data) p_iplAudioBufferFree(S.ctx, &S.ein_ear);
+        for (int i = 0; i < UWST_ECHOES; i++) if (S.hin[i].data) p_iplAudioBufferFree(S.ctx, &S.hin[i]);
+        if (S.ear_fade.data) p_iplAudioBufferFree(S.ctx, &S.ear_fade);
     }
+    memset(&S.ein_ear, 0, sizeof S.ein_ear), memset(S.hin, 0, sizeof S.hin), memset(&S.ear_fade, 0, sizeof S.ear_fade);
+    S.ear_who = -1;
+    if (S.earfx) p_iplReflectionEffectRelease(&S.earfx);
+    S.ear_live = 0;
     memset(&S.pbin, 0, sizeof S.pbin);
     if (S.probes) {
         if (S.dsim) p_iplSimulatorRemoveProbeBatch(S.dsim, S.probes);
@@ -831,6 +1123,12 @@ int uwst_init(const char *bindir, int rate)
     if (!why) {
         IPLSourceSettings so = {IPL_SIMULATIONFLAGS_REFLECTIONS};
         if (p_iplSourceCreate(S.sim, &so, &S.ear) != IPL_STATUS_SUCCESS) why = "no source";
+        else if (p_iplReflectionEffectCreate(S.ctx, &au, &rs, &S.earfx) != IPL_STATUS_SUCCESS) why = "no reflection effect";
+        else if (p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &S.ein_ear) != IPL_STATUS_SUCCESS) why = "no audio buffers";
+        for (int i = 0; i < UWST_ECHOES && !why; i++)
+            if (p_iplAudioBufferAllocate(S.ctx, 1, UWST_FRAME, &S.hin[i]) != IPL_STATUS_SUCCESS) why = "no audio buffers";
+        if (!why && p_iplAudioBufferAllocate(S.ctx, S.nch, UWST_FRAME, &S.ear_fade) != IPL_STATUS_SUCCESS) why = "no audio buffers";
+        S.ear_live = 0, S.ear_who = -1;
     }
     if (!why) {   /* the sound itself: a simulator for the direct path alone, a direct and a binaural effect a voice */
         IPLSimulationSettings ds2;
@@ -873,6 +1171,7 @@ int uwst_init(const char *bindir, int rate)
     p_iplSimulatorCommit(S.dsim);
     S.level_dirty = S.have_tiles;
     uwnear_start(S.dll, S.ctx, rate, UWST_FRAME, S.head, S.hrtf);   /* (uwnear.c: the near field, the feet's head) */
+    mt_start(&au, &rs);   /* (Echoes on more cores: its workers, or none) */
     S.on = 1;
     fprintf(stderr, "fx: acoustics high on (Steam Audio %d.%d.%d, %s's rays, %d threads)\n", STEAMAUDIO_VERSION_MAJOR, STEAMAUDIO_VERSION_MINOR, STEAMAUDIO_VERSION_PATCH,
             st_scene_type == IPL_SCENETYPE_EMBREE ? "Embree" : "Steam Audio", sim.numThreads);
@@ -961,6 +1260,16 @@ void uwst_frames(int on)
     LeaveCriticalSection(&S.lock);
 }
 void uwst_echo_voices(int n) { InterlockedExchange(&XT.limit, n < 1 ? 1 : n > UWST_ECHOES ? UWST_ECHOES : n); }
+/* (2026-12-01, Echoes fit the machine) the slots open to NEW sounds capped (0: none, the user's count): sounds already
+   echoing ring out; uwst_echo_busy: the slots feeding or ringing now */
+static volatile LONG echo_cap;
+void uwst_echo_cap(int n) { InterlockedExchange(&echo_cap, n < 0 ? 0 : n); }
+int uwst_echo_busy(void)
+{
+    int n = 0;
+    for (int i = 0; i < UWST_ECHOES; i++) if (S.e[i].state) n++;
+    return n + (S.ear_live > 0);   /* (the listener's own effect, shared by the sounds ringing by ear: a load too) */
+}
 void uwst_direct_thread(int on) { InterlockedExchange(&XT.thread, on != 0); }
 void uwst_speakers(int on) { InterlockedExchange(&XT.speakers, on != 0); }
 int uwst_direct_for(int hrtf) { return S.on && D.on && (hrtf || XT.speakers); }
@@ -981,7 +1290,7 @@ int uwst_head(const char *sofa_path)
     snprintf(head_want, sizeof head_want, "%s", sofa_path ? sofa_path : "");
     return S.on && strcmp(head_want, S.head) != 0;
 }
-int uwst_restart_wanted(void) { return S.on && (order_want != S.order || strcmp(head_want, S.head) != 0); }
+int uwst_restart_wanted(void) { return S.on && (order_want != S.order || strcmp(head_want, S.head) != 0 || (int)mt_want != MT.asked); }
 const char *uwst_head_now(void)
 {
     const char *h = S.on ? S.head : head_want, *b = h;
@@ -1100,25 +1409,43 @@ static float pcm_at(const float *p, int n, double x)
     float c1 = 0.5f * (y[2] - y[0]), c2 = y[0] - 2.5f * y[1] + 2.0f * y[2] - 0.5f * y[3], c3 = 0.5f * (y[3] - y[0]) + 1.5f * (y[1] - y[2]);
     return ((c3 * t + c2) * t + c1) * t + y[1];
 }
-/* (step 5) a block of the voice's sound, delayed, into out (when not NULL), the delay moved toward its target frame by
-   frame (its speed eased in and out: time-optimal under DL_AMAX, at most DL_VMAX); the frames left in it (its last
-   frame and the delay after it) up to UWST_FRAME, 0 when it is over */
-static int delay_read(Voice *v, float *out)
+/* (step 5) the delay moved toward its target frame by frame over the block at the voice's pos (its speed eased in and
+   out: time-optimal under DL_AMAX, at most DL_VMAX), planned once a block (2026-12-01: so the echo feed, made first,
+   and the sound read the same delays); the state at the block's end kept apart until delay_read takes it */
+static void delay_plan(Voice *v)
 {
+    if (v->dl_plan_pos == v->pos) return;
+    if (v->dl_snap) v->dl_c = v->dl_t, v->dl_v = 0, v->dl_snap = 0;   /* (a new sound starts at its delay) */
+    float c = v->dl_c, vel = v->dl_v;
     for (int k = 0; k < UWST_FRAME; k++) {
-        float err = v->dl_t - v->dl_c, want = sqrtf(2.0f * DL_AMAX * fabsf(err));
+        float err = v->dl_t - c, want = sqrtf(2.0f * DL_AMAX * fabsf(err));
         if (want > DL_VMAX) want = DL_VMAX;
         if (err < 0) want = -want;
-        float dv = want - v->dl_v;
-        v->dl_v += dv > DL_AMAX ? DL_AMAX : dv < -DL_AMAX ? -DL_AMAX : dv;
-        v->dl_c += v->dl_v;
-        if (fabsf(v->dl_t - v->dl_c) < 1e-4f && fabsf(v->dl_v) <= 2.0f * DL_AMAX) v->dl_c = v->dl_t, v->dl_v = 0;
-        if (v->dl_c < 0) v->dl_c = 0, v->dl_v = 0;
-        if (out) out[k] = pcm_at(v->pcm, v->frames, (double)(v->pos + k) - (double)v->dl_c);
+        float dv = want - vel;
+        vel += dv > DL_AMAX ? DL_AMAX : dv < -DL_AMAX ? -DL_AMAX : dv;
+        c += vel;
+        if (fabsf(v->dl_t - c) < 1e-4f && fabsf(vel) <= 2.0f * DL_AMAX) c = v->dl_t, vel = 0;
+        if (c < 0) c = 0, vel = 0;
+        v->dl_plan[k] = c;
     }
+    v->dl_cn = c, v->dl_vn = vel, v->dl_plan_pos = v->pos;
+}
+/* (step 5) a block of the voice's sound, delayed, into out (when not NULL), along the block's plan, which it then
+   takes as the voice's state; the frames left in it (its last frame and the delay after it) up to UWST_FRAME, 0 when
+   it is over */
+static int delay_read(Voice *v, float *out)
+{
+    delay_plan(v);
+    for (int k = 0; out && k < UWST_FRAME; k++) out[k] = pcm_at(v->pcm, v->frames, (double)(v->pos + k) - (double)v->dl_plan[k]);
+    v->dl_c = v->dl_cn, v->dl_v = v->dl_vn;
     int left = v->frames + (int)ceilf(v->dl_c) + 4 - v->pos;
     return left <= 0 ? 0 : left < UWST_FRAME ? left : UWST_FRAME;
 }
+/* (2026-12-01, MCP: rule 15 "the dry first" failed in every raised scene: the echo at 4.6 ms, the sound at 9-17 ms)
+   "Echoes wait for the sound" (acoustics_echo_delay): a voice with a path delay feeds its echoes along the same
+   delays as its sound, so its sound comes first; 0: its echoes fed undelayed, as 32bcfe5 */
+static volatile LONG echo_delay = 1;
+void uwst_echo_delay(int on) { InterlockedExchange(&echo_delay, on != 0); }
 void uwst_tile_m(float tile_m)
 {
     if (!S.on || tile_m <= 0.1f || tile_m == S.tile_m) return;
@@ -1158,15 +1485,16 @@ int uwst_begin(float x, float y, float z, const short *mono, int frames, int rat
     for (int i = 0; i < UWST_VOICES && k < 0; i++) if (!S.v[i].state) k = i;
     if (k >= 0) {
         Voice *v = &S.v[k];
-        int s = -1, lim = (int)XT.limit;
+        int s = -1, lim = (int)XT.limit, cap = (int)echo_cap;
+        if (cap > 0 && cap < lim) lim = cap;   /* (Echoes fit the machine: fewer slots for new sounds under overload) */
         free(v->pcm);
         v->pcm = pcm, v->frames = n, v->pos = 0, v->p[0] = x, v->p[1] = y, v->p[2] = z;
-        v->dl_t = v->dl_c = v->dl_v = 0;   /* (step 5) */
+        v->dl_t = v->dl_c = v->dl_v = 0, v->dl_plan_pos = -1, v->dl_snap = 1;   /* (step 5) */
         /* (our gains until uwaudio.c gives them, hi_push right after this: clear, Steam Audio's own alone. 0 there
            would be read as rock by muffle, and the sound's first block, its attack, lost with its echo) */
         v->state = 1, v->fresh = 1, v->gen++, v->slot = -1;
         v->heard[0] = x, v->heard[1] = y, v->heard[2] = z, v->gain[0] = v->gain[1] = v->gain[2] = 1, v->floor = 0;
-        v->occ = 1, v->trans[0] = v->trans[1] = v->trans[2] = 1, v->rel = 0, v->path_ok = 0;
+        v->occ = 1, v->trans[0] = v->trans[1] = v->trans[2] = 1, v->rel = 0, v->path_ok = 0, v->occ_ok = 0;
         if (nr_on) v->rel = 1, v->rel_right = nr_right, v->rel_ahead = nr_ahead, v->rel_below = nr_below;   /* (uwst_next_relative) */
         /* its echoes: a free slot, else the one whose echoes have rung out longest (a walk's footsteps ring some
            3 s each); with every slot fed by a sound, none */
@@ -1380,6 +1708,7 @@ static void direct_run(const float lis[3], float yaw)
                 if (S.v[i].state == 1 && S.v[i].gen == gen[i]) {
                     S.v[i].occ = out.direct.occlusion;
                     for (int k = 0; k < 3; k++) S.v[i].trans[k] = out.direct.transmission[k];
+                    S.v[i].occ_ok = 1;   /* (its own numbers now: muffle may take them) */
                     if (paths) {   /* (copied: the run's own memory is written again by the next run, on another thread) */
                         Voice *v = &S.v[i];
                         unsigned sig = 2166136261u;
@@ -1428,7 +1757,7 @@ void uwst_direct_tick(void)
    metres), where it is and where it is heard from (for the player's own sounds, fixed to the head: rel) */
 typedef struct {
     float occ, trans[3], gain[3], eq[3], sh0, p[3], heard[3];
-    int floor, rel, path_ok;
+    int floor, rel, path_ok, occ_ok;
 } MuffleIn;
 typedef struct {
     float tr[3];             /* the straight line's gain by band (the direct effect's transmission) */
@@ -1442,7 +1771,7 @@ static void muffle_in(const Voice *v, const float lis[3], float yaw, MuffleIn *m
 {
     memcpy(m->trans, v->trans, sizeof m->trans), memcpy(m->gain, v->gain, sizeof m->gain), memcpy(m->eq, v->pp.eqCoeffs, sizeof m->eq);
     memcpy(m->p, v->p, sizeof m->p), memcpy(m->heard, v->heard, sizeof m->heard);
-    m->occ = v->occ, m->sh0 = v->sh[0], m->floor = v->floor, m->rel = v->rel, m->path_ok = v->path_ok;
+    m->occ = v->occ, m->sh0 = v->sh[0], m->floor = v->floor, m->rel = v->rel, m->path_ok = v->path_ok, m->occ_ok = v->occ_ok;
     if (m->rel) {   /* fixed to the head: it walks and turns with the listener (ours: yaw 0 looks north, +z) */
         m->heard[0] = lis[0] + cosf(yaw) * v->rel_right + sinf(yaw) * v->rel_ahead, m->heard[1] = lis[1] - v->rel_below;
         m->heard[2] = lis[2] - sinf(yaw) * v->rel_right + cosf(yaw) * v->rel_ahead;
@@ -1492,7 +1821,10 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
     memcpy(o->heard, o->paths && !round ? m->p : m->heard, sizeof o->heard);
     int floor = o->paths && !round ? 0 : rf;
     for (int k = 0; k < 3; k++) {
-        float g = D.occl ? m->occ + (1.0f - m->occ) * m->trans[k] : m->gain[k];
+        /* (2026-12-01) before a direct run has written this sound's own numbers (live: the direct thread's run waits on
+           the echo simulation's scene lock), ours, not the "fully open" a voice begins with: the rat behind rock was
+           heard through it, at full level, for its whole short sound (MEASURE2_TICK_LATE) */
+        float g = D.occl && m->occ_ok ? m->occ + (1.0f - m->occ) * m->trans[k] : m->gain[k];
         if (D.occl && floor && (pw || m->gain[k] > g)) g = m->gain[k];   /* (the way round a corner, ours) */
         else if (D.occl && pw && m->gain[k] < g) g = m->gain[k];          /* (never clearer than ours) */
         if (door) g = m->gain[k];                                          /* (through a shut door: ours) */
@@ -1548,8 +1880,62 @@ static void muffle(const MuffleIn *m, const float lis[3], int direct, Muffle *o)
 /* one block: every voice's next samples through its response into the mixer, the mixer decoded into S.out; with the
    sound itself Steam Audio's (D.on, and a listener on headphones: hrtf), every sounding voice's samples through its
    direct and binaural effects into S.dry */
+/* (2026-12-01, UWPORT_FEED_WAIT: the checks) where a block's time goes: [0] S.lock waits, [1] iplSourceGetOutputs (the
+   reflections), [2] the reflection effects, [3] the sounds' direct and binaural effects, [4] the path effects, [5] the
+   mixer and the decode; [6] the worst single GetOutputs. Summed until uwst_debug_times reads and clears them. */
+static double fw_t[7];
+static int fw_on = -1;
+static double fw_now(void) { LARGE_INTEGER c, f; QueryPerformanceCounter(&c), QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1000.0 / (double)f.QuadPart; }
+#define FW_LOCK(cs) do { double fw0 = fw_on ? fw_now() : 0; EnterCriticalSection(cs); if (fw_on) fw_t[0] += fw_now() - fw0; } while (0)
+void uwst_debug_times(double t[7]) { memcpy(t, fw_t, sizeof fw_t), memset(fw_t, 0, sizeof fw_t); }
+/* (Echoes on more cores) the workers handed this block waited for until 90% of the block from its start t0 is gone,
+   or half a block after they were handed it (t_go) when the feed itself came to that late (a block whose own part
+   was slow: the workers had no time at all then); their sums added into S.amb in worker order 0..n-1; one not done by
+   then loses this block's share (counted, logged) */
+static void mt_gather(double t0, double t_go)
+{
+    double blk = 1000.0 * UWST_FRAME / S.rate, end = t0 + 0.9 * blk;
+    if (end < t_go + 0.5 * blk) end = t_go + 0.5 * blk;
+    int first = 1;
+    MT.blocks++;
+    for (int w = 0; w < MT.n; w++) {
+        if (MT.skip[w]) continue;            /* (still at work on an older block: it sat this one out) */
+        while (!mt_idle(w)) {
+            double left = end - mt_now();
+            if (left <= 0) break;
+            if (left >= 1.0) WaitForSingleObject(MT.done[w], (DWORD)left);
+            else Sleep(0);                   /* (under a millisecond: the wait's own tick would overshoot) */
+        }
+        if (!mt_idle(w)) {
+            MT.drops++;
+            if (MT.drops <= 20 || MT.drops % 100 == 0)
+                RLOG_W("steam", "echoes on more cores: worker %d not done %.1f ms into the block: its echo share of this block dropped (%llu so far)",
+                       w, mt_now() - t0, MT.drops);
+            continue;
+        }
+        mt_collect(w);
+        for (int c = 0; c < S.nch; c++) {
+            float *o = S.amb.data[c];
+            const float *a = MT.amb[w].data[c];
+            if (first) memcpy(o, a, sizeof(float) * UWST_FRAME);
+            else for (int k = 0; k < UWST_FRAME; k++) o[k] += a[k];
+        }
+        first = 0;
+    }
+    if (first) for (int c = 0; c < S.nch; c++) memset(S.amb.data[c], 0, sizeof(float) * UWST_FRAME);
+}
+static int ep_tail(IPLReflectionEffect fx)   /* EP-PROF: the feed's tail call, timed (UWPORT_ECHO_PROF) */
+{
+    int r;
+    double fa = fw_on > 0 ? fw_now() : 0;   /* (UWPORT_FEED_WAIT: the tails in the feed's reflections figure too, 2026-12-01) */
+    EP_T(MT_MAX, tail_ms, tail_n, r = p_iplReflectionEffectGetTail(fx, &S.amb, S.mixer) == IPL_AUDIOEFFECTSTATE_TAILCOMPLETE);
+    if (fw_on > 0) fw_t[2] += fw_now() - fa;
+    return r;
+}
 static int block(int hrtf)
 {
+    if (fw_on < 0) { const char *e = getenv("UWPORT_FEED_WAIT"); fw_on = e && *e == '1'; }
+    double fw_a = 0;
     IPLReflectionEffectParams mp;
     IPLAmbisonicsDecodeEffectParams dp;
     float lis0[3] = {0, 0, 0}, lis[3], yaw;
@@ -1557,7 +1943,31 @@ static int block(int hrtf)
     int busy = 0, direct = D.on && (hrtf || XT.speakers);   /* (2026-11-19: on speakers too, panned) */
     memset(&mp, 0, sizeof mp);
     mp.type = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION, mp.numChannels = S.nch, mp.irSize = S.irsize;
-    EnterCriticalSection(&S.lock);
+    int mt = MT.n;                               /* (Echoes on more cores: its workers; 0 one thread, as before) */
+    double mt_t0 = 0, mt_go = 0;
+    int ep_first = 1;                            /* EP-PROF (test-only) */
+    ep_init();
+#ifdef MT_CSR
+    if (ep_ftz) _mm_setcsr(_mm_getcsr() | 0x8040);
+#endif
+#ifdef _WIN32
+    { static int pinned; if (!pinned && (ep_aff == 2 || ep_aff == 3 || ep_aff == 4) && ep_ncore > 3) {
+        DWORD_PTR m = (DWORD_PTR)(ep_aff == 4 ? ep_mask[ep_ncore - 2][0] : ep_mask[ep_ncore - 1 - (ep_aff == 3 ? 1 : mt)][0]);
+        pinned = 1, SetThreadAffinityMask(GetCurrentThread(), m);
+        RLOG_I("steam", "echo prof: the feed pinned to mask 0x%llx", (unsigned long long)m); } }
+#endif
+    if (ep_on > 0) EP[MT_MAX].cpu = ep_cpu(), EP[MT_MAX].blocks++;
+    if (mt) {
+        mt_t0 = mt_now();
+#ifdef MT_CSR
+        { static int said; if (!said) said = 1, RLOG_I("steam", "echoes on more cores: the feed's float mode 0x%04x", _mm_getcsr()); }
+#endif
+        for (int w = 0; w < mt; w++) {           /* (a worker late last block and done since: its tails freed; one still at work sits this block out) */
+            MT.skip[w] = !mt_idle(w);
+            if (!MT.skip[w]) mt_collect(w);
+        }
+    }
+    FW_LOCK(&S.lock);
     yaw = S.yaw, memcpy(lis, S.lis, sizeof lis), S.hrtf_now = hrtf;
     LeaveCriticalSection(&S.lock);
     memset(S.dry, 0, sizeof S.dry);
@@ -1568,7 +1978,7 @@ static int block(int hrtf)
         static int dl = -1, tick;
         if (dl < 0) { const char *e = getenv("UWPORT_DIRECT_LOG"); dl = e && *e == '1'; }
         if (dl && tick++ % 24 == 0) {
-            EnterCriticalSection(&S.lock);
+            FW_LOCK(&S.lock);
             for (int i = 0; i < UWST_VOICES; i++)
                 if (S.v[i].state == 1)
                     RLOG_I("steam", "listener (%.2f, %.2f, %.2f) voice %d at (%.2f, %.2f, %.2f) occlusion %.3f transmission %.3f %.3f %.3f gain %.3f %.3f %.3f",
@@ -1579,32 +1989,55 @@ static int block(int hrtf)
     }
     /* the echoes: each slot fed by its sound's next samples while that sounds (before the sounds below move on),
        muffled on the way in as the sound itself is heard (muffle, the same reckoning as below), then its tail */
+    int ear_n = 0, ear_fade = 0;                 /* (the slots ringing by ear this block: their feeds summed in S.ein_ear) */
+    unsigned char hist[UWST_ECHOES];             /* (and the one alone there: its own effect's history after it) */
+    memset(S.ein_ear.data[0], 0, sizeof(float) * UWST_FRAME), memset(hist, 0, sizeof hist);
     for (int i = 0; i < UWST_ECHOES; i++) {
         Echo *e = &S.e[i];
         IPLSimulationOutputs out;
         MuffleIn mi;
         Muffle mo;
         int state, simulated, fresh, by_ear, fed = 0, muffled = (int)echo_muffled;
-        EnterCriticalSection(&S.lock);
-        state = e->state, simulated = e->simulated, fresh = e->fresh, e->fresh = 0;
+        int sk = mt && (MT.skip[i % mt] || (e->ear_fed && MT.skip[0]));   /* (its worker still at work: the slot's effect not
+                                                    touched this block; one that fed the listener's effect: worker 0's too) */
+        FW_LOCK(&S.lock);
+        state = e->state, simulated = e->simulated, fresh = e->fresh;
+        unsigned egen = e->gen;
+        if (!sk) e->fresh = 0;
         by_ear = !simulated && S.ear_ok && T.ear;   /* its own response not made yet: the listener's place's */
         if (state == 1) {
-            const Voice *v = &S.v[e->voice];
+            Voice *v = &S.v[e->voice];
             memset(S.ein.data[0], 0, sizeof(float) * UWST_FRAME);
             if (v->state == 1 && v->gen == e->vgen) {
+                /* (Echoes wait for the sound) a voice with a path delay: its echoes fed along the block's plan, its
+                   last block when its delayed sound's is */
+                int waits = echo_delay && (v->dl_c > 0 || v->dl_t > 0), end = v->frames;
                 int n = v->frames - v->pos < UWST_FRAME ? v->frames - v->pos : UWST_FRAME;
+                if (waits) delay_plan(v), end = v->frames + (int)ceilf(v->dl_cn) + 4, n = end - v->pos < UWST_FRAME ? end - v->pos : UWST_FRAME;
                 if (n > 0 && (simulated || by_ear)) {    /* (with no response at all: silence, in step) */
-                    memcpy(S.ein.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
-                    if (e->echo != 1.0f) for (int k = 0; k < n; k++) S.ein.data[0][k] *= e->echo;
+                    if (waits) for (int k = 0; k < UWST_FRAME; k++) S.ein.data[0][k] = pcm_at(v->pcm, v->frames, (double)(v->pos + k) - (double)v->dl_plan[k]);
+                    else memcpy(S.ein.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
+                    if (e->echo != 1.0f) for (int k = 0; k < (waits ? UWST_FRAME : n); k++) S.ein.data[0][k] *= e->echo;
+                }
+                {   /* (the checks: UWPORT_ECHO_FEED_RAW=FILE: every echo slot's feed, a record a block: the voice, its
+                       pos, the UWST_FRAME float32 samples; read once; nothing when unset) */
+                    static FILE *ff;
+                    static int fo = -1;
+                    if (fo < 0) { const char *fe = getenv("UWPORT_ECHO_FEED_RAW"); fo = fe && *fe && (ff = fopen(fe, "wb")) != NULL; }
+                    if (fo) {
+                        int hd[2] = {e->voice, v->pos};
+                        fwrite(hd, sizeof hd, 1, ff), fwrite(S.ein.data[0], sizeof(float), UWST_FRAME, ff), fflush(ff);
+                    }
                 }
                 muffle_in(v, lis, yaw, &mi), fed = 1;
-                if (v->pos + UWST_FRAME >= v->frames) e->state = 2, e->ring = 0;   /* (this block has its last) */
+                if (v->pos + UWST_FRAME >= end) e->state = 2, e->ring = 0;   /* (this block has its last) */
             } else e->state = 2, e->ring = 0;           /* (its sound was cut) */
         } else if (state == 2) e->ring++;
         LeaveCriticalSection(&S.lock);
         if (!state) continue;
         busy++;
-        if (fresh) p_iplReflectionEffectReset(e->fx), p_iplDirectEffectReset(e->dfx), e->applied = 0;
+        if (sk) continue;                        /* (this block's share lost; its fresh kept for the next) */
+        if (fresh) p_iplReflectionEffectReset(e->fx), p_iplDirectEffectReset(e->dfx), e->applied = 0, e->ear_fed = 0;
         if (state == 1) {
             if (!simulated && !by_ear) continue;     /* nothing to ring with yet */
             /* the feed: through the slot's own direct effect at what the listener hears of the sound, band by band
@@ -1620,19 +2053,83 @@ static int block(int hrtf)
                 for (int k = 0; k < 3; k++) de.transmission[k] = mo.echo[k] < 1e-5f ? 1e-5f : mo.echo[k];   /* (never 0 into the effect) */
                 p_iplDirectEffectApply(e->dfx, &de, &S.ein, &S.in);
             } else memcpy(S.in.data[0], S.ein.data[0], sizeof(float) * UWST_FRAME);
+            if (by_ear) {                        /* (rings by ear: its feed into the listener's own effect, below) */
+                float *a = S.ein_ear.data[0];
+                const float *b = S.in.data[0];
+                for (int k = 0; k < UWST_FRAME; k++) a[k] += b[k];
+                ear_n++;                         /* (its own effect untouched until its own response: e->applied 0) */
+                e->ear_fed = 1;
+                if (S.ear_who == -1) S.ear_who = i, S.ear_who_gen = egen;   /* (the listener's effect's history empty: its alone) */
+                else if (S.ear_who != i || S.ear_who_gen != egen) S.ear_who = -2;
+                if (S.ear_who == i) {            /* alone there: its own effect's history kept too (silent: no response) */
+                    memcpy(mt ? MT.in[i].data[0] : S.hin[i].data[0], S.in.data[0], sizeof(float) * UWST_FRAME);
+                    hist[i] = 1;
+                }
+                continue;
+            }
+            if (e->ear_fed) {                    /* its own response come: from the listener's effect to its own */
+                e->ear_fed = 0;
+                if (S.ear_who == i && S.ear_who_gen == egen && (!mt || !MT.skip[0])) {   /* (as before: its own over its whole history) */
+                    if (S.ear_live > 0)          /* (the listener's part faded out over this block, as Steam's crossfade did) */
+                        p_iplReflectionEffectGetTail(S.earfx, &S.ear_fade, NULL), ear_fade = 1;
+                    p_iplReflectionEffectReset(S.earfx), S.ear_who = -1, S.ear_live = 0;
+                }
+                else p_iplReflectionEffectReset(e->fx);   /* (shared: its first blocks ring on in the listener's effect) */
+            }
             memset(&out, 0, sizeof out);
-            p_iplSourceGetOutputs(by_ear ? S.ear : e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);
+            if (fw_on) fw_a = fw_now();
+            p_iplSourceGetOutputs(e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);
+            if (fw_on) { double d = fw_now() - fw_a; fw_t[1] += d; if (d > fw_t[6]) fw_t[6] = d; }
             if (!out.reflections.ir) continue;
             out.reflections.type = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION, out.reflections.numChannels = S.nch, out.reflections.irSize = S.irsize;
-            p_iplReflectionEffectApply(e->fx, &out.reflections, &S.in, &S.amb, S.mixer);
+            if (mt) {                            /* (Echoes on more cores: its input and its response's numbers its worker's) */
+                memcpy(MT.in[i].data[0], S.in.data[0], sizeof(float) * UWST_FRAME);
+                MT.par[i] = out.reflections, MT.job[i] = 1, e->applied = 1;
+                continue;
+            }
+            if (fw_on) fw_a = fw_now();
+            EP_APPLY(MT_MAX, ep_first, p_iplReflectionEffectApply(e->fx, &out.reflections, &S.in, &S.amb, S.mixer));   /* EP-PROF */
+            if (fw_on) fw_t[2] += fw_now() - fw_a;
             e->applied = 1;
-        } else if (!e->applied || p_iplReflectionEffectGetTail(e->fx, &S.amb, S.mixer) == IPL_AUDIOEFFECTSTATE_TAILCOMPLETE) {
+        } else if (mt && e->applied) MT.job[i] = 2;   /* (its worker rings the tail out; mt_collect frees the slot) */
+        else if (!e->applied || ep_tail(e->fx)) {   /* EP-PROF: ep_tail the same call, timed */
             /* (a cut sound that never went through the effect has no tail) */
-            EnterCriticalSection(&S.lock);
+            FW_LOCK(&S.lock);
             if (e->state == 2) e->state = 0;         /* rung out: the slot is free */
             LeaveCriticalSection(&S.lock);
         }
     }
+    /* (the by_ear sharing bug) the sounds ringing by ear: their summed feed through the listener's own effect, with
+       the listener's response, then silence through it until its history is all silence (its tail). On worker 0
+       with Echoes on more cores (this block's share lost with worker 0's when that one sits a block out) */
+    if (ear_n || S.ear_live > 0) {
+        IPLSimulationOutputs out;
+        memset(&out, 0, sizeof out);
+        p_iplSourceGetOutputs(S.ear, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);
+        if (out.reflections.ir) {
+            int left = ear_n ? (S.irsize + UWST_FRAME - 1) / UWST_FRAME + 1 : S.ear_live - 1;
+            out.reflections.type = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION, out.reflections.numChannels = S.nch, out.reflections.irSize = S.irsize;
+            if (!mt) {
+                if (fw_on > 0) fw_a = fw_now();
+                EP_T(MT_MAX, ear_ms, ear_n, p_iplReflectionEffectApply(S.earfx, &out.reflections, &S.ein_ear, &S.amb, S.mixer)); S.ear_live = left;   /* EP-PROF */
+                if (fw_on > 0) fw_t[2] += fw_now() - fw_a;   /* (the listener's effect in the feed's reflections figure too) */
+                for (int i = 0; i < UWST_ECHOES; i++)   /* (after it: the response taken, their own effects get silence) */
+                    if (hist[i]) EP_T(MT_MAX, ear_ms, ear_n, p_iplReflectionEffectApply(S.e[i].fx, &out.reflections, &S.hin[i], &S.amb, S.mixer));
+            } else if (!MT.skip[0]) {
+                memcpy(MT.ear_in.data[0], S.ein_ear.data[0], sizeof(float) * UWST_FRAME), MT.ear_par = out.reflections, MT.ear_job = 1, S.ear_live = left;
+                memcpy(MT.ear_hist, hist, sizeof hist);
+            }
+        } else if (!mt || !MT.skip[0]) p_iplReflectionEffectReset(S.earfx), S.ear_live = 0, S.ear_who = -1;   /* (no response at all: its history let go) */
+        if (S.ear_live <= 0) S.ear_who = -1;     /* (rung out: its history all silence) */
+    }
+    if (mt) mt_go = mt_now();
+    if (mt) ep_go = mt_go;                       /* EP-PROF: the hand-out's time, for the workers' wake */
+    if (mt)                                      /* (Echoes on more cores: the workers at it while the sounds themselves are made) */
+        for (int w = 0; w < mt; w++)
+            if (!MT.skip[w]) MT.handed[w] = 1, InterlockedExchange(&MT.busy[w], 1), SetEvent(MT.go[w]);
+    if (mt && ep_sync)                           /* EP-PROF (test): the feed waits for them at once, never beside them */
+        for (int w = 0; w < mt; w++)
+            if (!MT.skip[w]) { double ep_e = mt_now() + 50.0; while (!mt_idle(w) && mt_now() < ep_e) WaitForSingleObject(MT.done[w], 1); }
     /* the sounds themselves */
     for (int i = 0; i < UWST_VOICES; i++) {
         Voice *v = &S.v[i];
@@ -1641,12 +2138,13 @@ static int block(int hrtf)
         Muffle mo;
         float sh[16];
         IPLPathEffectParams pp;
-        EnterCriticalSection(&S.lock);
+        FW_LOCK(&S.lock);
         state = v->state, fresh = v->fresh, v->fresh = 0;
         if (state == 1) {
             n = v->frames - v->pos < UWST_FRAME ? v->frames - v->pos : UWST_FRAME;
             memset(S.din.data[0], 0, sizeof(float) * UWST_FRAME);
-            if (fresh) v->dl_c = v->dl_t, v->dl_v = 0;   /* (step 5: a new sound starts at its delay) */
+            if (fresh && v->dl_snap) v->dl_c = v->dl_t, v->dl_v = 0;   /* (step 5: a new sound starts at its delay) */
+            if (fresh) v->dl_snap = 0;   /* (the snap is its first block's only, made by delay_plan when the echo feed planned first) */
             if (v->dl_c > 0 || v->dl_t > 0) n = delay_read(v, direct ? S.din.data[0] : NULL);   /* (step 5) */
             else if (n > 0 && direct) memcpy(S.din.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
             muffle_in(v, lis, yaw, &mi);
@@ -1671,7 +2169,9 @@ static int block(int hrtf)
             de.transmissionType = IPL_TRANSMISSIONTYPE_FREQDEPENDENT;
             de.occlusion = 0;                        /* (all of it by the three bands below) */
             for (int k = 0; k < 3; k++) de.transmission[k] = mo.tr[k] < 1e-5f ? 1e-5f : mo.tr[k];   /* (never 0 into the effect: rock is -100 dB) */
+            if (fw_on) fw_a = fw_now();
             p_iplDirectEffectApply(v->dfx, &de, &S.din, &S.dmono);
+            if (fw_on) fw_t[3] += fw_now() - fw_a;
             /* (close sounds louder and the close-by effect only for a sound in plain sight: one close behind a door or
                reached round a corner is not "beside you" (2026-11-29 review); 1000 tiles is never close) */
             float l_near = mi.rel || (!mo.paths && !mi.floor && mo.tr[1] > 0.99f) ? l : 1000.0f;
@@ -1690,7 +2190,9 @@ static int block(int hrtf)
                     memset(&be, 0, sizeof be);
                     be.direction = dir, be.spatialBlend = blend;   /* (at the listener, blend 0: in the head) */
                     be.interpolation = IPL_HRTFINTERPOLATION_BILINEAR, be.hrtf = (IPLHRTF)uwnear_head(S.hrtf, feet);   /* (uwnear.c: the feet's head) */
+                    if (fw_on) fw_a = fw_now();
                     p_iplBinauralEffectApply(v->bfx, &be, &S.dmono, &S.bin);
+                    if (fw_on) fw_t[3] += fw_now() - fw_a;
                     uwnear_close(i, dir.x, blend > 0 ? l_near * S.tile_m : 0, S.bin.data[0], S.bin.data[1], UWST_FRAME);   /* (uwnear.c: the near field) */
                 } else {   /* speakers: panned (at the listener: the middle) */
                     IPLPanningEffectParams pe;
@@ -1705,7 +2207,9 @@ static int block(int hrtf)
                 float share = mo.share * lvl;
                 pp.order = 1, pp.binaural = hrtf ? IPL_TRUE : IPL_FALSE, pp.hrtf = S.hrtf, pp.listener = space_at(lis, yaw), pp.normalizeEQ = IPL_FALSE;
                 for (int k = 0; k < 3; k++) pp.eqCoeffs[k] = mo.eq[k];
+                if (fw_on) fw_a = fw_now();
                 p_iplPathEffectApply(v->pfx, &pp, &S.din, &S.pbin);
+                if (fw_on) fw_t[4] += fw_now() - fw_a;
                 {
                     float g0 = fresh ? share : v->pgain, dg = (share - g0) / UWST_FRAME;
                     for (int c = 0; c < S.och; c++)
@@ -1727,11 +2231,18 @@ static int block(int hrtf)
             } else v->pgain = 0;
         }
     }
-    p_iplReflectionMixerApply(S.mixer, &mp, &S.amb);
+    if (fw_on) fw_a = fw_now();
+    if (mt) mt_gather(mt_t0, mt_go);                    /* (Echoes on more cores: the workers' sums; their wait counted here) */
+    else { double ep_a = ep_on > 0 ? mt_now() : 0; p_iplReflectionMixerApply(S.mixer, &mp, &S.amb); if (ep_on > 0) EP[MT_MAX].mix_ms += mt_now() - ep_a; }   /* EP-PROF: timed */
+    if (ear_fade)                                /* (the by_ear sharing bug: a lone sound's change to its own response) */
+        for (int c = 0; c < S.nch; c++)
+            for (int k = 0; k < UWST_FRAME; k++) S.amb.data[c][k] += S.ear_fade.data[c][k] * (1.0f - (float)k / (float)UWST_FRAME);
     memset(&dp, 0, sizeof dp);
     dp.order = S.order, dp.hrtf = S.hrtf, dp.orientation = space_at(lis0, yaw), dp.binaural = hrtf ? IPL_TRUE : IPL_FALSE;
     p_iplAmbisonicsDecodeEffectApply(S.decode, &dp, &S.amb, &S.out);
-    return busy;
+    if (fw_on) fw_t[5] += fw_now() - fw_a;
+    if (ep_on > 0) ep_log();                     /* EP-PROF */
+    return busy + (S.ear_live > 0);
 }
 
 /* (the mix is float, whole: as 16-bit samples after the echo level a footstep's echoes peak at 12 to 93 of 32767,
@@ -1758,7 +2269,7 @@ int uwst_mix_float(float *out, int frames, float wet, int hrtf)
     }
     for (int i = 0; i < UWST_VOICES; i++) busy += S.v[i].state != 0;
     for (int i = 0; i < UWST_ECHOES; i++) busy += S.e[i].state != 0;
-    return busy;
+    return busy + (S.ear_live > 0);   /* (the listener's own effect still ringing: the by_ear sharing bug's fix) */
 }
 /* the same as 16-bit samples, rounded (the checks) */
 int uwst_mix(short *out, int frames, float wet, int hrtf)

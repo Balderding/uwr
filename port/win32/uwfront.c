@@ -1689,10 +1689,10 @@ enum { DK_NUM, DK_ONOFF, DK_SECONDS, DK_BOUNCES, DK_AUTO };   /* DK_AUTO: 0 Off,
 enum { DN_AUDIO, DN_AC, DN_HIGH, DN_EFX, DN_ALWAYS };   /* positional sound on; Acoustics On or High; High alone; On alone */
 static const struct { const char *key; int dflt, lo, hi, step, kind, need; const char *unit; } SOUND_DIALS[] = {
     /*  0 */ {"acoustics_echo_first", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /*  1 */ {"acoustics_echo_level", 5, 0, 60, 1, DK_NUM, DN_HIGH, "%"},
+    /*  1 */ {"acoustics_echo_level", 10, 0, 60, 1, DK_NUM, DN_HIGH, "%"},
     /*  2 */ {"acoustics_echo_ms", 1500, 500, 6000, 250, DK_SECONDS, DN_HIGH, ""},   /* (2026-11-29: 2000 rang too long, the user) */
     /*  3 */ {"acoustics_bounces", 0, 0, 64, 4, DK_BOUNCES, DN_HIGH, ""},
-    /*  4 */ {"acoustics_scatter", 25, 0, 100, 5, DK_NUM, DN_HIGH, "%"},
+    /*  4 */ {"acoustics_scatter", 80, 0, 100, 5, DK_NUM, DN_HIGH, "%"},
     /*  5 */ {"acoustics_decay", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
     /*  6 */ {"acoustics_decay_hf", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
     /*  7 */ {"acoustics_decay_lf", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
@@ -1701,18 +1701,18 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 10 */ {"acoustics_reverb_gain", 32, 0, 100, 2, DK_NUM, DN_EFX, "%"},
     /* 11 */ {"acoustics_ease_ms", 170, 0, 2000, 10, DK_NUM, DN_EFX, " ms"},
     /* 12 */ {"acoustics_filter_ms", 300, 0, 2000, 20, DK_NUM, DN_AC, " ms"},
-    /* 13 */ {"acoustics_room_rays", 64, 16, 512, 16, DK_NUM, DN_AC, " rays"},
-    /* 14 */ {"acoustics_room_legs", 12, 3, 48, 1, DK_NUM, DN_AC, " bounces"},
-    /* 15 */ {"acoustics_room_reach", 16, 4, 64, 2, DK_NUM, DN_AC, " squares"},
-    /* 16 */ {"acoustics_way_reach", 12, 4, 32, 1, DK_NUM, DN_AC, " squares"},
+    /* 13 */ {"acoustics_room_rays", 112, 16, 512, 16, DK_NUM, DN_AC, " rays"},
+    /* 14 */ {"acoustics_room_legs", 8, 3, 48, 1, DK_NUM, DN_AC, " bounces"},
+    /* 15 */ {"acoustics_room_reach", 10, 4, 64, 2, DK_NUM, DN_AC, " squares"},
+    /* 16 */ {"acoustics_way_reach", 10, 4, 32, 1, DK_NUM, DN_AC, " squares"},
     /* 17 */ {"fx_makeup_stereo", 215, 25, 1000, 5, DK_NUM, DN_AUDIO, "%"},
     /* 18 */ {"fx_makeup_hrtf", 520, 25, 2000, 10, DK_NUM, DN_AUDIO, "%"},
     /* 19 */ {"acoustics_echo_ahead", 4, 2, 6, 1, DK_NUM, DN_HIGH, " blocks"},
     /* 20 */ {"acoustics_echo_direct", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 21 */ {"acoustics_steam_direct", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 22 */ {"acoustics_steam_occlusion", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 23 */ {"acoustics_direct_level", 30, 0, 100, 2, DK_NUM, DN_HIGH, "%"},
-    /* 24 */ {"acoustics_source_cm", 50, 5, 300, 5, DK_NUM, DN_HIGH, " cm"},
+    /* 23 */ {"acoustics_direct_level", 80, 0, 100, 2, DK_NUM, DN_HIGH, "%"},
+    /* 24 */ {"acoustics_source_cm", 5, 5, 300, 5, DK_NUM, DN_HIGH, " cm"},
     /* 25 */ {"acoustics_door_frames", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
     /* 26 */ {"fx_music_interrupt", 0, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
     /* 27 */ {"fx_step_plain", 0, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
@@ -1728,13 +1728,13 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 37 */ {"music_clean_volume", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},   /* (SOUND.C mus_clean, audio.c music_gain) */
     /* 38 */ {"fx_limiter", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},   /* (OpenAL Soft's output limiter, uwaudio.c context_attrs; the sound started again) */
     /* 39 */ {"fx_heat_shimmer", 100, 0, 300, 10, DK_NUM, DN_AC, "%"},   /* (uwaudio.c heat_step, volfog.inc uwv_heat_spots) */
-    /* 40 */ {"fx_own_step_volume", 100, 0, 200, 10, DK_NUM, DN_AUDIO, "%"},   /* (uwaudio.c own_step_vol, on top of Footstep volume) */
+    /* 40 */ {"fx_own_step_volume", 60, 0, 200, 10, DK_NUM, DN_AUDIO, "%"},   /* (uwaudio.c own_step_vol, on top of Footstep volume) */
     /* (2026-11-19, the sound review: work\soundreview\REPORT-2026-11-19.md) */
-    /* 41 */ {"acoustics_echo_voices", 8, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
+    /* 41 */ {"acoustics_echo_voices", 20, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
     /* 42 */ {"acoustics_direct_thread", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 43 */ {"acoustics_steam_speakers", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 44 */ {"acoustics_head", 1, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 1 since 2026-11-29: KEMAR head (SADIE II)) */
-    /* 45 */ {"acoustics_echo_order", 1, 1, 2, 1, DK_NUM, DN_HIGH, ""},  /* (Steam Audio started again: uwaudio_tune) */
+    /* 44 */ {"acoustics_head", 2, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 1 since 2026-11-29: KEMAR head (SADIE II)) */
+    /* 45 */ {"acoustics_echo_order", 2, 1, 2, 1, DK_NUM, DN_HIGH, ""},  /* (Steam Audio started again: uwaudio_tune) */
     /* 46 */ {"acoustics_scatter_by_mat", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 47 */ {"acoustics_materials", 0, 0, 1, 1, DK_NUM, DN_AC, ""},     /* (the sound started again: the table is read then) */
     /* 48 */ {"acoustics_surround", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},  /* (the sound started again: uwaudio.c hi_channels) */
@@ -1749,7 +1749,7 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 54 */ {"fx_steps_marble", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},
     /* 55 */ {"fx_steps_dirt", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
     /* 56 */ {"fx_steps_water", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},
-    /* 57 */ {"fx_steps_carpet", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
+    /* 57 */ {"fx_steps_carpet", 2, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
     /* 58 */ {"acoustics_path_walls", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_path_walls: the paths no louder than the way round) */
     /* (2026-11-29, every sound muffled the same way, its echo too: work\steps\RESEARCH-occlusion.md) */
     /* 59 */ {"acoustics_echo_muffled", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_echo_muffled, muffle) */
@@ -1773,7 +1773,7 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 69 */ {"acoustics_corner_taut", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},   /* (uwacoustic.c uwac_corner_taut; Rays only) */
     /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
        free: a dial with no key is no row, dial_shown) */
-    [70] = {"fx_hear_curve", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real; uwaudio.c event_distance) */
+    [70] = {"fx_hear_curve", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real / Physics; uwaudio.c event_distance) */
     [71] = {"fx_close_louder", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     [72] = {"fx_close_by", 3, 0, 9, 1, DK_NUM, DN_HIGH, ""},        /* (dial_text: Off, 1-9) */
     [73] = {"fx_feet_head", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
@@ -1786,13 +1786,22 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [76] = {"acoustics_door_gap", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     [77] = {"acoustics_door_gap_level", 0, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Today / -4 dB / Physics) */
     [78] = {"acoustics_door_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    [79] = {"acoustics_bend_each", 0, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Off until the user's ear test) */
+    [79] = {"acoustics_bend_each", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (On since 2026-12-01: the user, everything on at the start) */
     /* (2026-12-01, step 4.D(a): uwacoustic.c uwac_soft_edge; shown with Rays) */
     [80] = {"acoustics_soft_edge", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* (2026-12-01, step 4.D(b): uwaudio.c ac_path, uwacoustic.c uwac_reach_*; shown with Sound round corners) */
     [81] = {"acoustics_reach_fade", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
     /* (2026-12-01, step 5: uwaudio.c ac_path, uwsteam.c uwst_delay; shown with Rays) */
     [82] = {"acoustics_path_delay", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-12-01: uwsteam.c uwst_echo_delay; shown with Sound takes its time on) */
+    [83] = {"acoustics_echo_delay", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-12-01: uwaudio.c echo_fit_step; Acoustics High) */
+    [84] = {"acoustics_echo_fit", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-12-01: uwsteam.c mt_start, the echoes' worker threads; Steam Audio started again: uwst_restart_wanted) */
+    [85] = {"acoustics_echo_threads", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-12-01, the user: the rat's steps "that hard tapping": uwaudio.c soft_on, soft_pick; work\steps\
+       PLAN-defaults-and-soft-steps.md) */
+    [86] = {"fx_soft_creature_steps", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1861,7 +1870,8 @@ static int dial_shown(int i)
     if (i == 77 && !(dials_read ? dial_val[76] : SOUND_DIALS[76].dflt)) return 0;   /* (with Sound under doors on only) */
     if (i == 79 && !(dials_read ? dial_val[69] : SOUND_DIALS[69].dflt)) return 0;   /* (with Corner bend by the edge on only) */
     if ((i == 78 || i == 81) && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
-    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
+    if (i == 83 && !(dials_read ? dial_val[82] : SOUND_DIALS[82].dflt)) return 0;   /* (with Sound takes its time on only) */
+    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82 || i == 83) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
@@ -1877,6 +1887,11 @@ static void dial_text(int i, char *out, size_t n)
     case DK_BOUNCES: if (v) snprintf(out, n, "%d", v); else snprintf(out, n, "As Echo detail"); break;
     case DK_AUTO: snprintf(out, n, "%s", v == 2 ? "Automatic" : v ? "On" : "Off"); break;
     default: snprintf(out, n, "%d%s", v, SOUND_DIALS[i].unit); break;
+    }
+    if (i == 41) {   /* (2026-12-01: the echoes' measured cost beside their count) */
+        int mp = uwaudio_mix_pct();
+        size_t l = strlen(out);
+        if (mp >= 0 && l < n) snprintf(out + l, n - l, " (mix %d%%)", mp);
     }
     if (i == 44) {   /* the head: Steam Audio's own, or a .sofa file of our data's hrtf folder */
         static char names[32][96];
@@ -1898,7 +1913,7 @@ static void dial_text(int i, char *out, size_t n)
     if (i == 65) snprintf(out, n, "%s", v ? "Rays" : "Set levels");
     if (i == 66) snprintf(out, n, "%s", v >= 2 ? "Edge" : v ? "Tile middle" : "Off");
     if (i == 77) snprintf(out, n, "%s", v >= 2 ? "Physics" : v ? "-4 dB" : "Today");
-    if (i == 70) snprintf(out, n, "%s", v ? "Real" : "Original");
+    if (i == 70) snprintf(out, n, "%s", v == 2 ? "Physics" : v ? "Real" : "Original");
     if (i == 72 && v == 0) snprintf(out, n, "Off");
     if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
     if (i == 36) {   /* the Roland voices: 32 is the real unit; a change is heard from the next start */
@@ -1962,8 +1977,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DOORSTEP, "Shut doors from close up", -1, "On: a door you shut while standing just inside its swing still shuts. Off: as the original, it swings open again."},
     {MO_DOORPICK, "Easier door targeting", -1, "On: point at a door's frame, or its open leaf from any side, to use it. Off: as the original, the leaf only."},
     {MO_DOORCUE, "Door blocked message", -1, "On: a message tells you when a door swings open again because you stand in its way. Step back and it shuts."},
-    {MO_FONT, "Font", 42, "The letters of the whole interface: an easy-to-read font of your choice, or The game's own."},
-    {MO_FONTSIZE, "Font size", 43, "Size of the interface's letters, in steps of 5%. 100% is the size picked for your screen resolution."},
+    {MO_FONT, "Font", 42, "The letters of the whole interface: an easy-to-read font of your choice, or The game's own. Default Calibri (when the system has it)."},
+    {MO_FONTSIZE, "Font size", 43, "Size of the interface's letters, in steps of 5%. 100% is the size picked for your screen resolution. Default 80%."},
     {MO_MENUFONT, "Menu text", 18, "This menu's letters: Smooth (easy to read, the default) or the original game's small capitals."},
     {MO_MENUBG, "Menu background", 63, "What lies behind this menu's rows and text: Solid colour (dark, easiest to read, the default) or Leather, the game's own."},
     {MO_MENUFAST, "Quick menu drawing", 64, "On: this menu is drawn again only when something in it changes, and the pointer moves at the game's full speed. Off: the whole menu is drawn again every frame, which can make the pointer jerky. Default On."},
@@ -1995,10 +2010,10 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_MAPAO, "Joint shadow map detail", 54, "Detail of the maps that darken the joints between stones: As the textures, Original, 256 or 512."},
     {MO_MAPHEIGHT, "Relief height map detail", 55, "Detail of the height maps the stones' own small shadows come from: As the textures, Original, 256 or 512."},
     {MO_RELIEF, "Normal maps (F6)", 5, "On: light picks out the bumps and grooves of the stone, so walls and floors look less flat. F6 switches it too."},
-    {MO_NSTR, "Normal map strength", 8, "How deep the stone's bumps look: 0.25 (faint) to 4.00 (strong), in steps of 0.25. Used by Normal maps."},
+    {MO_NSTR, "Normal map strength", 8, "How deep the stone's bumps look: 0.25 (faint) to 4.00 (strong), in steps of 0.25. Used by Normal maps. Default 0.75."},
     {MO_RSHEEN, "Stone sheen", 95, "A shine on the stone walls and floors: 0.00 (none, the default) to 1.00."},
     {MO_TEXAO, "Joint shadows (AO)", 50, "Darkens the joints between the stones of walls and floors: Off, or 25% to 200%. Higher is darker."},
-    {MO_TEXSHADOW, "Relief shadows", 51, "Stones cast small shadows of their own from each light: Off, or Depth 1 to 8. Higher: deeper relief, more shadow."},
+    {MO_TEXSHADOW, "Relief shadows", 51, "Stones cast small shadows of their own from each light: Off, or Depth 1 to 8. Higher: deeper relief, more shadow. Default Depth 8."},
     {MO_RSPRN, "Sprite normal strength", 98, "How strongly the objects' and creatures' pictures are lit by their normal maps: 0.00 (flat) to 1.00. Default 0.50."},
     {MO_RSPRAO, "Sprite joint shadows", 99, "How dark the objects' and creatures' occlusion maps make their creases: 0.00 (none) to 1.00. Default 0.50."},
     {MO_RSPRH, "Sprite relief depth", 100, "How deep the objects' and creatures' height maps look, 0 to 4 texels. Default 0 (off)."},
@@ -2015,10 +2030,10 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HEAD, "#Sprites", -1, ""},
     {MO_SPRPAGE, "", -1, ""},   /* (a row for each object picture of ours that is there: spr_rows_build) */
     {MO_HEAD, "#Effects", -1, ""},
-    {MO_PARTICLES, "Particles", 10, "On: sparks, smoke and dust in the air. Off: none."},
-    {MO_DECALS, "Decals", 11, "On: marks such as blood are left on floors and walls. Off: none."},
-    {MO_WATER, "Water", 12, "On: water moves and bends the view of what is under it. Off: plain water."},
-    {MO_FOG, "Fog and light shafts", 13, "Fog, and shafts of light through it."},
+    {MO_PARTICLES, "Particles", 10, "On: sparks, smoke and dust in the air. Off: none. Default On."},
+    {MO_DECALS, "Decals", 11, "On: marks such as blood are left on floors and walls. Off: none. Default On."},
+    {MO_WATER, "Water", 12, "On: water moves and bends the view of what is under it. Off: plain water. Default On."},
+    {MO_FOG, "Fog and light shafts", 13, "Fog, and shafts of light through it. Default High."},
     {MO_CAMPSMOKE, "Campfire smoke", 83, "On: grey smoke rises from every campfire, spreads and thins out over a few seconds. Needs Particles. Off: none."},
     {MO_WATERMIST, "Water fog", 84, "On: a thin pale fog lies over the water near you and drifts slowly. Needs Particles. Off: none."},
     {MO_GLOWSTONES, "Glowing stones", 80, "On: glowing rocks, orbs and orb rocks shine and light the floor about a foot round them. Off: as plain objects."},
@@ -2035,14 +2050,14 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_FXVOL, "Sound volume", -1, "How loud the sound effects are: 0% to 100%, in steps of 5."},
     {MO_CARDMUSIC, "Music and effects device", -1, "What plays music and effects. Only the Roland MT-32 (needs its ROM files) gives positional sound. From the next start."},
     {MO_CARDSPEECH, "Speech device", -1, "The device that plays the game's recorded speech, or None. Takes hold at the next start."},
-    {MO_FXAUDIO, "Positional sound", 14, "On: each sound comes from the place where it happens. The sound rows below need it. Off: the game's plain sound."},
+    {MO_FXAUDIO, "Positional sound", 14, "On: each sound comes from the place where it happens. The sound rows below need it. Off: the game's plain sound. Default On."},
     {MO_HRTF, "Headphone 3D sound", 19, "For headphones: each sound is made for your two ears, so it comes from where it is, ahead, behind, above or below. Automatic: on when Windows sees headphones. The value says whether it is working now. Default On."},
     {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
     {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
-    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Original: the game's own steep fade. Default Real."},
-    {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound."},
-    {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder."},
-    {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 60%."},
+    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Physics: as sound fades in the open, a little quieter than Real at a distance (6 dB each time the distance doubles, against Real's 4.5). Original: the game's own steep fade. Default Real."},
+    {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound. Default High."},
+    {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder. Default High."},
+    {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 80%."},
     {MO_ACSIZE, "Map square size", 27, "Metres to a map square: 1.5 to 4.0. Bigger makes every room sound bigger, with longer echoes. The game's own: 2.4."},
     {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
     {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
@@ -2050,12 +2065,15 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 66, "Corner sound from the opening", -1, "Edge: a sound round a corner is heard from the corner's edge it bends round, where the first of it reaches you, quieter and duller the further round it bends. Tile middle: from the middle of the opening's square (2026-11-30). Off: Steam Audio's own routes round corners, as before (heard from the sound's own place, as if through the wall). Needs Acoustics High and Rays. Default Edge."},
     {MO_DIAL + 75, "Silent with no way", -1, "On: a sound the rays find no way to at all (solid rock between, and no way round within reach) is not heard; Steam Audio's own routes played it from the sound's own place, as if through the wall. Off: they play it, as before. Needs Corner sound from the opening. Default On."},
     {MO_DIAL + 69, "Corner bend by the edge", -1, "On: how much a sound round a corner is quietened and dulled follows how far it really bends, grazing the corner's edge. Off: as if it went through the middle of every square on the way, so it bends much further and comes out quieter and duller, as before. Needs Rays. Default On."},
-    {MO_DIAL + 67, "Corner echoes", -1, "On: a sound round a corner rings more than one in plain sight, as the passage's walls carry it round to you (its echoes lose half as much as the sound itself). Off: its echoes as quiet as the sound, as before. Needs Acoustics High and Rays. Default On."},
+    {MO_DIAL + 67, "Corner echoes", -1, "On: a sound round a corner rings more than one in plain sight, as the passage's walls carry it round to you (its echoes lose half as much as the sound itself). Off: its echoes as quiet as the sound itself, so a far sound round a corner does not ring louder than it sounds (try it if a far sound round a corner seems loud or inside your head). Needs Acoustics High and Rays. Default On."},
     {MO_DIAL + 76, "Sound under doors", -1, "On: a sound behind a shut door comes from the gap under it, low down at the foot of the door, as the gap is where it gets through; never louder than before. Off: from the sound's own place, as if the door were not there. Needs Acoustics High and Rays. Default On."},
     {MO_DIAL + 77, "Sound under doors level", -1, "How loud a sound under a shut door is: Today (as the door's material lets it through), -4 dB (a little quieter), or Physics (a 1 cm gap under the door worked out by Gomperts' formula, -21 / -19 / -24 dB, used only where that is quieter than Today: a plank door 1 dB quieter in the lows, an iron door unchanged). Needs Sound under doors. Default Today."},
     {MO_DIAL + 78, "Ways through doors", -1, "On: a sound behind a shut door but to its side is still heard through the door, fading as it moves aside, quieter by every corner on its way. Off: it is silent a step to the side, as before. Never louder than the sound straight through the door itself, so iron and stone doors stay very quiet. With a way round as well, the louder of the two. Needs Acoustics High, Rays and Sound round corners. Default On."},
-    {MO_DIAL + 79, "Each bend counts", -1, "On: a sound coming round two corners or more is quietened and dulled by each corner on its way, so the longer winding way is quieter than one corner. Off: by the whole way's length at once, as before. Never louder than Off; a way round one corner sounds as before either way. Needs Acoustics High, Rays and Corner bend by the edge. Default Off, until it is tried by ear."},
+    {MO_DIAL + 79, "Each bend counts", -1, "On: a sound coming round two corners or more is quietened and dulled by each corner on its way, so the longer winding way is quieter than one corner. Off: by the whole way's length at once, as before. Never louder than Off; a way round one corner sounds as before either way. Needs Acoustics High, Rays and Corner bend by the edge. Default On."},
     {MO_DIAL + 82, "Sound takes its time", -1, "On: a sound that comes round a corner or through a door's way reaches you a little later than one in plain sight, by how much longer its way is (sound covers about 343 metres a second: a few hundredths of a second round a corner). When its way changes, the delay slides over a second or two with no click. Off: every sound arrives at once, as before. Needs Acoustics High and Rays. Default On."},
+    {MO_DIAL + 85, "Echoes on more cores", -1, "On: the echoes' sums are worked out on two more of the processor's cores at once, beside the one that feeds the sound, so a crowd of echoing sounds no longer overloads it (the sound would crackle). The echoes sound the same. If a helper is ever late, only that hundredth of a second of its echoes is left out; the sound itself never waits. Off: all the echoes on one core, as before. Changing it starts the echoes again (sounds ringing lose their echoes). Needs Acoustics High. Default On."},
+    {MO_DIAL + 84, "Echoes fit the machine", -1, "On: when many sounds echo at once and the computer cannot keep up (the sound would crackle), new sounds get no echoes for a while, until it can; sounds already echoing ring on. It only acts then, and the echo-voice count shows the measured load. Off: every sound up to the count gets echoes, as before, even if it crackles. Needs Acoustics High. Default On."},
+    {MO_DIAL + 83, "Echoes wait for the sound", -1, "On: when a sound comes the long way round, its echoes are held back as much as the sound itself, so you hear the sound first and its echoes after it, and it comes from its own direction. Off: the echoes come at once and can arrive before the sound, pulling it into the middle of your head, as before. Needs Sound takes its time. Default On."},
     {MO_DIAL + 81, "Fade at the edge of hearing", -1, "On: a sound heard round corners that goes too far away along its way fades out over a quarter of a second instead of stopping at once, and one pacing at that edge does not flicker in and out: once gone it comes back only a step closer. Off: it stops the moment it is out of reach, as before. Needs Sound round corners. Default On."},
     {MO_DIAL + 80, "Soft shadow edge", -1, "On: a sound behind a shut door that moves aside, behind the door's edge, fades and dulls smoothly as it goes, as a body the size of a rat goes out of sight bit by bit. Off: it drops in one step once its middle is behind the edge, as before. Never louder than Off. Needs Acoustics High and Rays. Default On."},
     {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
@@ -2071,12 +2089,13 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 54, "Marble steps", -1, "The recorded steps on marble floors: congusbongus's tiles, or Fantozzi's stone, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
     {MO_DIAL + 55, "Dirt steps", -1, "The recorded steps on dirt floors (the start of the game): congusbongus, Kenney's grass or Fantozzi's sand, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
     {MO_DIAL + 56, "Water steps", -1, "The recorded steps in water and puddles (and on lava): congusbongus, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 57, "Straw bed steps", -1, "The recorded steps on the straw bed (straw on a dirt floor): Kenney's grass, Kenney's carpet or Kenney's snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
+    {MO_DIAL + 57, "Straw bed steps", -1, "The recorded steps on the straw bed (straw on a dirt floor): Kenney's grass, Kenney's carpet or Kenney's snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default Kenney's carpet."},
+    {MO_DIAL + 86, "Small creatures step softly", -1, "On: a small, light creature (a rat) steps softly: a quieter, lighter recorded step for the floor it walks on, the softest of that floor's sets, in place of the original's hard tapping. Needs Footstep sounds Recorded. Off: its step as before. Default On."},
     {MO_DIAL + 50, "Soft floors echo less", -1, "On: a step on dirt, the straw bed or water sends little of itself into the room's echo, as on a real soft floor: a dull step does not set the rock ringing. Off: steps on every floor echo as on stone. Acoustics High only. Default On."},
-    {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 80%."},
-    {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 100%."},
-    {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 50%. Acoustics High only."},
-    {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart)."},
+    {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 50%."},
+    {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 60%."},
+    {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 40%. Acoustics High only."},
+    {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart). Default Middle."},
     {MO_DIAL + 73, "Head for your feet", -1, "On: your own footsteps are made for the KEMAR head (it has a body), whatever Head shape says, so they sound below you. Headphones, Acoustics High. Default On."},
     {MO_DIAL + 74, "Feet sound lower", -1, "On: your own footsteps lose a little treble (4 dB above 3 kHz), as your body shades them, so they sound lower. Headphones, Acoustics High. Default On."},
     {MO_DIAL + 49, "Footsteps at your feet", -1, "On: your own footsteps come from below you, where your feet are, as they would. Off: from just in front of you at ear height, as before. Best heard with Headphone 3D sound. Default On."},
@@ -2084,23 +2103,23 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HEAD, "#Sound tuning", -1, ""},
     {MO_ROOMINFO, "Room measured here", -1, "Information only: how long this room echoes (low / middle / high notes) and how far sound travels between its walls."},
     {MO_DIAL + 35, "Fast echo rays", -1, "On: the echoes' sound rays are traced by Intel's Embree on several threads, about six times quicker. Off: Steam Audio's own, on two. Default On."},
-    {MO_DIAL + 41, "Sounds with echoes", -1, "How many sounds at once have their own echoes: 1 to 32. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More costs processor time, and many echoes at once sound strong. Default 8."},
+    {MO_DIAL + 41, "Sounds with echoes", -1, "How many sounds at once have their own echoes: 1 to 32. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More costs processor time, and many echoes at once sound strong. Default 20."},
     {MO_DIAL + 42, "Muffling on its own thread", -1, "On: Steam Audio's muffling and sound paths are worked out on a thread of their own, so the sound is never late waiting for them. Off: worked out while the sound is mixed, as before. Default On."},
     {MO_DIAL + 43, "Steam Audio on speakers", -1, "On: with speakers (no Headphone 3D) Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the speakers. Off: speakers get OpenAL's sound, as before. Default On."},
     {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
     {MO_DIAL + 68, "Always headphones", -1, "On: the sound is made for headphones (the 3D head) even when the device says it is surround speakers, as many headsets do (turn the headset's own virtual surround off in its app, or it changes the sound a second time). On real 5.1 or 7.1 speakers only the front two play: choose Off. Off: the device's own speaker layout, as before. Needs Headphone 3D sound On. Starts the sound again. Default On."},
-    {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KEMAR head (SADIE II)."},
+    {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KU100 head (SADIE II)."},
     {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder the closer it is (up to 3 times), its echo staying the same, so it sounds right beside you. Not your own sounds. Default On."},
     {MO_DIAL + 72, "Close-by effect", -1, "A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does: Off, or 1 to 9. Headphones only. Default 3."},
-    {MO_DIAL + 45, "Echo direction detail", -1, "Plain: echoes come from 4 broad directions. Fine: 9, so each echo comes more clearly from its wall; about twice the work. Starts the echoes again. Default Plain."},
+    {MO_DIAL + 45, "Echo direction detail", -1, "Plain: echoes come from 4 broad directions. Fine: 9, so each echo comes more clearly from its wall; about twice the work. Starts the echoes again. Default Fine."},
     {MO_DIAL + 21, "Sound by Steam Audio", -1, "On: Steam Audio shapes each sound for your two ears. Off: OpenAL does. Needs Headphone 3D sound. Default On."},
     {MO_DIAL + 22, "Muffling by Steam Audio", -1, "On: Steam Audio works out what walls, doors and floors let through, by their material. Off: the game's own rays."},
-    {MO_DIAL + 23, "Sound level (Steam Audio)", -1, "How loud the sounds played by Steam Audio are, next to the game's own mix: 0% to 100%. Default 30%."},
+    {MO_DIAL + 23, "Sound level (Steam Audio)", -1, "How loud the sounds played by Steam Audio are, next to the game's own mix: 0% to 100%. Default 80%."},
     {MO_DIAL + 31, "Sound paths by Steam Audio", -1, "On: a sound you cannot see reaches you along real routes, round corners and through open doors. A shut door blocks it."},
     {MO_DIAL + 32, "Sound paths level", -1, "How loud a sound is when it reaches you along a route round corners: 0% to 400%. Default 100%."},
     {MO_DIAL + 58, "Paths muffled by walls", -1, "On: a sound behind rock or a door is never clearer than the walls and doors between say, whether it comes straight through or round corners. Off: Steam Audio's own levels, much clearer. Default On."},
     {MO_DIAL + 59, "Echoes muffled too", -1, "On: a sound's echo is muffled the same as the sound, so a sound behind a wall does not ring in your room. Off: echoes are made from the unmuffled sound. Default On."},
-    {MO_DIAL + 24, "Sound source size", -1, "How big a sound's source counts as: 5 to 300 cm. Bigger: it fades more gently behind a corner. Default 50 cm."},
+    {MO_DIAL + 24, "Sound source size", -1, "How big a sound's source counts as: 5 to 300 cm. Bigger: it fades more gently behind a corner. Default 5 cm."},
     {MO_DIAL + 29, "Music buffer", -1, "Music kept ready ahead: 50 to 600 ms. More: fewer gaps when the PC is busy, but the music answers later. Default 150."},
     {MO_DIAL + 30, "Music thread first", -1, "On: making the music comes before the game's other work, so a busy moment leaves no gap in the tune. Default On."},
     {MO_DIAL + 37, "Music volume, clean", -1, "On: the Roland plays the music at its own full level and the Music volume turns the sound down afterwards, so the Roland itself (its reverb too) always works at full precision; as loud as the old way at every step. Off: the volume is turned down inside the Roland (the old way). Default On."},
@@ -2113,10 +2132,10 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 33, "Furniture in the sound", -1, "On: tables, barrels, chests, pillars and boulders block and reflect sound, each by its material. Off: empty rooms."},
     {MO_DIAL + 25, "Doorways their real size", -1, "On: for sound, a doorway is a narrow opening in a wall. Off: an open door leaves its whole square open. Default On."},
     {MO_DIAL + 0, "Echoes at once", -1, "On: a new sound echoes at once, with the echo of where you stand until its own is ready. Off: echoes can come late."},
-    {MO_DIAL + 1, "Echo strength", -1, "How loud echoes are next to the sound itself: 0% to 60%. Reverb level then scales them. Default 5%."},
+    {MO_DIAL + 1, "Echo strength", -1, "How loud echoes are next to the sound itself: 0% to 60%. Reverb level then scales them. Default 10%."},
     {MO_DIAL + 2, "Longest echo", -1, "The longest an echo may ring: 0.5 to 6 seconds. A change starts the echoes again. Default 1.5 s."},
     {MO_DIAL + 3, "Echo bounces", -1, "How often a sound ray bounces before it is dropped: 4 to 64. Too few cuts echoes short. Default: As Echo detail."},
-    {MO_DIAL + 4, "Wall roughness", -1, "How much of each bounce scatters every way instead of reflecting as off a mirror: 0% to 100%. Default 25%."},
+    {MO_DIAL + 4, "Wall roughness", -1, "How much of each bounce scatters every way instead of reflecting as off a mirror: 0% to 100%. Default 80%."},
     {MO_DIAL + 46, "Roughness by material", -1, "On: each material scatters as it would (rough rock and cloth a lot, marble, metal and water hardly), as acoustics.txt says; Wall roughness for any it does not. Off: Wall roughness for all. Default On."},
     {MO_DIAL + 47, "Material table", -1, "Researched: stone, rock, brick, marble, plaster, wood and the rest from published measurements (marble halls ring longer). Earlier: every stone surface rough rock, as until 2026-11-19. Starts the sound again."},
     {MO_DIAL + 19, "Echo buffer", -1, "Blocks of echo (11 ms each) kept ready ahead: 2 to 6. Too few: crackling. More: echoes come later. Default 4."},
@@ -2129,10 +2148,10 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 10, "Reverb strength", -1, "The reverb's own loudness: 0% to 100%. Reverb level then scales it. Default 32%."},
     {MO_DIAL + 11, "Room change time", -1, "How fast the echo changes as you enter another room: 0 to 2000 ms; all but done after 3 times this. Default 170."},
     {MO_DIAL + 12, "Muffling change time", -1, "How fast a sound turns muffled or clear when a wall or door comes between: 0 to 2000 ms. Default 300."},
-    {MO_DIAL + 13, "Room rays", -1, "How many sound rays measure the room round you: 16 to 512. Default 64."},
-    {MO_DIAL + 14, "Room ray bounces", -1, "How many bounces each room ray is followed for: 3 to 48. Default 12."},
-    {MO_DIAL + 15, "Room ray reach", -1, "How far a room ray may go before its sound counts as gone: 4 to 64 map squares. Default 16."},
-    {MO_DIAL + 16, "Corner reach", -1, "How far round corners a sound is followed: 4 to 32 map squares walked. Default 12."},
+    {MO_DIAL + 13, "Room rays", -1, "How many sound rays measure the room round you: 16 to 512. Default 112."},
+    {MO_DIAL + 14, "Room ray bounces", -1, "How many bounces each room ray is followed for: 3 to 48. Default 8."},
+    {MO_DIAL + 15, "Room ray reach", -1, "How far a room ray may go before its sound counts as gone: 4 to 64 map squares. Default 10."},
+    {MO_DIAL + 16, "Corner reach", -1, "How far round corners a sound is followed: 4 to 32 map squares walked. Default 10."},
     {MO_DIAL + 17, "Loudness, speakers", -1, "Loudness of positional sound against the game's own mix, Headphone 3D sound off: 25% to 1000%. Default 215%."},
     {MO_DIAL + 18, "Loudness, headphone 3D", -1, "Loudness of positional sound against the game's own mix, Headphone 3D sound on: 25% to 2000%. Default 520%."},
     {MO_HEAD, "#Controls", -1, ""},
@@ -2179,20 +2198,20 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_LLMSTALE, "Model answer too old", -1, "An answer that comes later than this is dropped, as the moment has passed: 1 to 12 s, or Never. Default 3 s."},
     {MO_LLMIDLE, "Model unloaded after", -1, "Minutes without a question before the model's memory is freed; it loads again when needed: 1 to 60, or Never. Default 10."},
     {MO_HEAD, "#Enhancements", -1, ""},
-    {MO_ENH + ENH_SKIP_INTRO, "Skip the introduction", -1, "On: the game starts at its main menu, without the title and the introduction. From the next start. Default Off."},
-    {MO_ENH + ENH_WRAP_MENU, "Menus wrap around", -1, "On: the start menu and the saved games wrap from the last item to the first. Default Off."},
-    {MO_ENH + ENH_FAST_PANELS, "Fast panels", -1, "On: the right-hand panel slides twice as fast. Default Off."},
-    {MO_ENH + ENH_FREE_HEADING, "Free heading", -1, "On: sliding along a wall no longer turns your view. Default Off."},
-    {MO_ENH + ENH_SUBTITLES, "Cutscene subtitles", -1, "On: cutscenes show their text while the speech plays. Default Off."},
-    {MO_ENH + ENH_SKILL_MESSAGES, "Skill messages", -1, "On: says which skill a skill point or a trainer raised, and to what. Default Off."},
-    {MO_ENH + ENH_PERSPECTIVE, "Straight walls when looking up", -1, "On: in the original's 3D picture, floors, ceilings and walls stay straight when the view pitches. Default Off."},
-    {MO_ENH + ENH_FULL_SPRITES, "Full-size sprites when looking up", -1, "On: in the original's 3D picture, creatures and objects keep their size when the view pitches. Default Off."},
-    {MO_ENH + ENH_KEY_RING, "Key ring", -1, "On: a key that does not fit tries the other keys you carry, bags included, and uses the one that fits. Default Off."},
-    {MO_ENH + ENH_TIDY_OBJECTS, "Fix: lost object slots", -1, "On: a stack too heavy to take part of no longer loses an object slot, and lost slots are freed. Changes play. Default Off."},
-    {MO_ENH + ENH_RESTORE_AT_REST, "Fix: restore at rest", -1, "On: a restored game starts at rest, without the motion or fall it was saved in. Changes play. Default Off."},
-    {MO_ENH + ENH_PLAIN_DEBRIS, "Fix: broken enchanted things", -1, "On: an enchanted object that breaks loses its spell, so its debris casts nothing. Changes play. Default Off."},
-    {MO_ENH + ENH_ARMOUR_SPELLS, "Fix: armour spells", -1, "On: Resist Blows, Thick Skin and Iron Flesh add to your armour, as they were meant to. Changes play. Default Off."},
-    {MO_ENH + ENH_TRUE_ENCHANTS, "Fix: enchantment names", -1, "On: a melee weapon's enchantment is named for what it does (Damage or Accuracy); the original names them the other way. Default Off."},
+    {MO_ENH + ENH_SKIP_INTRO, "Skip the introduction", -1, "On: the game starts at its main menu, without the title and the introduction. From the next start. Default On."},
+    {MO_ENH + ENH_WRAP_MENU, "Menus wrap around", -1, "On: the start menu and the saved games wrap from the last item to the first. Default On."},
+    {MO_ENH + ENH_FAST_PANELS, "Fast panels", -1, "On: the right-hand panel slides twice as fast. Default On."},
+    {MO_ENH + ENH_FREE_HEADING, "Free heading", -1, "On: sliding along a wall no longer turns your view. Default On."},
+    {MO_ENH + ENH_SUBTITLES, "Cutscene subtitles", -1, "On: cutscenes show their text while the speech plays. Default On."},
+    {MO_ENH + ENH_SKILL_MESSAGES, "Skill messages", -1, "On: says which skill a skill point or a trainer raised, and to what. Default On."},
+    {MO_ENH + ENH_PERSPECTIVE, "Straight walls when looking up", -1, "On: in the original's 3D picture, floors, ceilings and walls stay straight when the view pitches. Default On."},
+    {MO_ENH + ENH_FULL_SPRITES, "Full-size sprites when looking up", -1, "On: in the original's 3D picture, creatures and objects keep their size when the view pitches. Default On."},
+    {MO_ENH + ENH_KEY_RING, "Key ring", -1, "On: a key that does not fit tries the other keys you carry, bags included, and uses the one that fits. Default On."},
+    {MO_ENH + ENH_TIDY_OBJECTS, "Fix: lost object slots", -1, "On: a stack too heavy to take part of no longer loses an object slot, and lost slots are freed. Changes play. Default On."},
+    {MO_ENH + ENH_RESTORE_AT_REST, "Fix: restore at rest", -1, "On: a restored game starts at rest, without the motion or fall it was saved in. Changes play. Default On."},
+    {MO_ENH + ENH_PLAIN_DEBRIS, "Fix: broken enchanted things", -1, "On: an enchanted object that breaks loses its spell, so its debris casts nothing. Changes play. Default On."},
+    {MO_ENH + ENH_ARMOUR_SPELLS, "Fix: armour spells", -1, "On: Resist Blows, Thick Skin and Iron Flesh add to your armour, as they were meant to. Changes play. Default On."},
+    {MO_ENH + ENH_TRUE_ENCHANTS, "Fix: enchantment names", -1, "On: a melee weapon's enchantment is named for what it does (Damage or Accuracy); the original names them the other way. Default On."},
 };
 #define MENU_NROWS ((int)(sizeof MENU_ROWS / sizeof MENU_ROWS[0]))
 /* The Fog and smoke tab's rows, as the renderer has them (uwv_vol_row: 0 a heading, 1 a switch, 2 a slider, 3 a
@@ -2245,7 +2264,7 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
         snprintf(vbuf[menu_n], 128, "%s", v);
         if (!V.option(3000 + k, 0, spr_lab[menu_n], sizeof spr_lab[0])) snprintf(spr_lab[menu_n], sizeof spr_lab[0], "Object %03d", k);
         menu_ids[menu_n] = MO_SPR + k, lab[menu_n] = spr_lab[menu_n], val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "This item's picture, lying in the world and in your pack. Original: the game's own. New: ours, redrawn at twice the detail. Changes at once.";
+        hint[menu_n] = "This item's picture, lying in the world and in your pack. Original: the game's own. New: ours, redrawn at twice the detail. Changes at once. Default New.";
         menu_n++;
     }
     return any;
@@ -2282,30 +2301,30 @@ static int menu_tab_of(int id)   /* the tab a row is on */
 typedef struct { int id; const char *want; int own; } PresetRow;
 static const PresetRow PR_DISPLAY[] = {
     {MO_FOV, "85"}, {MO_SMOOTH, "On"}, {MO_FADE, "5 s"}, {MO_DOORSTEP, "On"}, {MO_DOORPICK, "On"}, {MO_DOORCUE, "On"},
-    {MO_FONTSIZE, "*(100%)"}, {MO_MENUFONT, "Smooth"}, {MO_MENUBG, "Solid colour"}, {MO_MENUFAST, "On"}, {MO_INVFAST, "On"}, {MO_CONVFAST, "On"}, {MO_SYSPTR, "System"}, {MO_CONVFONT, "Smooth"}, {MO_LOGFONT, "Smooth"},
+    {MO_FONTSIZE, "*(80%)"}, {MO_MENUFONT, "Smooth"}, {MO_MENUBG, "Solid colour"}, {MO_MENUFAST, "On"}, {MO_INVFAST, "On"}, {MO_CONVFAST, "On"}, {MO_SYSPTR, "System"}, {MO_CONVFONT, "Smooth"}, {MO_LOGFONT, "Smooth"},
     {MO_CHARSHEET, "Full"},
 };
 static const PresetRow PR_GRAPHICS[] = {   /* (uwview.c's S, render.c's and render_vk.c's statics) */
-    {MO_DLSS, "On"}, {MO_DLSSMODE, "DLAA*"}, {MO_RT, "On"}, {MO_RR, "Off"}, {MO_DLSS5, "Off"}, {MO_STYLE, "B - Natural"},
+    {MO_DLSS, "On"}, {MO_DLSSMODE, "DLAA*"}, {MO_RT, "On"}, {MO_RR, "On"}, {MO_DLSS5, "On"}, {MO_STYLE, "B - Natural"},
     {MO_D5INT, "100%"}, {MO_D5STR, "100%"}, {MO_BOUNCE, "On"}, {MO_SHADOWS, "On"}, {MO_TEXRES, "Original"},
     {MO_MAPNORMAL, "As the textures"}, {MO_MAPAO, "As the textures"}, {MO_MAPHEIGHT, "As the textures"}, {MO_RELIEF, "On"},
-    {MO_NSTR, "1.00"}, {MO_TEXAO, "100%"}, {MO_TEXSHADOW, "Depth 3"}, {MO_LIGHTCOL, "CAT16"}, {MO_LIGHTFADE, "2 / 3 / 4 tiles"},
+    {MO_NSTR, "0.75"}, {MO_TEXAO, "100%"}, {MO_TEXSHADOW, "Depth 8"}, {MO_LIGHTCOL, "CAT16"}, {MO_LIGHTFADE, "2 / 3 / 4 tiles"},
     {MO_BREATH, "20%"}, {MO_ADAPT, "Automatic*"}, {MO_HDR, "On*"}, {MO_OVERLAP, "On"},
 };
 static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"} };
 static const PresetRow PR_G_BALANCED[] = { {MO_DLSSMODE, "Quality*"}, {MO_TEXRES, "Upscaled 256"} };
 static const PresetRow PR_G_BEST[] = { {MO_RR, "On"}, {MO_TEXRES, "Upscaled 512"}, {MO_TEXSHADOW, "Depth 8"} };
-static const PresetRow PR_EFFECTS[] = {    /* (uwview.c's FX, all off, and GL) */
-    {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_CAMPSMOKE, "On"}, {MO_WATERMIST, "On"}, {MO_GLOWSTONES, "On"},
+static const PresetRow PR_EFFECTS[] = {    /* (uwview.c's FX, on since 2026-12-01, and GL) */
+    {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"}, {MO_FOG, "High"}, {MO_CAMPSMOKE, "On"}, {MO_WATERMIST, "On"}, {MO_GLOWSTONES, "On"},
     {MO_MOONLIGHT, "10% of a candle"}, {MO_ELEMLIGHT, "30% of a candle"},
 };
-static const PresetRow PR_E_OFF[] = { {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"} };
+static const PresetRow PR_E_OFF[] = { {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_FOG, "Off"}, {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"} };
 static const PresetRow PR_E_ON[] = { {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"} };
 /* (Positional sound and Acoustics last: the rows above them are shown only while those are on) */
 static const PresetRow PR_SOUND[] = {
     {MO_MUSVOL, "100%", 1}, {MO_FXVOL, "100%", 1}, {MO_HRTF, "On"}, {MO_PANFIX, "Corrected"}, {MO_HEARRANGE, "Original (6 tiles)"},
-    {MO_ECHOQ, "Medium (2,048 rays)"},
-    {MO_ACWET, "60%"}, {MO_ACSIZE, "2.4 m a tile"}, {MO_ACOCCL, "100%"}, {MO_ACDETOUR, "On"}, {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"},   /* (as the game comes, settings.txt) */
+    {MO_ECHOQ, "High (4,096 rays)"},
+    {MO_ACWET, "80%"}, {MO_ACSIZE, "2.4 m a tile"}, {MO_ACOCCL, "100%"}, {MO_ACDETOUR, "On"}, {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"},   /* (as the game comes, settings.txt) */
 };
 static const PresetRow PR_S_ORIGINAL[] = { {MO_FXAUDIO, "Off"} };
 static const PresetRow PR_S_POSITIONAL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "On"} };
@@ -2314,9 +2333,9 @@ static const PresetRow PR_S_FULL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"
    steps on every floor, echoing as on stone */
 static const PresetRow PR_FOOTSTEPS[] = {
     {MO_FOOTSTEPS, "On"}, {MO_DIAL + 51, "Recorded"}, {MO_DIAL + 52, "congusbongus"}, {MO_DIAL + 53, "congusbongus (gravel)"},
-    {MO_DIAL + 54, "congusbongus (tiles)"}, {MO_DIAL + 55, "congusbongus"}, {MO_DIAL + 56, "congusbongus"}, {MO_DIAL + 57, "Kenney (grass)"},
-    {MO_DIAL + 50, "On"}, {MO_STEPVOL, "80%"}, {MO_DIAL + 40, "100%"},
-    {MO_STEPECHO, "50%"}, {MO_FEETSPREAD, "Original"}, {MO_DIAL + 49, "On"}, {MO_DIAL + 27, "Off"},
+    {MO_DIAL + 54, "congusbongus (tiles)"}, {MO_DIAL + 55, "congusbongus"}, {MO_DIAL + 56, "congusbongus"}, {MO_DIAL + 57, "Kenney (carpet)"},
+    {MO_DIAL + 86, "On"}, {MO_DIAL + 50, "On"}, {MO_STEPVOL, "50%"}, {MO_DIAL + 40, "60%"},
+    {MO_STEPECHO, "40%"}, {MO_FEETSPREAD, "Middle"}, {MO_DIAL + 49, "On"}, {MO_DIAL + 27, "Off"},
 };
 static const PresetRow PR_F_ORIGINAL[] = { {MO_FOOTSTEPS, "Off"}, {MO_DIAL + 51, "Original"}, {MO_DIAL + 50, "Off"} };
 static const PresetRow PR_CONTROLS[] = { {MO_MOUSE, "1.0"} };
@@ -4621,7 +4640,7 @@ static void fx_pump1(void)
         const PortFxEvent *e = &ev[i];
         float x = e->x < 0 ? -1.0f : (e->x + 0.5f) / 8.0f, z = e->y < 0 ? -1.0f : (e->y + 0.5f) / 8.0f;
         float y = e->z < 0 ? ey : e->z / 32.0f;
-        uwaudio_event(e->kind, x, y, z, e->fx, e->vol);
+        uwaudio_event_who(e->kind, x, y, z, e->fx, e->vol, e->item, e->small);   /* (who: a critter's step) */
         if (V.fx_event && !V.failed) V.fx_event(e->kind, e->x < 0 ? ex : x, y, e->x < 0 ? ez : z, e->fx, e->mob);
     }
     fxp_t[2] = fxp_ms();

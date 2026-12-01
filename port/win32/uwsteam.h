@@ -65,6 +65,9 @@ void uwst_direct(int voice, const float heard[3], const float gain[3], int floor
 /* (2026-12-01, step 5) the voice's sound itself (not its echoes) delayed by `seconds` (0 to 0.25): its way is longer
    than the straight line. A new sound starts at it; a change glides, the pitch off by 1 % at most, eased in and out */
 void uwst_delay(int voice, float seconds);
+/* (2026-12-01) "Echoes wait for the sound": 1 (as it comes): a voice with a delay feeds its echoes along the same
+   gliding delay, so its sound comes before its echoes; 0: its echoes fed undelayed, as before */
+void uwst_echo_delay(int on);
 /* Steam Audio's pathing (2026-11-16; uwsteam.c has the whole of it above P). uwst_pathing: on 1 (as it comes), with
    the sound itself Steam Audio's and its occlusion on: a sound that the level hides is heard along the ways Steam
    Audio finds through the level's probes (a probe in every open tile, the ways between them baked once a level in
@@ -122,6 +125,16 @@ int  uwst_triangles(void);                        /* of the scene in use (the ch
    uwst_scatter_by_mat: 1 (as it comes): a material's own scattering (acoustics.txt "scatter S") where it has one,
    else uwst_scatter's; the scene made again. uwst_head_now: the head in use (a name, for the log and the menu). */
 void uwst_echo_voices(int n);
+/* (2026-12-01) the echo slots open to new sounds capped at n (0: none); the slots in use now */
+void uwst_echo_cap(int n);
+/* (2026-12-01, Echoes on more cores, acoustics_echo_threads) 1: the echoes' convolution spread over worker threads
+   (2 as it comes, never more than the cores less 2; UWPORT_ECHO_THREADS=N, the checks: that many, 0 none); 0: one
+   thread, as before. Taken when Steam Audio starts (uwst_restart_wanted). */
+void uwst_echo_threads(int on);
+/* (the checks, UWPORT_FEED_WAIT) the mix's time by part since the last call: S.lock waits, GetOutputs, the reflection
+   effects, the direct and binaural, the paths, the mixer and decode; [6] the worst single GetOutputs (ms) */
+void uwst_debug_times(double t[7]);
+int  uwst_echo_busy(void);
 void uwst_direct_thread(int on);
 void uwst_direct_tick(void);
 void uwst_speakers(int on);

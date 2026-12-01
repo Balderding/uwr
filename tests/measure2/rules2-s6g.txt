@@ -1,0 +1,11 @@
+rules2.py on results2-s6g.json (no MEASURE_ switches)
+
+SKIP 1 old harness, dry within 0.2      -                  no old harness json in this run
+PASS 9 CPU worst tick at most 1 ms      8 sources          worst 0.278 ms, mean 0.158 ms, 828 taut misses (8 in the worst tick)
+PASS 9 CPU worst tick at most 1 ms      16 sources         worst 0.540 ms, mean 0.284 ms, 1646 taut misses (15 in the worst tick)
+PASS 9 CPU worst tick at most 1 ms      8 by a door sources worst 0.390 ms, mean 0.128 ms, 121 taut misses (8 in the worst tick)
+PASS 9 CPU worst tick at most 1 ms      16 by a door sources worst 0.537 ms, mean 0.218 ms, 144 taut misses (12 in the worst tick)
+PASS 13 the delay glides: no pitch jump, no click glide              pitch off at most 1.00 %, click ratio 1.02, delay 5.00 ms of 5.00, settled in 2.10 s
+PASS 13 the delay glides: no pitch jump, no click glide echo         pitch off at most 1.00 %, click ratio 1.02, delay 5.00 ms of 5.00, settled in 2.10 s
+
+6 PASS, 0 FAIL, 1 SKIP (counted); 0 not counted (later steps)

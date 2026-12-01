@@ -960,6 +960,11 @@ static float taut_exact(int slot, int stx, int stz)
 }
 static int way_exact;   /* (step 5) 1: uwac_heard_extra_m by the way made exact (the delay row on) */
 void uwac_way_exact(int on) { way_exact = on != 0; }
+/* (2026-12-01, Distance fall at Physics, MCP) 1: round a corner the LEVEL by the way made exact too (its bends on the
+   rock corners: taut_pull leaves them up to 0.1 tile off, the way up to 0.4 tile long at the harness's doorside, 2.5-3.5
+   dB too quiet against the formula); 0: the pulled way's, as before */
+static int level_exact;
+void uwac_level_exact(int on) { level_exact = on != 0; }
 /* the gain by band of a way of m points (tiles) bending round its barriers one after another, as above, without the
    spread (*len: the way's length, tiles); the number of barriers */
 static int bends_loss(const float (*q)[3], int m, float g[3], float *len)
@@ -1006,6 +1011,7 @@ int uwac_path_round(const float from[3], const float to[3], float gain[3])
         if (taut_on) {   /* (the way pulled tight: the edges' extra length, never longer than the walked way's) */
             slot = way_ends(from, to, &st, &lt) ? taut_slot(from, to, st, lt) : -1;
             float t = slot >= 0 ? taut_cache[slot].extra : -1.0f;
+            if (t >= 0 && level_exact) t = taut_exact(slot, st % N, st / N);   /* (Physics: the way made exact) */
             if (t >= 0 && t < d) d = t;
         }
         float sx = from[0] - to[0], sy = from[1] - to[1], sz = from[2] - to[2];

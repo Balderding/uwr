@@ -1,0 +1,313 @@
+rules2.py on results2-s6pre.json (no MEASURE_ switches)
+
+PASS 1 old harness, dry within 0.2      rock_3             step: old direct -90.82, new dry -90.82 (-0.00 dB)
+PASS 1 old harness, dry within 0.2      rock_7             step: old direct -90.78, new dry -90.78 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      shut_3             step: old direct -20.52, new dry -20.43 (+0.09 dB)
+FAIL 1 old harness, dry within 0.2      shut_7             step: old direct -20.49, new dry -21.10 (-0.60 dB)
+PASS 1 old harness, dry within 0.2      open_3             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      open_7             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_3            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_7            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      corner_3           step: old direct -15.57, new dry -15.63 (-0.06 dB)
+PASS 1 old harness, dry within 0.2      corner_7           step: old direct -11.91, new dry -11.81 (+0.10 dB)
+PASS 2 rock at most -60                 rock_3             loudest band -90.8 dB
+PASS 2 rock at most -60                 rock_7             loudest band -90.8 dB
+PASS 3 corner heard from the edge       corner_3           handed 131.0, edge 135.0, source -180.0: 4.0 from the edge, 49.0 from the source
+SKIP 3 corner heard from the edge       corner_7           handed 167.7, edge 168.7, source -180.0: 0.9 from the edge, 12.3 from the source (source and edge 11.3 apart)
+PASS 3 corner heard from the edge       lcorner_3          handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       lcorner_5          handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       tjunc_3            handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       tjunc_5            handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       wide_0.6           handed 10.2, edge 14.0, source 60.1: 3.8 from the edge, 49.9 from the source
+PASS 3 corner heard from the edge       wide_1.5           handed 4.3, edge 5.7, source 50.6: 1.4 from the edge, 46.3 from the source
+PASS 3 corner heard from the edge       doorside_1.5       handed 9.0, edge 11.3, source 97.7: 2.3 from the edge, 88.7 from the source
+PASS 3 corner heard from the edge       doorside_2.5       handed 4.6, edge 5.7, source 82.3: 1.1 from the edge, 77.7 from the source
+PASS 4 plank no louder than af2859c     shut_3             dry -22.2 / -26.4 / -32.0 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_3             high less low -9.8 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_3             handed -180.0 / el -31.0, the door -180.0 (0.0 off), the source -180.0 (not counted)
+FAIL 4 plank no louder than af2859c     shut_7             dry -21.2 / -25.3 / -31.9 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_7             high less low -10.7 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_7             handed -180.0 / el -11.3, the door -180.0 (0.0 off), the source -180.0 (not counted)
+PASS 4 plank no louder than af2859c     plank_2            dry -20.9 / -28.6 / -34.1 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plank_2            high less low -13.2 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door plank_2            handed -0.0 / el -35.8, the door -0.0 (0.0 off), the source -0.0 (not counted)
+PASS 4 plank no louder than af2859c     plankside_1        dry -31.7 / -45.7 / -56.4 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plankside_1        high less low -24.7 dB, open 0.0 dB
+FAIL 4 [step 4] heard from under the door plankside_1        handed 15.4 / el -34.8, the door -0.0 (15.4 off), the source 31.0 (not counted)
+PASS 4 plank no louder than af2859c     plankside_2        dry -36.8 / -52.2 / -57.7 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plankside_2        high less low -20.8 dB, open 0.0 dB
+FAIL 4 [step 4] heard from under the door plankside_2        handed 15.4 / el -34.8, the door -0.0 (15.4 off), the source 50.2 (not counted)
+PASS 5 open door 0 dB within 0.2        open_3             worst band 0.00 dB
+PASS 5 open door 0 dB within 0.2        open_7             worst band 0.00 dB
+FAIL 6 longer way quieter (mid)         winding_3          winding -29.1 dB, L-corner -33.2 dB
+PASS 6 longer way quieter (mid)         winding_5          winding -100.0 dB, L-corner -36.5 dB (winding past the way finder's 10 tiles: no way at all)
+SKIP 7 early echo at most dry +10       rock_3             silent in every band
+SKIP 7 early echo at most dry +10       rock_7             silent in every band
+PASS 7 early echo at most dry +10       shut_3             worst step: echo -28.7 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       shut_7             worst step: echo -28.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_3             worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_7             worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_3            worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_7            worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_3           worst step: echo -20.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_7           worst b12k: echo -21.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_3          worst step: echo -7.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_5          worst step: echo -5.6 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_3            worst step: echo -7.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_5            worst step: echo -5.6 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plank_2            worst step: echo -27.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       winding_3          worst step: echo -10.1 dB against the dry (0-50 ms)
+SKIP 7 early echo at most dry +10       winding_5          silent in every band
+PASS 7 early echo at most dry +10       offaxis_3          worst step: echo -28.1 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       offaxis_5          worst step: echo -25.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_0.6           worst step: echo -18.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_1.5           worst step: echo -16.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_1.5       worst step: echo -12.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_2.5       worst step: echo -9.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plankside_1        worst step: echo -28.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plankside_2        worst step: echo -28.2 dB against the dry (0-50 ms)
+PASS 8 early direction not the source   corner_3 mix50     lateral 43.1, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+FAIL 8 early direction not the source   corner_3 echo_first lateral 1.4, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+SKIP 8 early direction not the source   corner_7           source lateral -0.0, edge 11.3: under 15 apart
+PASS 8 early direction not the source   lcorner_3 mix50    lateral 13.0, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_3 echo_first lateral -15.9, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_5 mix50    lateral 9.6, source 44.9, edge 6.3
+PASS 8 early direction not the source   lcorner_5 echo_first lateral -15.8, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_3 mix50      lateral 13.0, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_3 echo_first lateral -15.9, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_5 mix50      lateral 9.6, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_5 echo_first lateral -15.8, source 44.9, edge 6.3
+PASS 8 early direction not the source   winding_3 mix50    lateral -0.6, source -26.5, edge -11.3
+PASS 8 early direction not the source   winding_3 echo_first lateral 12.9, source -26.5, edge -11.3
+SKIP 8 early direction not the source   winding_5          silent (no way round)
+PASS 8 early direction not the source   wide_0.6 mix50     lateral 12.0, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_0.6 echo_first lateral 1.4, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_1.5 mix50     lateral 7.3, source 50.4, edge 5.7
+PASS 8 early direction not the source   wide_1.5 echo_first lateral 1.4, source 50.4, edge 5.7
+PASS 8 early direction not the source   doorside_1.5 mix50 lateral 10.3, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_1.5 echo_first lateral 1.4, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_2.5 mix50 lateral 6.7, source 80.7, edge 5.7
+PASS 8 early direction not the source   doorside_2.5 echo_first lateral -1.9, source 80.7, edge 5.7
+PASS 11 under the door: direction       shut_3             handed -180.0 / el -31.0: 1.7 deg from the slot (-180.0 / -32.6), 24.5 from the source (-180.0 / -6.5)
+PASS 11 under the door: highs 6 under open shut_3             high -32.0 (open 0.0), high less low -9.8 (open 0.0)
+PASS 11 under the door: direction       shut_7             handed -180.0 / el -11.3: 0.7 deg from the slot (-180.0 / -12.0), 8.5 from the source (-180.0 / -2.8); source and slot 9.3 apart
+PASS 11 under the door: highs 6 under open shut_7             high -31.9 (open 0.0), high less low -10.7 (open 0.0)
+PASS 11 under the door: direction       plank_2            handed -0.0 / el -35.8: 1.8 deg from the slot (-0.0 / -37.5), 24.2 from the source (-0.0 / -11.5)
+PASS 11 under the door: highs 6 under open plank_2            high -34.1 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: direction       plankside_1        handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 28.6 from the source (31.0 / -9.9)
+PASS 11 under the door: highs 6 under open plankside_1        high -56.4 (open 0.0), high less low -24.7 (open 0.0)
+PASS 11 under the door: direction       plankside_2        handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 42.0 from the source (50.2 / -7.4)
+PASS 11 under the door: highs 6 under open plankside_2        high -57.7 (open 0.0), high less low -20.8 (open 0.0)
+SKIP 13 delay handed = the way's extra / 343 corner_3           handed 2.00 ms (extra 0.69 m), no single-edge geometry to hold it to
+SKIP 13 delay handed = the way's extra / 343 corner_7           handed 0.60 ms (extra 0.20 m), no single-edge geometry to hold it to
+PASS 13 delay handed = the way's extra / 343 lcorner_3          handed 5.98 ms (extra 2.05 m), the edge way by the geometry 5.98 ms
+PASS 13 delay handed = the way's extra / 343 lcorner_5          handed 13.87 ms (extra 4.76 m), the edge way by the geometry 13.87 ms
+SKIP 13 delay handed = the way's extra / 343 tjunc_3            handed 5.98 ms (extra 2.05 m), no single-edge geometry to hold it to
+SKIP 13 delay handed = the way's extra / 343 tjunc_5            handed 13.87 ms (extra 4.76 m), no single-edge geometry to hold it to
+SKIP 13 delay handed = the way's extra / 343 winding_3          handed 4.38 ms (extra 1.50 m), no single-edge geometry to hold it to
+PASS 13 delay handed = the way's extra / 343 wide_0.6           handed 1.50 ms (extra 0.52 m), the edge way by the geometry 1.50 ms
+PASS 13 delay handed = the way's extra / 343 wide_1.5           handed 4.12 ms (extra 1.41 m), the edge way by the geometry 4.12 ms
+PASS 13 delay handed = the way's extra / 343 doorside_1.5       handed 9.20 ms (extra 3.15 m), the edge way by the geometry 9.21 ms
+PASS 13 delay handed = the way's extra / 343 doorside_2.5       handed 16.11 ms (extra 5.53 m), the edge way by the geometry 16.12 ms
+SKIP 13 delay handed = the way's extra / 343 plankside_1        handed 2.13 ms (extra 0.73 m), no single-edge geometry to hold it to
+SKIP 13 delay handed = the way's extra / 343 plankside_2        handed 4.13 ms (extra 1.42 m), no single-edge geometry to hold it to
+PASS 14 outside the head (IACC <= twin + 0.05) corner_3           IACC 0.767, the plain-sight twin 0.801
+PASS 14 from the corner (lateral within 20 deg) corner_3           lateral 43.1, the edge 45.0, the source -0.0
+PASS 14 outside the head (IACC <= twin + 0.05) corner_7           IACC 0.976, the plain-sight twin 0.948
+PASS 14 from the corner (lateral within 20 deg) corner_7           lateral 4.8, the edge 11.3, the source -0.0
+FAIL 14 outside the head (IACC <= twin + 0.05) lcorner_3          IACC 0.800, the plain-sight twin 0.509
+PASS 14 from the corner (lateral within 20 deg) lcorner_3          lateral 13.0, the edge 11.3, the source 44.8
+FAIL 14 outside the head (IACC <= twin + 0.05) lcorner_5          IACC 0.817, the plain-sight twin 0.538
+PASS 14 from the corner (lateral within 20 deg) lcorner_5          lateral 9.6, the edge 6.3, the source 44.9
+FAIL 14 outside the head (IACC <= twin + 0.05) tjunc_3            IACC 0.800, the plain-sight twin 0.510
+PASS 14 from the corner (lateral within 20 deg) tjunc_3            lateral 13.0, the edge 11.3, the source 44.8
+FAIL 14 outside the head (IACC <= twin + 0.05) tjunc_5            IACC 0.817, the plain-sight twin 0.539
+PASS 14 from the corner (lateral within 20 deg) tjunc_5            lateral 9.6, the edge 6.3, the source 44.9
+FAIL 14 outside the head (IACC <= twin + 0.05) winding_3          IACC 0.869, the plain-sight twin 0.749
+PASS 14 from the corner (lateral within 20 deg) winding_3          lateral -0.6, the edge -11.3, the source -26.5
+FAIL 14 outside the head (IACC <= twin + 0.05) wide_0.6           IACC 0.845, the plain-sight twin 0.451
+PASS 14 from the corner (lateral within 20 deg) wide_0.6           lateral 12.0, the edge 14.0, the source 59.8
+FAIL 14 outside the head (IACC <= twin + 0.05) wide_1.5           IACC 0.881, the plain-sight twin 0.496
+PASS 14 from the corner (lateral within 20 deg) wide_1.5           lateral 7.3, the edge 5.7, the source 50.4
+FAIL 14 outside the head (IACC <= twin + 0.05) doorside_1.5       IACC 0.920, the plain-sight twin 0.383
+PASS 14 from the corner (lateral within 20 deg) doorside_1.5       lateral 10.3, the edge 11.3, the source 80.7
+FAIL 14 outside the head (IACC <= twin + 0.05) doorside_2.5       IACC 0.895, the plain-sight twin 0.438
+PASS 14 from the corner (lateral within 20 deg) doorside_2.5       lateral 6.7, the edge 5.7, the source 80.7
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_3 b300      early echo-dry -23.4 dB, with Corner echoes Off -31.5 dB
+PASS 15 early echo-dry at most -6 dB    corner_3 b300      early echo-dry -23.4 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_3 b2k5      early echo-dry -29.0 dB, with Corner echoes Off -41.0 dB
+PASS 15 early echo-dry at most -6 dB    corner_3 b2k5      early echo-dry -29.0 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_3 b12k      early echo-dry -24.2 dB, with Corner echoes Off -39.3 dB
+PASS 15 early echo-dry at most -6 dB    corner_3 b12k      early echo-dry -24.2 dB
+FAIL 15 the dry first                   corner_3           dry starts 5.25 ms, echo 4.77 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_7 b300      early echo-dry -25.5 dB, with Corner echoes Off -31.4 dB
+PASS 15 early echo-dry at most -6 dB    corner_7 b300      early echo-dry -25.5 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_7 b2k5      early echo-dry -33.5 dB, with Corner echoes Off -42.9 dB
+PASS 15 early echo-dry at most -6 dB    corner_7 b2k5      early echo-dry -33.5 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) corner_7 b12k      early echo-dry -21.9 dB, with Corner echoes Off -34.4 dB
+PASS 15 early echo-dry at most -6 dB    corner_7 b12k      early echo-dry -21.9 dB
+PASS 15 the dry first                   corner_7           dry starts 3.98 ms, echo 4.77 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_3 b300     early echo-dry -10.1 dB, with Corner echoes Off -21.4 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_3 b300     early echo-dry -10.1 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_3 b2k5     early echo-dry -17.2 dB, with Corner echoes Off -32.5 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_3 b2k5     early echo-dry -17.2 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_3 b12k     early echo-dry -16.2 dB, with Corner echoes Off -34.2 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_3 b12k     early echo-dry -16.2 dB
+FAIL 15 the dry first                   lcorner_3          dry starts 9.35 ms, echo 4.65 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_5 b300     early echo-dry -8.3 dB, with Corner echoes Off -21.2 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_5 b300     early echo-dry -8.3 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_5 b2k5     early echo-dry -15.0 dB, with Corner echoes Off -31.9 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_5 b2k5     early echo-dry -15.0 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) lcorner_5 b12k     early echo-dry -13.5 dB, with Corner echoes Off -33.2 dB
+PASS 15 early echo-dry at most -6 dB    lcorner_5 b12k     early echo-dry -13.5 dB
+FAIL 15 the dry first                   lcorner_5          dry starts 17.27 ms, echo 4.65 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_3 b300       early echo-dry -10.1 dB, with Corner echoes Off -21.4 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_3 b300       early echo-dry -10.1 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_3 b2k5       early echo-dry -17.2 dB, with Corner echoes Off -32.5 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_3 b2k5       early echo-dry -17.2 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_3 b12k       early echo-dry -16.2 dB, with Corner echoes Off -34.2 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_3 b12k       early echo-dry -16.2 dB
+FAIL 15 the dry first                   tjunc_3            dry starts 9.35 ms, echo 4.65 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_5 b300       early echo-dry -8.3 dB, with Corner echoes Off -21.2 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_5 b300       early echo-dry -8.3 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_5 b2k5       early echo-dry -15.0 dB, with Corner echoes Off -31.9 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_5 b2k5       early echo-dry -15.0 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) tjunc_5 b12k       early echo-dry -13.5 dB, with Corner echoes Off -33.2 dB
+PASS 15 early echo-dry at most -6 dB    tjunc_5 b12k       early echo-dry -13.5 dB
+FAIL 15 the dry first                   tjunc_5            dry starts 17.27 ms, echo 4.65 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) winding_3 b300     early echo-dry -12.3 dB, with Corner echoes Off -22.9 dB
+PASS 15 early echo-dry at most -6 dB    winding_3 b300     early echo-dry -12.3 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) winding_3 b2k5     early echo-dry -18.4 dB, with Corner echoes Off -32.9 dB
+PASS 15 early echo-dry at most -6 dB    winding_3 b2k5     early echo-dry -18.4 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) winding_3 b12k     early echo-dry -15.8 dB, with Corner echoes Off -33.6 dB
+PASS 15 early echo-dry at most -6 dB    winding_3 b12k     early echo-dry -15.8 dB
+FAIL 15 the dry first                   winding_3          dry starts 7.83 ms, echo 4.65 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_0.6 b300      early echo-dry -21.7 dB, with Corner echoes Off -30.2 dB
+PASS 15 early echo-dry at most -6 dB    wide_0.6 b300      early echo-dry -21.7 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_0.6 b2k5      early echo-dry -29.7 dB, with Corner echoes Off -42.1 dB
+PASS 15 early echo-dry at most -6 dB    wide_0.6 b2k5      early echo-dry -29.7 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_0.6 b12k      early echo-dry -25.3 dB, with Corner echoes Off -40.8 dB
+PASS 15 early echo-dry at most -6 dB    wide_0.6 b12k      early echo-dry -25.3 dB
+FAIL 15 the dry first                   wide_0.6           dry starts 4.88 ms, echo 4.77 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_1.5 b300      early echo-dry -19.6 dB, with Corner echoes Off -30.3 dB
+PASS 15 early echo-dry at most -6 dB    wide_1.5 b300      early echo-dry -19.6 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_1.5 b2k5      early echo-dry -27.4 dB, with Corner echoes Off -42.1 dB
+PASS 15 early echo-dry at most -6 dB    wide_1.5 b2k5      early echo-dry -27.4 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) wide_1.5 b12k      early echo-dry -22.2 dB, with Corner echoes Off -40.0 dB
+PASS 15 early echo-dry at most -6 dB    wide_1.5 b12k      early echo-dry -22.2 dB
+FAIL 15 the dry first                   wide_1.5           dry starts 7.52 ms, echo 4.77 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_1.5 b300  early echo-dry -15.8 dB, with Corner echoes Off -29.9 dB
+PASS 15 early echo-dry at most -6 dB    doorside_1.5 b300  early echo-dry -15.8 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_1.5 b2k5  early echo-dry -23.2 dB, with Corner echoes Off -41.4 dB
+PASS 15 early echo-dry at most -6 dB    doorside_1.5 b2k5  early echo-dry -23.2 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_1.5 b12k  early echo-dry -17.7 dB, with Corner echoes Off -38.9 dB
+PASS 15 early echo-dry at most -6 dB    doorside_1.5 b12k  early echo-dry -17.7 dB
+FAIL 15 the dry first                   doorside_1.5       dry starts 12.58 ms, echo 4.77 ms
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_2.5 b300  early echo-dry -13.3 dB, with Corner echoes Off -28.9 dB
+PASS 15 early echo-dry at most -6 dB    doorside_2.5 b300  early echo-dry -13.3 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_2.5 b2k5  early echo-dry -19.5 dB, with Corner echoes Off -39.1 dB
+PASS 15 early echo-dry at most -6 dB    doorside_2.5 b2k5  early echo-dry -19.5 dB
+FAIL 15 no corner echo boost (<= Corner echoes Off + 1) doorside_2.5 b12k  early echo-dry -14.4 dB, with Corner echoes Off -36.9 dB
+PASS 15 early echo-dry at most -6 dB    doorside_2.5 b12k  early echo-dry -14.4 dB
+FAIL 15 the dry first                   doorside_2.5       dry starts 19.52 ms, echo 5.42 ms
+PASS 16 level by Maekawa (C2 40) +-3 dB corner_3 b300      dry -15.2 dB against the clear twin, the formula -15.9 dB (way 3.36, straight 3.02 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_3 b300      game -22.4 dB re a tile (Real fall -7.2 + -15.2), physics -25.5
+SKIP 16b the original at that distance (printed) corner_3 b300      original -13.5 dB re a tile (no walls), the game -22.4
+PASS 16 level by Maekawa (C2 40) +-3 dB corner_3 b2k5      dry -26.0 dB against the clear twin, the formula -24.7 dB (way 3.36, straight 3.02 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_3 b2k5      game -33.2 dB re a tile (Real fall -7.2 + -26.0), physics -34.3
+SKIP 16b the original at that distance (printed) corner_3 b2k5      original -13.5 dB re a tile (no walls), the game -33.2
+FAIL 16 level by Maekawa (C2 40) +-3 dB corner_3 b12k      dry -26.0 dB against the clear twin, the formula -31.5 dB (way 3.36, straight 3.02 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_3 b12k      game -33.2 dB re a tile (Real fall -7.2 + -26.0), physics -41.1
+SKIP 16b the original at that distance (printed) corner_3 b12k      original -13.5 dB re a tile (no walls), the game -33.2
+PASS 16 level by Maekawa (C2 40) +-3 dB corner_7 b300      dry -11.1 dB against the clear twin, the formula -10.7 dB (way 7.11, straight 7.01 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_7 b300      game -23.8 dB re a tile (Real fall -12.7 + -11.1), physics -27.6
+SKIP 16b the original at that distance (printed) corner_7 b300      original -120.0 dB re a tile (no walls), the game -23.8
+PASS 16 level by Maekawa (C2 40) +-3 dB corner_7 b2k5      dry -19.1 dB against the clear twin, the formula -18.8 dB (way 7.11, straight 7.01 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_7 b2k5      game -31.8 dB re a tile (Real fall -12.7 + -19.1), physics -35.7
+SKIP 16b the original at that distance (printed) corner_7 b2k5      original -120.0 dB re a tile (no walls), the game -31.8
+PASS 16 level by Maekawa (C2 40) +-3 dB corner_7 b12k      dry -25.9 dB against the clear twin, the formula -25.5 dB (way 7.11, straight 7.01 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 corner_7 b12k      game -38.6 dB re a tile (Real fall -12.7 + -25.9), physics -42.4
+SKIP 16b the original at that distance (printed) corner_7 b12k      original -120.0 dB re a tile (no walls), the game -38.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB lcorner_3 b300     dry -25.1 dB against the clear twin, the formula -20.8 dB (way 5.18, straight 4.26 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 lcorner_3 b300     game -34.6 dB re a tile (Real fall -9.4 + -25.1), physics -33.3
+SKIP 16b the original at that distance (printed) lcorner_3 b300     original -27.4 dB re a tile (no walls), the game -34.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB lcorner_3 b2k5     dry -33.3 dB against the clear twin, the formula -29.8 dB (way 5.18, straight 4.26 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 lcorner_3 b2k5     game -42.7 dB re a tile (Real fall -9.4 + -33.3), physics -42.4
+SKIP 16b the original at that distance (printed) lcorner_3 b2k5     original -27.4 dB re a tile (no walls), the game -42.7
+PASS 16 level by Maekawa (C2 40) +-3 dB lcorner_3 b12k     dry -35.2 dB against the clear twin, the formula -36.6 dB (way 5.18, straight 4.26 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 lcorner_3 b12k     game -44.6 dB re a tile (Real fall -9.4 + -35.2), physics -49.2
+SKIP 16b the original at that distance (printed) lcorner_3 b12k     original -27.4 dB re a tile (no walls), the game -44.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB lcorner_5 b300     dry -28.3 dB against the clear twin, the formula -24.6 dB (way 9.13, straight 7.08 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 lcorner_5 b300     game -41.0 dB re a tile (Real fall -12.7 + -28.3), physics -41.6
+SKIP 16b the original at that distance (printed) lcorner_5 b300     original -120.0 dB re a tile (no walls), the game -41.0
+PASS 16 level by Maekawa (C2 40) +-3 dB lcorner_5 b2k5     dry -36.7 dB against the clear twin, the formula -33.8 dB (way 9.13, straight 7.08 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 lcorner_5 b2k5     game -49.4 dB re a tile (Real fall -12.7 + -36.7), physics -50.8
+SKIP 16b the original at that distance (printed) lcorner_5 b2k5     original -120.0 dB re a tile (no walls), the game -49.4
+PASS 16 level by Maekawa (C2 40) +-3 dB lcorner_5 b12k     dry -39.1 dB against the clear twin, the formula -40.6 dB (way 9.13, straight 7.08 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 lcorner_5 b12k     game -51.8 dB re a tile (Real fall -12.7 + -39.1), physics -57.6
+SKIP 16b the original at that distance (printed) lcorner_5 b12k     original -120.0 dB re a tile (no walls), the game -51.8
+FAIL 16 level by Maekawa (C2 40) +-3 dB tjunc_3 b300       dry -25.1 dB against the clear twin, the formula -20.8 dB (way 5.18, straight 4.26 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 tjunc_3 b300       game -34.6 dB re a tile (Real fall -9.4 + -25.1), physics -33.3
+SKIP 16b the original at that distance (printed) tjunc_3 b300       original -27.4 dB re a tile (no walls), the game -34.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB tjunc_3 b2k5       dry -33.3 dB against the clear twin, the formula -29.8 dB (way 5.18, straight 4.26 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 tjunc_3 b2k5       game -42.7 dB re a tile (Real fall -9.4 + -33.3), physics -42.4
+SKIP 16b the original at that distance (printed) tjunc_3 b2k5       original -27.4 dB re a tile (no walls), the game -42.7
+PASS 16 level by Maekawa (C2 40) +-3 dB tjunc_3 b12k       dry -35.2 dB against the clear twin, the formula -36.6 dB (way 5.18, straight 4.26 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 tjunc_3 b12k       game -44.6 dB re a tile (Real fall -9.4 + -35.2), physics -49.2
+SKIP 16b the original at that distance (printed) tjunc_3 b12k       original -27.4 dB re a tile (no walls), the game -44.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB tjunc_5 b300       dry -28.3 dB against the clear twin, the formula -24.6 dB (way 9.13, straight 7.08 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 tjunc_5 b300       game -41.0 dB re a tile (Real fall -12.7 + -28.3), physics -41.6
+SKIP 16b the original at that distance (printed) tjunc_5 b300       original -120.0 dB re a tile (no walls), the game -41.0
+PASS 16 level by Maekawa (C2 40) +-3 dB tjunc_5 b2k5       dry -36.7 dB against the clear twin, the formula -33.8 dB (way 9.13, straight 7.08 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 tjunc_5 b2k5       game -49.4 dB re a tile (Real fall -12.7 + -36.7), physics -50.8
+SKIP 16b the original at that distance (printed) tjunc_5 b2k5       original -120.0 dB re a tile (no walls), the game -49.4
+PASS 16 level by Maekawa (C2 40) +-3 dB tjunc_5 b12k       dry -39.1 dB against the clear twin, the formula -40.6 dB (way 9.13, straight 7.08 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 tjunc_5 b12k       game -51.8 dB re a tile (Real fall -12.7 + -39.1), physics -57.6
+SKIP 16b the original at that distance (printed) tjunc_5 b12k       original -120.0 dB re a tile (no walls), the game -51.8
+PASS 16 level by Maekawa (C2 40) +-3 dB winding_3 b300     dry -21.1 dB against the clear twin, the formula -19.0 dB (way 7.45, straight 6.72 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 winding_3 b300     game -33.5 dB re a tile (Real fall -12.4 + -21.1), physics -35.5
+SKIP 16b the original at that distance (printed) winding_3 b300     original -120.0 dB re a tile (no walls), the game -33.5
+PASS 16 level by Maekawa (C2 40) +-3 dB winding_3 b2k5     dry -29.1 dB against the clear twin, the formula -28.0 dB (way 7.45, straight 6.72 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 winding_3 b2k5     game -41.5 dB re a tile (Real fall -12.4 + -29.1), physics -44.5
+SKIP 16b the original at that distance (printed) winding_3 b2k5     original -120.0 dB re a tile (no walls), the game -41.5
+PASS 16 level by Maekawa (C2 40) +-3 dB winding_3 b12k     dry -37.6 dB against the clear twin, the formula -34.8 dB (way 7.45, straight 6.72 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 winding_3 b12k     game -50.0 dB re a tile (Real fall -12.4 + -37.6), physics -51.3
+SKIP 16b the original at that distance (printed) winding_3 b12k     original -120.0 dB re a tile (no walls), the game -50.0
+FAIL 16 level by Maekawa (C2 40) +-3 dB wide_0.6 b300      dry -18.6 dB against the clear twin, the formula -14.5 dB (way 4.49, straight 4.22 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 wide_0.6 b300      game -28.0 dB re a tile (Real fall -9.4 + -18.6), physics -27.0
+SKIP 16b the original at that distance (printed) wide_0.6 b300      original -27.0 dB re a tile (no walls), the game -28.0
+PASS 16 level by Maekawa (C2 40) +-3 dB wide_0.6 b2k5      dry -26.0 dB against the clear twin, the formula -23.2 dB (way 4.49, straight 4.22 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 wide_0.6 b2k5      game -35.4 dB re a tile (Real fall -9.4 + -26.0), physics -35.7
+SKIP 16b the original at that distance (printed) wide_0.6 b2k5      original -27.0 dB re a tile (no walls), the game -35.4
+PASS 16 level by Maekawa (C2 40) +-3 dB wide_0.6 b12k      dry -29.2 dB against the clear twin, the formula -30.0 dB (way 4.49, straight 4.22 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 wide_0.6 b12k      game -38.5 dB re a tile (Real fall -9.4 + -29.2), physics -42.5
+SKIP 16b the original at that distance (printed) wide_0.6 b12k      original -27.0 dB re a tile (no walls), the game -38.5
+FAIL 16 level by Maekawa (C2 40) +-3 dB wide_1.5 b300      dry -23.0 dB against the clear twin, the formula -18.7 dB (way 5.38, straight 4.74 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 wide_1.5 b300      game -33.1 dB re a tile (Real fall -10.1 + -23.0), physics -32.2
+SKIP 16b the original at that distance (printed) wide_1.5 b300      original -35.9 dB re a tile (no walls), the game -33.1
+FAIL 16 level by Maekawa (C2 40) +-3 dB wide_1.5 b2k5      dry -31.1 dB against the clear twin, the formula -27.7 dB (way 5.38, straight 4.74 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 wide_1.5 b2k5      game -41.2 dB re a tile (Real fall -10.1 + -31.1), physics -41.2
+SKIP 16b the original at that distance (printed) wide_1.5 b2k5      original -35.9 dB re a tile (no walls), the game -41.2
+PASS 16 level by Maekawa (C2 40) +-3 dB wide_1.5 b12k      dry -33.3 dB against the clear twin, the formula -34.5 dB (way 5.38, straight 4.74 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 wide_1.5 b12k      game -43.4 dB re a tile (Real fall -10.1 + -33.3), physics -48.0
+SKIP 16b the original at that distance (printed) wide_1.5 b12k      original -35.9 dB re a tile (no walls), the game -43.4
+FAIL 16 level by Maekawa (C2 40) +-3 dB doorside_1.5 b300  dry -29.8 dB against the clear twin, the formula -23.6 dB (way 5.16, straight 3.75 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 doorside_1.5 b300  game -38.4 dB re a tile (Real fall -8.6 + -29.8), physics -35.1
+SKIP 16b the original at that distance (printed) doorside_1.5 b300  original -20.8 dB re a tile (no walls), the game -38.4
+PASS 16 level by Maekawa (C2 40) +-3 dB doorside_1.5 b2k5  dry -34.0 dB against the clear twin, the formula -32.7 dB (way 5.16, straight 3.75 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 doorside_1.5 b2k5  game -42.6 dB re a tile (Real fall -8.6 + -34.0), physics -44.2
+SKIP 16b the original at that distance (printed) doorside_1.5 b2k5  original -20.8 dB re a tile (no walls), the game -42.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB doorside_1.5 b12k  dry -46.0 dB against the clear twin, the formula -39.5 dB (way 5.16, straight 3.75 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 doorside_1.5 b12k  game -54.6 dB re a tile (Real fall -8.6 + -46.0), physics -51.0
+SKIP 16b the original at that distance (printed) doorside_1.5 b12k  original -20.8 dB re a tile (no walls), the game -54.6
+FAIL 16 level by Maekawa (C2 40) +-3 dB doorside_2.5 b300  dry -31.6 dB against the clear twin, the formula -27.4 dB (way 6.15, straight 3.75 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 doorside_2.5 b300  game -40.2 dB re a tile (Real fall -8.6 + -31.6), physics -38.9
+SKIP 16b the original at that distance (printed) doorside_2.5 b300  original -20.8 dB re a tile (no walls), the game -40.2
+PASS 16 level by Maekawa (C2 40) +-3 dB doorside_2.5 b2k5  dry -37.6 dB against the clear twin, the formula -36.6 dB (way 6.15, straight 3.75 tiles)
+FAIL 16a at the ear no louder than 1/r along the way + 1 doorside_2.5 b2k5  game -46.2 dB re a tile (Real fall -8.6 + -37.6), physics -48.0
+SKIP 16b the original at that distance (printed) doorside_2.5 b2k5  original -20.8 dB re a tile (no walls), the game -46.2
+FAIL 16 level by Maekawa (C2 40) +-3 dB doorside_2.5 b12k  dry -47.9 dB against the clear twin, the formula -43.4 dB (way 6.15, straight 3.75 tiles)
+PASS 16a at the ear no louder than 1/r along the way + 1 doorside_2.5 b12k  game -56.5 dB re a tile (Real fall -8.6 + -47.9), physics -54.9
+SKIP 16b the original at that distance (printed) doorside_2.5 b12k  original -20.8 dB re a tile (no walls), the game -56.5
+
+169 PASS, 89 FAIL, 46 SKIP (counted); 5 not counted (later steps)
