@@ -62,6 +62,9 @@ void uwst_direct_mode(int on, int steam_occlusion, float radius_m, int samples, 
 int  uwst_direct_on(void);
 void uwst_direct_level(float g);
 void uwst_direct(int voice, const float heard[3], const float gain[3], int floor);
+/* (2026-12-01, step 5) the voice's sound itself (not its echoes) delayed by `seconds` (0 to 0.25): its way is longer
+   than the straight line. A new sound starts at it; a change glides, the pitch off by 1 % at most, eased in and out */
+void uwst_delay(int voice, float seconds);
 /* Steam Audio's pathing (2026-11-16; uwsteam.c has the whole of it above P). uwst_pathing: on 1 (as it comes), with
    the sound itself Steam Audio's and its occlusion on: a sound that the level hides is heard along the ways Steam
    Audio finds through the level's probes (a probe in every open tile, the ways between them baked once a level in

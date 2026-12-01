@@ -268,7 +268,7 @@ static int load_wav(const char *path, short *out, int max)   /* a mono 16-bit wa
 /* ---- one render: a sound played through the game's code, the stereo mix captured ---- */
 static float cap[CAP * 2];
 static int cap_n;
-static float our_g[3], wp[3], wp_raw[3];
+static float our_g[3], wp[3], wp_raw[3], DLY;   /* (DLY: step 5's delay, seconds, as ac_path hands it) */
 static int raised;
 /* (2026-11-30 night, step 3) the row "Corner sound from the opening": MEASURE2_CORNER_MODE 0 Off, 1 Tile middle, 2 Edge
    (as it comes); MEASURE_CORNER_OFF=1 is 0 */
@@ -296,20 +296,32 @@ static void place(const float pos[3], const float w[3], int keep_y)   /* ac_plac
 /* uwaudio.c ac_path (AC.detour 1, AC.occl 1.0) as far as the gains and the place go: uwac_round_from 1 raised and
    placed (the door's way asked too), 2 raised with no place (as it was), 0 not raised (the door asked); *g, *w; the
    flag passed to uwst_direct */
+static double qpc_ms(void);
+static double prof_round, prof_door;   /* (MEASURE2_PROF: the CPU ticks' time in the two calls) */
 static int ac_path_m(const float pos[3], const float lis[3], float g[3], float w[3], int *keep_y)
 {
-    int deep = !getenv("MEASURE_SET_LEVELS"), gap = off_unset("MEASURE2_DOOR_GAP_OFF"), way = off_unset("MEASURE2_DOOR_WAY_OFF");
-    const char *gl = getenv("MEASURE2_DOOR_GAP_LEVEL");
-    int lvl = gl && *gl ? atoi(gl) : 0, rr = uwac_round_from(pos, lis, g, w, corner_mode() >= 2 ? 2 : 1), dh;
+    /* (the switches read once, as the game reads its settings once: getenv scans the environment every call) */
+    static int got, deep, gap, way, lvl, cmode;
+    if (!got) {
+        const char *gl = getenv("MEASURE2_DOOR_GAP_LEVEL");
+        deep = !getenv("MEASURE_SET_LEVELS"), gap = off_unset("MEASURE2_DOOR_GAP_OFF"), way = off_unset("MEASURE2_DOOR_WAY_OFF");
+        lvl = gl && *gl ? atoi(gl) : 0, cmode = corner_mode() >= 2 ? 2 : 1, got = 1;
+    }
+    double p0 = qpc_ms();
+    int rr = uwac_round_from(pos, lis, g, w, cmode), dh;
+    double p1 = qpc_ms();
+    prof_round += p1 - p0;
     *keep_y = 0;
     if (rr == 1) {
         float dp[3];
         dh = deep ? uwac_door_hear(pos, lis, g, dp, gap, lvl, way, 1) : 0;
+        prof_door += qpc_ms() - p1;
         if (!dh) return 1;
         memcpy(w, dp, sizeof dp), *keep_y = dh == UWAC_HEAR_SLOT;
         return UWST_DOOR;
     }
     dh = deep && !rr ? uwac_door_hear(pos, lis, g, w, gap, lvl, way, 0) : 0;
+    prof_door += qpc_ms() - p1;
     if (!dh) return 0;
     *keep_y = dh == UWAC_HEAR_SLOT;
     return UWST_DOOR;
@@ -319,7 +331,10 @@ static void our_path(const float pos[3])
     float g[3], w[3];
     int keep_y;
     uwac_bend_each(!getenv("MEASURE_SET_LEVELS") && bend_each_on());
+    uwac_soft_edge(getenv("MEASURE_SET_LEVELS") || off_unset("MEASURE2_SOFT_EDGE_OFF"));   /* (step 4.D(a), as ac_path) */
+    uwac_way_exact(!getenv("MEASURE_SET_LEVELS") && off_unset("MEASURE2_PATH_DELAY_OFF"));   /* (step 5, as ac_path) */
     raised = ac_path_m(pos, L, g, w, &keep_y);
+    DLY = raised && !getenv("MEASURE_SET_LEVELS") && off_unset("MEASURE2_PATH_DELAY_OFF") ? uwac_heard_extra_m() / 343.0f : 0;   /* (step 5, as ac_path) */
     if (raised) place(pos, w, keep_y);
     else memcpy(wp, pos, sizeof wp), memcpy(wp_raw, pos, sizeof wp_raw);   /* (g as uwac_round_from left it, as ac_path) */
     memcpy(our_g, g, sizeof our_g);
@@ -335,7 +350,7 @@ static void hear(int s, float dry, float wet, int lat)
     uwst_listener(L[0], L[1], L[2], YAW);
     int v = uwst_begin(pos[0], pos[1], pos[2], sig[s], sig_n[s], RATE, 1.0f);
     if (v < 0) { printf("no voice\n"); exit(1); }
-    uwst_echo(v, ECHO), uwst_direct(v, wp, our_g, raised);
+    uwst_echo(v, ECHO), uwst_direct(v, wp, our_g, raised), uwst_delay(v, DLY);
     M_by_ear_blocks = M_own_blocks = M_paths_used = 0, M_share = 0, memset(M_eq, 0, sizeof M_eq), M_dir_n = 0;
     if (lat < 0) uwst_simulate();
     cap_n = 0;
@@ -509,6 +524,8 @@ static int cpu(int rock, int wood, int n)
     int compared = 0, topo_changes = 0, id_changes = 0, id_paths = 0;
     printf("CPU sources %d ticks %d\n", n, ticks);
     uwac_bend_each(!getenv("MEASURE_SET_LEVELS") && bend_each_on());   /* (step 4, as ac_path) */
+    uwac_soft_edge(getenv("MEASURE_SET_LEVELS") || off_unset("MEASURE2_SOFT_EDGE_OFF"));
+    uwac_way_exact(!getenv("MEASURE_SET_LEVELS") && off_unset("MEASURE2_PATH_DELAY_OFF"));   /* (step 5: its cost counted) */
     for (int t = 0; t < ticks; t++) {
         float lis[3] = {lx, 0.64f, lz};
         double t0 = qpc_ms(), tr = 0;
@@ -554,12 +571,142 @@ static int cpu(int rock, int wood, int n)
         lz += ldir * speed;
         if (lz > zhi || lz < zlo) ldir = -ldir;
         printf("T %d ms %.4f round_ms %.4f\n", t, ms, tr);
+        if (getenv("MEASURE2_PROF")) {   /* (and, untimed in the tick, what the 33 rays and the way round cost alone) */
+            double a0 = qpc_ms(), a1, a2;
+            for (int i = 0; i < n; i++) { float p[3] = {sx[i], 0, sz[i]}, g[3]; uwac_lift(p); uwac_path(p, lis, g); }
+            a1 = qpc_ms();
+            for (int i = 0; i < n; i++) { float p[3] = {sx[i], 0, sz[i]}, g[3]; uwac_lift(p); uwac_path_round(p, lis, g); }
+            a2 = qpc_ms();
+            fprintf(stderr, "PROF %d round_from %.4f door_hear %.4f path %.4f path_round %.4f\n", t, prof_round, prof_door, a1 - a0, a2 - a1);
+        }
+        prof_round = prof_door = 0;
         sum += ms, sum_round += tr;
         if (ms > worst) worst = ms;
         if (tr > worst_round) worst_round = tr;
     }
     printf("CPU sources %d mean_ms %.4f worst_ms %.4f mean_round_ms %.4f worst_round_ms %.4f raised %d\n", n, sum / ticks, worst, sum_round / ticks, worst_round, raised_n);
     if (paths_on) printf("PID sources %d compared %d topo_changes %d same_topo_paths %d id_changes %d\n", n, compared, topo_changes, id_paths, id_changes);
+    return 0;
+}
+
+/* (2026-12-01, step 4.D(b)) "reach": an L-corridor, the west arm long (x 10-30, z 30), the listener 3 tiles up the
+   north arm (30.5, 33.5): the walked way 3 + k tiles for the rat k tiles west of the corner, so with the harness's
+   reach of 10 it leaves between tiles x 23 and 22, and with the row on is back only from tile 24. The rat walks
+   west from x 27.5 to 20.5 (2 m/s), paces across the edge (x 22.9 +- 0.4, a 1.2 s period, 6 s), then walks back.
+   Each 100 ms probe as uwaudio.c ac_path (ac_path_m, then uwac_reach_wait / _probe), each 10 ms frame the fade (as
+   ac_step). MEASURE2_REACH_FADE_OFF=1: the row Off (as before). Prints a "Q" line a frame (tick, x, in, mid-band
+   level in dB, -200 silent) and a "REACH" summary: how often the sound went silent and came back (in the pacing and
+   in all), the largest step in level between two frames while heard (the fade's last cut from its floor apart) */
+static int reach_test(int rock, int wood)
+{
+    UwaDoor door; int nd = 0;
+    memset(&door, 0, sizeof door);
+    for (int i = 0; i < 64 * 64; i++) grid[i].type = UWAT_SOLID, grid[i].height = 0, grid[i].wall_mat = (unsigned char)rock, grid[i].floor_mat = 0;
+    (void)wood;
+    open_rect(10, 30, 30, 30), open_rect(30, 30, 30, 36);
+    uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
+    int on = off_unset("MEASURE2_REACH_FADE_OFF"), fresh = 1, was_aud = -1, gone = 0, back = 0, gone_pace = 0, back_pace = 0, ticks = 0;
+    float lis[3] = {30.5f, 0.64f, 33.5f}, x = 27.5f, worst = 0, last_db = -200, start_db = -200;
+    const float speed = 2.0f / 2.4f * 0.1f;
+    UwaReach r;
+    memset(&r, 0, sizeof r);
+    uwac_bend_each(0);
+    memcpy(L, lis, sizeof L);
+    for (int phase = 0; phase < 3; phase++) {
+        int n = phase == 1 ? 60 : (int)((27.5f - 20.5f) / speed + 0.5f);
+        for (int t = 0; t < n; t++, ticks++) {
+            if (phase == 0) x = 27.5f - speed * (float)t;
+            else if (phase == 1) x = 22.9f + 0.4f * sinf(2.0f * 3.14159265f * (float)t / 12.0f);
+            else x = 20.5f + speed * (float)t;
+            float pos[3] = {x, 0, 30.5f}, g[3], w[3], at[3];
+            int ky = 0;
+            uwac_lift(pos);
+            int rz = ac_path_m(pos, lis, g, w, &ky);
+            memcpy(at, w, sizeof at);
+            if (on) {
+                if (!fresh && rz && uwac_reach_wait(&r, rz, g, uwac_way_walked(pos, lis, 0))) {
+                    float al[3];
+                    uwac_path(pos, lis, al);
+                    if (al[0] < 1e-4f && al[1] < 1e-4f && al[2] < 1e-4f) memcpy(g, al, sizeof al), rz = 0, ky = 0;
+                }
+                uwac_reach_probe(&r, fresh, &rz, g, at, &ky);
+            }
+            fresh = 0;
+            for (int f = 0; f < 10; f++) {
+                float m = on ? uwac_reach_fade(&r, 0.01f) : 1.0f, v = g[1] * m;
+                float dbv = v > 1e-10f ? 20.0f * log10f(v) : -200.0f;
+                int aud = dbv > -80.0f;   /* (silent as uwac_reach and uwsteam.c take it: every band under 1e-4) */
+                printf("Q %d %.3f %d %.2f\n", ticks, x, on ? r.in : aud, dbv);
+                if (was_aud >= 0 && aud != was_aud) {
+                    if (aud) back++, back_pace += phase == 1;
+                    else gone++, gone_pace += phase == 1;
+                }
+                if (aud && !(was_aud == 1)) start_db = dbv;
+                if (aud && was_aud == 1 && fabsf(dbv - last_db) > worst) worst = fabsf(dbv - last_db);
+                if (!aud && was_aud == 1 && on && last_db > start_db - UWAC_REACH_FLOOR_DB + 1.0f && last_db - dbv > worst) worst = last_db - dbv;   /* (a cut from above the fade's floor) */
+                if (!aud && was_aud == 1 && !on && last_db - dbv > worst) worst = last_db - dbv;
+                was_aud = aud, last_db = dbv;
+            }
+        }
+    }
+    printf("REACH row %s gone %d back %d gone_pacing %d back_pacing %d worst_step_db %.2f ticks %d\n", on ? "on" : "off", gone, back, gone_pace, back_pace, worst, ticks);
+    return 0;
+}
+
+/* (2026-12-01, step 5, rule 13 (c)) "glide": a steady 1 kHz tone, 6 s, in the clear scene, its delay handed 0, then
+   20 ms at 0.5 s, then 5 ms at 3 s (uwst_delay); the left channel's rising zero crossings t_k give the delay itself
+   (t_k - k / 1000, against the first) and the pitch (the period against 1 ms). Prints "GLIDE f_dev_pct X click_ratio
+   X end_ms X target_ms 5 settle_s X": the largest pitch error, the largest second difference of the samples against
+   the steady tone's (0.1 to 0.45 s), the delay at the end, and the longest time a change took to settle (the pitch
+   within 0.05 % for good after it) */
+static short tone[RATE * 6];
+static float gcap[RATE * 7];
+static int glide_test(int rock, int wood)
+{
+    const int n = RATE * 6;
+    for (int i = 0; i < n; i++) tone[i] = (short)(12000.0 * sin(2.0 * 3.14159265358979 * 1000.0 * i / RATE));
+    level(rock, wood, 3, 5.0f, 0);
+    float blk[UWST_FRAME * 2];
+    static const float one[3] = {1, 1, 1};
+    uwst_listener(L[0], L[1], L[2], YAW);
+    int v = uwst_begin(SRC[0], 0.64f, SRC[2], tone, n, RATE, 1.0f);
+    if (v < 0) { printf("no voice\n"); return 1; }
+    uwst_echo(v, 0), uwst_direct(v, NULL, one, 0), uwst_delay(v, 0);
+    uwst_simulate();
+    int gn = 0;
+    for (int b = 0; b < (RATE * 7) / UWST_FRAME - 1; b++) {
+        double t = (double)b * UWST_FRAME / RATE;
+        if (t >= 0.5 && t - (double)UWST_FRAME / RATE < 0.5) uwst_delay(v, 0.020f);
+        if (t >= 3.0 && t - (double)UWST_FRAME / RATE < 3.0) uwst_delay(v, 0.005f);
+        int busy = uwst_mix_float(blk, UWST_FRAME, 0.0f, 1);
+        for (int k = 0; k < UWST_FRAME; k++) gcap[gn++] = blk[2 * k];
+        if (!busy && b > 10) break;
+    }
+    /* the rising zero crossings (between 0.1 s and the tone's end) */
+    static double zc[RATE * 7 / 40];
+    int nz = 0;
+    for (int i = (int)(0.1 * RATE); i < gn - 1 && nz < (int)(sizeof zc / sizeof zc[0]); i++)
+        if (gcap[i] < 0 && gcap[i + 1] >= 0) zc[nz++] = i + (double)(-gcap[i]) / (double)(gcap[i + 1] - gcap[i]);
+    double dev = 0, last_bad = 0, last_bad2 = 0, d_end = 0, T0 = (double)RATE / 1000.0;
+    int k_end = 0;
+    for (int k = 0; k + 1 < nz; k++) {
+        double tk = zc[k] / RATE;
+        if (zc[k + 1] / RATE > 5.9) break;   /* (before the tone's end: its last period is cut, not glided) */
+        double p = T0 / (zc[k + 1] - zc[k]) - 1.0;
+        if (fabs(p) > dev) dev = fabs(p);
+        if (fabs(p) > 0.0005) { if (tk < 3.0) last_bad = tk; else last_bad2 = tk; }
+        k_end = k + 1;
+    }
+    /* the delay: t_k - k T0 (samples), against the first crossing's */
+    if (k_end > 0) d_end = ((zc[k_end] - k_end * T0) - zc[0]) * 1000.0 / RATE;
+    double ref = 0, worst = 0;
+    for (int i = 2; i < gn; i++) {
+        double d2 = fabs((double)gcap[i] - 2.0 * gcap[i - 1] + gcap[i - 2]), t = (double)i / RATE;
+        if (t >= 0.1 && t < 0.45 && d2 > ref) ref = d2;
+        if (t >= 0.1 && t < 5.9 && d2 > worst) worst = d2;
+    }
+    double settle = last_bad - 0.5 > last_bad2 - 3.0 ? last_bad - 0.5 : last_bad2 - 3.0;
+    printf("GLIDE f_dev_pct %.3f click_ratio %.3f end_ms %.3f target_ms %.3f settle_s %.3f\n", dev * 100.0, ref > 0 ? worst / ref : 99.0, d_end, 5.0, settle < 0 ? 0 : settle);
     return 0;
 }
 
@@ -571,7 +718,7 @@ int main(int argc, char **argv)
     if ((e = strrchr(dir, 92)) != NULL) *e = 0;
     if (argc < 3) { printf("usage: measure2.exe <phonon dir> <scene 0-%d | geom | cpu N> [acoustics.txt dir]\n", NSCENE - 1); return 2; }
     if (!sources_current()) return 3;
-    int mode_geom = !strcmp(argv[2], "geom"), mode_cpu = !strcmp(argv[2], "cpu");
+    int mode_geom = !strcmp(argv[2], "geom"), mode_cpu = !strcmp(argv[2], "cpu"), mode_reach = !strcmp(argv[2], "reach");
     const char *matdir = mode_cpu ? (argc > 4 ? argv[4] : dir) : (argc > 3 ? argv[3] : dir);
     uwacmat_write_default(matdir);   /* the table brought up to date as the game does */
     if (!uwacmat_load(matdir)) { printf("no acoustics.txt\n"); return 1; }
@@ -595,6 +742,7 @@ int main(int argc, char **argv)
     }
     if (mode_geom) return geom(rock, wood);
     if (mode_cpu) return cpu(rock, wood, argc > 3 ? atoi(argv[3]) : 8);
+    if (mode_reach) return reach_test(rock, wood);   /* (step 4.D(b)) */
     /* the user's settings, as measure.c: echo order 2, echo_ms 1500, scatter 80, echo voices 14, quality 1 */
     uwst_order(2), uwst_length(1.5f), uwst_scatter(0.80f), uwst_echo_voices(14), uwst_ear(1), uwst_quality(2048, 16), uwst_fast_rays(1);
     if (!uwst_init(argv[1], RATE)) { printf("no Steam Audio\n"); return 1; }
@@ -608,6 +756,7 @@ int main(int argc, char **argv)
     make_signals();
     snprintf(p, sizeof p, "%s\\step01.wav", dir);
     if (!(sig_n[4] = load_wav(p, sig[4], NS))) { printf("no %s\n", p); return 1; }
+    if (!strcmp(argv[2], "glide")) return glide_test(rock, wood);   /* (step 5) */
     int c = atoi(argv[2]), twin = getenv("MEASURE2_CLEAR") && *getenv("MEASURE2_CLEAR") == '1';
     if (c < 0 || c >= NSCENE) return 2;
     const char *ds = getenv("MEASURE_DIST");
@@ -639,6 +788,7 @@ int main(int argc, char **argv)
                     snprintf(p, sizeof p, "%s\\%s_%s_%s.wav", od, name, SGN[s], WN[w]);
                     wav_write(p);
                 }
+                if (s == 4 && w == 0) printf("Y %s delay_ms %.3f extra_m %.4f\n", name, DLY * 1000.0f, DLY * 343.0f);   /* (step 5) */
                 if (s == 4 && w == 0) {   /* the direction handed, from the dry step (the listener and source stand still) */
                     float az = 0, el = 0;
                     if (M_dir_n) az_el(M_dir[0], M_dir[1], M_dir[2], &az, &el);

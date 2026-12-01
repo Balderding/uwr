@@ -156,6 +156,7 @@ typedef struct {
     unsigned psig, psig_gen; /* the last paths' answer read for it (a sum of its numbers) and the sound it was for */
     int psig_set;            /* ... (direct_run: an answer the same as an older sound's was never made for this one) */
     float psig_at[6];        /* ... where that sound and the listener were */
+    float dl_t, dl_c, dl_v;  /* (step 5) its delay by its way, frames: wanted, now, and how fast it moves (frames a frame) */
 } Voice;
 /* a sound's echoes: fed by its sound while that sounds, then ringing out on their own (the sound's voice may have a
    new sound by then) */
@@ -1076,6 +1077,48 @@ void uwst_direct(int voice, const float heard[3], const float gain[3], int floor
     S.v[voice].floor = floor;
     LeaveCriticalSection(&S.lock);
 }
+/* (2026-12-01, step 5 of work\steps\PLAN-rays-paths.md, "Sound takes its time") a voice's sound itself (the straight
+   share and the paths: not its echoes, which Steam Audio times from the source itself) delayed by `seconds` (0 to
+   0.25): the way it takes is longer than the straight line. A new sound starts at its delay; a change glides
+   (delay_read), so the pitch moves at most DL_VMAX (1 %) and never jumps, and there is no click */
+void uwst_delay(int voice, float seconds)
+{
+    if (!S.on || voice < 0 || voice >= UWST_VOICES) return;
+    seconds = seconds < 0 ? 0 : seconds > 0.25f ? 0.25f : seconds;
+    EnterCriticalSection(&S.lock);
+    S.v[voice].dl_t = seconds * (float)S.rate;
+    LeaveCriticalSection(&S.lock);
+}
+#define DL_VMAX 0.01f    /* frames a frame: the pitch off by 1 % at most (17 cents) while the delay moves */
+#define DL_AMAX 2e-6f    /* ... reached in 0.1 s at 48 kHz: the pitch glides into it and out of it */
+/* hermite-interpolated sample of p (n frames; 0 outside) at x */
+static float pcm_at(const float *p, int n, double x)
+{
+    int i = (int)floor(x);
+    float t = (float)(x - (double)i), y[4];
+    for (int k = 0; k < 4; k++) y[k] = i - 1 + k >= 0 && i - 1 + k < n ? p[i - 1 + k] : 0;
+    float c1 = 0.5f * (y[2] - y[0]), c2 = y[0] - 2.5f * y[1] + 2.0f * y[2] - 0.5f * y[3], c3 = 0.5f * (y[3] - y[0]) + 1.5f * (y[1] - y[2]);
+    return ((c3 * t + c2) * t + c1) * t + y[1];
+}
+/* (step 5) a block of the voice's sound, delayed, into out (when not NULL), the delay moved toward its target frame by
+   frame (its speed eased in and out: time-optimal under DL_AMAX, at most DL_VMAX); the frames left in it (its last
+   frame and the delay after it) up to UWST_FRAME, 0 when it is over */
+static int delay_read(Voice *v, float *out)
+{
+    for (int k = 0; k < UWST_FRAME; k++) {
+        float err = v->dl_t - v->dl_c, want = sqrtf(2.0f * DL_AMAX * fabsf(err));
+        if (want > DL_VMAX) want = DL_VMAX;
+        if (err < 0) want = -want;
+        float dv = want - v->dl_v;
+        v->dl_v += dv > DL_AMAX ? DL_AMAX : dv < -DL_AMAX ? -DL_AMAX : dv;
+        v->dl_c += v->dl_v;
+        if (fabsf(v->dl_t - v->dl_c) < 1e-4f && fabsf(v->dl_v) <= 2.0f * DL_AMAX) v->dl_c = v->dl_t, v->dl_v = 0;
+        if (v->dl_c < 0) v->dl_c = 0, v->dl_v = 0;
+        if (out) out[k] = pcm_at(v->pcm, v->frames, (double)(v->pos + k) - (double)v->dl_c);
+    }
+    int left = v->frames + (int)ceilf(v->dl_c) + 4 - v->pos;
+    return left <= 0 ? 0 : left < UWST_FRAME ? left : UWST_FRAME;
+}
 void uwst_tile_m(float tile_m)
 {
     if (!S.on || tile_m <= 0.1f || tile_m == S.tile_m) return;
@@ -1118,6 +1161,7 @@ int uwst_begin(float x, float y, float z, const short *mono, int frames, int rat
         int s = -1, lim = (int)XT.limit;
         free(v->pcm);
         v->pcm = pcm, v->frames = n, v->pos = 0, v->p[0] = x, v->p[1] = y, v->p[2] = z;
+        v->dl_t = v->dl_c = v->dl_v = 0;   /* (step 5) */
         /* (our gains until uwaudio.c gives them, hi_push right after this: clear, Steam Audio's own alone. 0 there
            would be read as rock by muffle, and the sound's first block, its attack, lost with its echo) */
         v->state = 1, v->fresh = 1, v->gen++, v->slot = -1;
@@ -1602,12 +1646,14 @@ static int block(int hrtf)
         if (state == 1) {
             n = v->frames - v->pos < UWST_FRAME ? v->frames - v->pos : UWST_FRAME;
             memset(S.din.data[0], 0, sizeof(float) * UWST_FRAME);
-            if (n > 0 && direct) memcpy(S.din.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
+            if (fresh) v->dl_c = v->dl_t, v->dl_v = 0;   /* (step 5: a new sound starts at its delay) */
+            if (v->dl_c > 0 || v->dl_t > 0) n = delay_read(v, direct ? S.din.data[0] : NULL);   /* (step 5) */
+            else if (n > 0 && direct) memcpy(S.din.data[0], v->pcm + v->pos, sizeof(float) * (size_t)n);
             muffle_in(v, lis, yaw, &mi);
             feet = v->rel && v->rel_below > 0.25f;
             pp = v->pp, memcpy(sh, v->sh, sizeof sh), pp.shCoeffs = sh;
             v->pos += UWST_FRAME;
-            if (v->pos >= v->frames) voice_over(i);
+            if (v->pos >= v->frames + (v->dl_c > 0 ? (int)ceilf(v->dl_c) + 4 : 0)) voice_over(i);   /* (step 5: its delayed tail too) */
         }
         LeaveCriticalSection(&S.lock);
         if (state != 1) continue;

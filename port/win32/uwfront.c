@@ -1787,6 +1787,12 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [77] = {"acoustics_door_gap_level", 0, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Today / -4 dB / Physics) */
     [78] = {"acoustics_door_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     [79] = {"acoustics_bend_each", 0, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Off until the user's ear test) */
+    /* (2026-12-01, step 4.D(a): uwacoustic.c uwac_soft_edge; shown with Rays) */
+    [80] = {"acoustics_soft_edge", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    /* (2026-12-01, step 4.D(b): uwaudio.c ac_path, uwacoustic.c uwac_reach_*; shown with Sound round corners) */
+    [81] = {"acoustics_reach_fade", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
+    /* (2026-12-01, step 5: uwaudio.c ac_path, uwsteam.c uwst_delay; shown with Rays) */
+    [82] = {"acoustics_path_delay", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1854,8 +1860,8 @@ static int dial_shown(int i)
     if (i == 75 && !(dials_read ? dial_val[66] : SOUND_DIALS[66].dflt)) return 0;   /* (with the corner row on only) */
     if (i == 77 && !(dials_read ? dial_val[76] : SOUND_DIALS[76].dflt)) return 0;   /* (with Sound under doors on only) */
     if (i == 79 && !(dials_read ? dial_val[69] : SOUND_DIALS[69].dflt)) return 0;   /* (with Corner bend by the edge on only) */
-    if (i == 78 && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
-    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 79)) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
+    if ((i == 78 || i == 81) && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
+    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
@@ -2049,6 +2055,9 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 77, "Sound under doors level", -1, "How loud a sound under a shut door is: Today (as the door's material lets it through), -4 dB (a little quieter), or Physics (a 1 cm gap under the door worked out by Gomperts' formula, -21 / -19 / -24 dB, used only where that is quieter than Today: a plank door 1 dB quieter in the lows, an iron door unchanged). Needs Sound under doors. Default Today."},
     {MO_DIAL + 78, "Ways through doors", -1, "On: a sound behind a shut door but to its side is still heard through the door, fading as it moves aside, quieter by every corner on its way. Off: it is silent a step to the side, as before. Never louder than the sound straight through the door itself, so iron and stone doors stay very quiet. With a way round as well, the louder of the two. Needs Acoustics High, Rays and Sound round corners. Default On."},
     {MO_DIAL + 79, "Each bend counts", -1, "On: a sound coming round two corners or more is quietened and dulled by each corner on its way, so the longer winding way is quieter than one corner. Off: by the whole way's length at once, as before. Never louder than Off; a way round one corner sounds as before either way. Needs Acoustics High, Rays and Corner bend by the edge. Default Off, until it is tried by ear."},
+    {MO_DIAL + 82, "Sound takes its time", -1, "On: a sound that comes round a corner or through a door's way reaches you a little later than one in plain sight, by how much longer its way is (sound covers about 343 metres a second: a few hundredths of a second round a corner). When its way changes, the delay slides over a second or two with no click. Off: every sound arrives at once, as before. Needs Acoustics High and Rays. Default On."},
+    {MO_DIAL + 81, "Fade at the edge of hearing", -1, "On: a sound heard round corners that goes too far away along its way fades out over a quarter of a second instead of stopping at once, and one pacing at that edge does not flicker in and out: once gone it comes back only a step closer. Off: it stops the moment it is out of reach, as before. Needs Sound round corners. Default On."},
+    {MO_DIAL + 80, "Soft shadow edge", -1, "On: a sound behind a shut door that moves aside, behind the door's edge, fades and dulls smoothly as it goes, as a body the size of a rat goes out of sight bit by bit. Off: it drops in one step once its middle is behind the edge, as before. Never louder than Off. Needs Acoustics High and Rays. Default On."},
     {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
     {MO_DIAL + 60, "Solid door muffling", -1, "How much a shut iron or stone door quietens a sound behind it (and every shut door whose own row says As solid doors): None (as before: heard fairly clearly), or down to -80 dB. Default -46 dB, a dull thud."},
     {MO_DIAL + 63, "Plank door muffling", -1, "How much a shut wooden plank door quietens a sound behind it; its gaps let the highs through: As solid doors (as before), or -1 to -80 dB. Default -11 dB, heard but duller."},

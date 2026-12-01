@@ -817,6 +817,13 @@ static struct {
     int corner_mode;                 /* acoustics_corner_opening: 0 Off, 1 the opening's tile middle, 2 the corner's edge */
     int door_gap, gap_level;         /* (step 4) acoustics_door_gap: heard from under a shut door; its level 0 Today, 1 -4 dB, 2 Physics */
     int door_way, bend_each;         /* (step 4) acoustics_door_way: ways through shut doors; acoustics_bend_each: each bend counts */
+    int soft_edge;                   /* (step 4.D(a)) acoustics_soft_edge: a barrier's loss starts at 0 at the shadow line */
+    int reach_fade;                  /* (step 4.D(b)) acoustics_reach_fade: a sound fades at the edge of the way finder's reach */
+    UwaReach reach[NSRC];            /* ... each source's state (uwacoustic.c uwac_reach_*) */
+    float rcut[NSRC];                /* ... and how much of its gains the fade takes away now (0: none; 1 - the multiplier) */
+    unsigned char rfresh[NSRC];      /* ... 1: the next probe is its sound's first (taken as it is) */
+    int path_delay;                  /* (step 5) acoustics_path_delay: a sound along a longer way arrives later */
+    float dly[NSRC];                 /* ... each source's delay, seconds (uwst_delay, by hi_push) */
     unsigned char moved[NSRC];       /* 1: the source is placed at the opening its sound comes through, not at its own place */
     float heard[NSRC][3];            /* ... that place (the sound's own when not moved) */
     unsigned char raised[NSRC];      /* 1: its gains were raised by a way round a corner */
@@ -1158,9 +1165,10 @@ static void hi_push(int k)
     if (AC.here[k]) { static const float one[3] = {1, 1, 1}; uwst_direct(HI.voice[k], NULL, one, 0); }
     else {
         float g[3];
-        for (int b = 0; b < 3; b++) g[b] = AC.gt[k][b] * (shim[k][b] > 0 ? shim[k][b] : 1.0f);   /* (the heat shimmer's) */
+        for (int b = 0; b < 3; b++) g[b] = AC.gt[k][b] * (shim[k][b] > 0 ? shim[k][b] : 1.0f) * (1.0f - AC.rcut[k]);   /* (the heat shimmer's; 4.D(b)'s fade) */
         uwst_direct(HI.voice[k], AC.heard[k], g, AC.raised[k]);
     }
+    uwst_delay(HI.voice[k], AC.here[k] ? 0 : AC.dly[k]);   /* (step 5) */
 }
 /* source k starts a sound (buffer `al`, gain g; its echoes at `echo` of that) at a place: its voice in uwsteam.c.
    1: the sound itself is Steam Audio's too (the caller keeps its own copy silent) */
@@ -1269,7 +1277,7 @@ static void ac_path(int k, float g[3])
 {
     g[0] = g[1] = g[2] = 1.0f;
     AC.raised[k] = 0;
-    if (AC.here[k] || AC.occl <= 0) { ac_place(k, NULL, 0); hi_push(k); return; }
+    if (AC.here[k] || AC.occl <= 0) { AC.dly[k] = 0; ac_place(k, NULL, 0); hi_push(k); return; }   /* (step 5: no delay) */
     /* sound round corners: with rock on the straight line and a way round, the sound is louder by that way
        (uwac_path_round) and is heard from the opening it comes through (uwac_waypoint), at its own distance (the
        falloff stays the original's, by the straight line). (2026-11-30 night) Where the opening is: the row "Corner
@@ -1283,21 +1291,44 @@ static void ac_path(int k, float g[3])
        door (uwac_door_hear): heard from the slot under it (its height kept) or its leaf, our gains the whole of it
        (uwsteam.c muffle, UWST_DOOR) */
     uwac_bend_each(deep && AC.bend_each);
+    uwac_soft_edge(!deep || AC.soft_edge);   /* (step 4.D(a); without Rays no barrier is worked out) */
+    uwac_way_exact(deep && AC.path_delay);   /* (step 5: the delay's way made exact) */
     /* (the review of step 4) round_from: 1 raised and placed, 2 raised with no place found (as before: not moved, and
        not taken for the straight line), 0 not raised. A way round raised: the way through a door asked too, the
        louder of the two by band, heard from the louder in the middle band */
-    int rr = AC.detour ? uwac_round_from(AC.pos[k], lis, g, wp, edge ? 2 : 1) : 0;
+    int rr = AC.detour ? uwac_round_from(AC.pos[k], lis, g, wp, edge ? 2 : 1) : 0, rz = 0, ky = 0;
+    float at[3] = {0, 0, 0};
     if (rr == 1) {
         float dp[3];
         int dh = deep ? uwac_door_hear(AC.pos[k], lis, g, dp, AC.door_gap, AC.gap_level, AC.door_way, 1) : 0;
-        if (dh) ac_place(k, dp, dh == UWAC_HEAR_SLOT), AC.raised[k] = UWST_DOOR;
-        else ac_place(k, wp, 0), AC.raised[k] = 1;
+        if (dh) memcpy(at, dp, sizeof at), ky = dh == UWAC_HEAR_SLOT, rz = UWST_DOOR;
+        else memcpy(at, wp, sizeof at), rz = 1;
     } else {
         if (!AC.detour) uwac_path(AC.pos[k], lis, g);
         int dh = deep && !rr ? uwac_door_hear(AC.pos[k], lis, g, wp, AC.door_gap, AC.gap_level, AC.door_way && AC.detour, 0) : 0;
-        if (dh) ac_place(k, wp, dh == UWAC_HEAR_SLOT), AC.raised[k] = UWST_DOOR;
-        else ac_place(k, NULL, 0);
+        if (dh) memcpy(at, wp, sizeof at), ky = dh == UWAC_HEAR_SLOT, rz = UWST_DOOR;
     }
+    /* (2026-12-01, step 4.D(b), the row "Fade at the edge of hearing") at the edge of the way finder's reach: back in
+       only a tile inside it (the straight line's result taken meanwhile, where that is silent), and leaving it the
+       last way kept and faded out (uwacoustic.c uwac_reach_*; the fade itself in ac_step, frame by frame). Off, or
+       without Sound round corners: as before, and the next probe with it on starts afresh */
+    if (AC.reach_fade && AC.detour) {
+        UwaReach *r = &AC.reach[k];
+        if (!AC.rfresh[k] && rz && uwac_reach_wait(r, rz, g, uwac_way_walked(AC.pos[k], lis, rr != 1 && rz == UWST_DOOR))) {
+            float al[3];
+            uwac_path(AC.pos[k], lis, al);
+            if (al[0] < 1e-4f && al[1] < 1e-4f && al[2] < 1e-4f) memcpy(g, al, sizeof al), rz = 0, ky = 0;
+        }
+        uwac_reach_probe(r, AC.rfresh[k], &rz, g, at, &ky);
+        AC.rcut[k] = 1.0f - uwac_reach_fade(r, 0);
+        AC.rfresh[k] = 0;
+    } else AC.rcut[k] = 0, AC.rfresh[k] = 1;
+    if (rz) ac_place(k, at, ky);
+    else ac_place(k, NULL, 0);
+    AC.raised[k] = (unsigned char)rz;
+    /* (2026-12-01, step 5, the row "Sound takes its time") the way's extra length over the straight line at 343 m/s,
+       where the rows of Rays are shown; a sound kept fading out at the reach's edge keeps its delay. Off: none */
+    if (!(AC.reach_fade && AC.detour && AC.reach[k].kept)) AC.dly[k] = AC.path_delay && deep && rz ? uwac_heard_extra_m() / 343.0f : 0;
     for (int b = 0; b < 3; b++) g[b] = 1.0f - (1.0f - g[b]) * AC.occl;
     hi_push(k);
     ac_path_log(k);
@@ -1313,7 +1344,7 @@ static void ac_filter_apply(int k)
         return;
     }
     float sg[3];   /* (the heat shimmer's dips on top: heat_step) */
-    for (int b = 0; b < 3; b++) sg[b] = AC.g[k][b] * (shim[k][b] > 0 ? shim[k][b] : 1.0f);
+    for (int b = 0; b < 3; b++) sg[b] = AC.g[k][b] * (shim[k][b] > 0 ? shim[k][b] : 1.0f) * (1.0f - AC.rcut[k]);   /* (4.D(b)'s fade) */
     /* (EFX's band-pass is one gain with a low and a high shelf under it, each at most 1: the gain is the loudest band's
        and the shelves the other two against it. Until 2026-11-29 the gain was the middle band's, so the low could
        never be louder than the middle: behind a shut door the low thud came out 10 dB too quiet, and rock's middle
@@ -1334,6 +1365,7 @@ static void ac_source_start(int k, float x, float y, float z, int here)
 {
     if (!AC.on) return;
     AC.pos[k][0] = x, AC.pos[k][1] = y, AC.pos[k][2] = z, AC.here[k] = (unsigned char)here, AC.moved[k] = 0;
+    AC.rfresh[k] = 1;   /* (4.D(b): no fade at a sound's start) */
     ac_path(k, AC.gt[k]);
     memcpy(AC.g[k], AC.gt[k], sizeof AC.g[k]);
     ac_filter_apply(k);
@@ -1386,6 +1418,11 @@ static void ac_step(float dt)
     for (int i = 0; i < 5; i++) AC.cur[i] += (AC.tgt[i] - AC.cur[i]) * a;
     if (AC.have_room) ac_reverb_apply(0);
     for (int k = 0; k < NSRC; k++) {
+        if (AC.reach_fade && uwac_reach_fading(&AC.reach[k])) {   /* (4.D(b)) the fade at the reach's edge */
+            AC.rcut[k] = 1.0f - uwac_reach_fade(&AC.reach[k], dt);
+            A.alGetSourcei(src[k], AL_SOURCE_STATE, &st);
+            if (st == AL_PLAYING) hi_push(k), ac_filter_apply(k);
+        }
         float d = 0;
         for (int i = 0; i < 3; i++) d += fabsf(AC.gt[k][i] - AC.g[k][i]);
         if (d < 1e-4f && (HT.level <= 0 || HT.n == 0) && shim_w[k] <= 0) continue;
@@ -1446,6 +1483,9 @@ static void tune_read(const char *datadir)
             AC.gap_level = (int)clampf(setting_float(datadir, "acoustics_door_gap_level", 0), 0, 2.0f);
             AC.door_way = setting_float(datadir, "acoustics_door_way", 1.0f) != 0;
             AC.bend_each = setting_float(datadir, "acoustics_bend_each", 0) != 0;   /* (Off until the user's ear test) */
+            AC.soft_edge = setting_float(datadir, "acoustics_soft_edge", 1.0f) != 0;   /* (step 4.D(a)) */
+            AC.reach_fade = setting_float(datadir, "acoustics_reach_fade", 1.0f) != 0;   /* (step 4.D(b)) */
+            AC.path_delay = setting_float(datadir, "acoustics_path_delay", 1.0f) != 0;   /* (step 5) */
         }
         {   /* (2026-11-30, the user: plank doors let more through, a portcullis little; 0: as a solid door) */
             static float was_p = -1, was_b = -1;

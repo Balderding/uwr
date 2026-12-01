@@ -141,6 +141,37 @@ int uwac_round_from(const float from[3], const float to[3], float g[3], float wp
    as a way round's), or 0: not heard from the door (raised: g may be raised).
    uwac_materials: the materials table was read again (level_gen moves; so does uwac_tile_m's change). */
 void uwac_bend_each(int on);
+/* (2026-12-01, step 4.D(a)) uwac_soft_edge(1) (as it comes): "Soft shadow edge": behind a shut door with the slot in
+   sight of the sound's middle, each of its 33 rays' points is tested against the door tile's jambs (no ray cast), so
+   a sound going behind the jamb fades over its whole ball, from the lit side on; never louder than 0. 0: every point
+   counted in sight until the middle went behind the jamb, then half the ball at once, as step 4 */
+void uwac_soft_edge(int on);
+/* (2026-12-01, step 4.D(b)) "Fade at the edge of hearing", for each sound (UwaReach, zeroed: none yet):
+   uwac_way_walked: the walked tiles of the way from `from` to `to` (doors 1: the way that may pass shut doors), -1
+   when none within the reach (uwac_way_reach, acoustics_way_max). uwac_reach_wait: 1 when a sound that is out has a
+   way round again (raised, g not silent) but less than UWAC_REACH_IN tiles inside the reach: the caller takes the
+   straight line's result instead, where that is silent (hysteresis). uwac_reach_probe, each probe: the result in
+   *raised, g, at, *keep_y (fresh: the sound starts now, taken as it is); leaving the reach (silent now, a way before)
+   the last way is put back in them, to be faded out. uwac_reach_fade, each frame (dt seconds): the gains' multiplier
+   (1 none; 0 to 1 over UWAC_REACH_FADE_S, UWAC_REACH_FLOOR_DB down at its start, in dB). uwac_reach_fading: a fade
+   is under way. */
+typedef struct { int in, kept, raised, keep_y; float u, g[3], at[3]; } UwaReach;
+/* (2026-12-01, step 5) the extra metres (over the straight line) of the way the last uwac_round_from or uwac_door_hear
+   that gave a result handed out: the pulled way round a corner, or the way through a door (0: the straight line,
+   through a door's leaf too) */
+float uwac_heard_extra_m(void);
+/* (step 5) 1: round a corner, uwac_heard_extra_m by the way made exact (its bends on the rock corners: a little more
+   work once a pulled way), for the delay; 0 (as it comes): the pulled way's, as the levels use */
+void uwac_way_exact(int on);
+#define UWAC_REACH_IN 1.0f         /* tiles */
+#define UWAC_REACH_FADE_S 0.25f    /* seconds */
+#define UWAC_REACH_FLOOR_DB 40.0f
+float uwac_way_walked(const float from[3], const float to[3], int doors);
+float uwac_way_reach(void);
+int   uwac_reach_wait(const UwaReach *r, int raised, const float g[3], float walked);
+void  uwac_reach_probe(UwaReach *r, int fresh, int *raised, float g[3], float at[3], int *keep_y);
+float uwac_reach_fade(UwaReach *r, float dt);
+int   uwac_reach_fading(const UwaReach *r);
 enum { UWAC_HEAR_NONE, UWAC_HEAR_LEAF, UWAC_HEAR_SLOT };
 int uwac_door_hear(const float from[3], const float to[3], float g[3], float at[3], int gap, int gap_level, int way, int raised);
 void uwac_materials(void);
