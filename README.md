@@ -14,8 +14,8 @@ taken by `tools/uwr_export.py`.
 This port would not exist without two projects, both under the MIT licence:
 
 - **Underworld Exhumed** by abedegno (https://github.com/abedegno/underworld-exhumed): a byte-matching rebuild of
-  UW.EXE in C. We borrowed from it heavily. Its code is the rules core the game runs on (compiled here unchanged,
-  with our own glue files beside it), and some of our own rule code is adapted from it, each routine naming its
+  UW.EXE in C. We borrowed from it heavily. Its code is the rules core the game runs on (compiled here with our own
+  glue files beside it and small switchable hooks in it, see [docs/STATUS.md](docs/STATUS.md)), and some of our own rule code is adapted from it, each routine naming its
   source file and line. Its files are not in this repository.
 - **Ultima Underworld Editor** by Karl Clinckspoor (https://github.com/KarlClinckspoor/UltimaUnderworldEditorAvalonia):
   a level editor. We built a test tool on its core library, `uwcheck`, which starts our game hidden, visits every
@@ -64,10 +64,13 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
   you, the creatures, doors and blasts push it aside. It is lit by every light through ray-traced shadows, with
   its own shadowing and the droplets' scattering. Vulkan renderer; its own tab of sliders in the Esc menu.
   How it works, and each level's own fog file: [docs/FOG.md](docs/FOG.md).
-- **Sound.** The Roland MT-32's own voices, placed in space (OpenAL Soft, headphone 3D); walls and doors muffle,
-  rooms ring by their size, sound comes round corners; with Steam Audio: ray-traced echoes through the level's
-  shape, occlusion and transmission by each surface's material, pathing (a hidden sound arrives along the ways
-  through the level, from the doorway it comes through) and binaural rendering; footsteps by the floor.
+- **Sound.** The Roland MT-32's own voices, placed in space (OpenAL Soft, headphone 3D); rooms ring by their size,
+  sound comes round corners; with Steam Audio: ray-traced echoes through the level's shape, pathing (a hidden sound
+  arrives along the ways through the level, from the doorway it comes through) and binaural rendering. Recorded
+  footsteps by the floor, the real distance fall, and a measured head (KEMAR, SADIE II) with your feet heard below
+  you. **The rays decide** how much of a sound gets through: each ray loses only what the walls, doors and bars it
+  crosses let through, by material (rock about -91 dB, an iron door -45, a plank door -9, a portcullis passes the
+  sound between its bars); round a corner the sound bends by the extra distance; echoes are fed only what you hear.
 - **Interface.** A full-screen 3D view with our own HUD, character sheet, inventory, automap and conversation
   screen, one smooth font, mouse-look and modern keys. The 1992 screen as it was is one menu row away. The Esc
   menu has a tab for each group of options, each with presets, a Default settings row, and sliders that take a
@@ -109,8 +112,9 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 - Linux: the target is Linux Mint. The Linux programs are cross-built on Windows
   ([docs/LINUX_BUILD.md](docs/LINUX_BUILD.md)) and have so far only been start-checked under WSL.
 - The rules core keeps being checked routine by routine against the original ([ROUTINES.md](ROUTINES.md)).
-- Open at the last cut (2026-11-16): the newest sound rows and the Vulkan renderer's Linux side have been built and
-  started, not yet played through.
+- Open at the last cut (2026-11-30): the newest sound work (the rays, door kinds, the measured head) is built and
+  measured, not yet ear-tested; the Linux programs not yet played on real hardware.
+- The project's state, what took the time, and how exact the rules are: [docs/STATUS.md](docs/STATUS.md).
 
 ## Where to start
 
@@ -118,6 +122,7 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 | --- | --- |
 | know what each option in the Esc menu does | [docs/ESC_MENU.md](docs/ESC_MENU.md) |
 | know the rules every session follows | [CLAUDE.md](CLAUDE.md), [DECOMP_RULESET.md](DECOMP_RULESET.md) |
+| see the project's state, its best parts, where the time went, how exact it is | [docs/STATUS.md](docs/STATUS.md) |
 | see status and next steps | [NOTES.md](NOTES.md), [ROADMAP.md](ROADMAP.md) |
 | see which original routines are ported and proved | [ROUTINES.md](ROUTINES.md), [re/README.md](re/README.md) |
 | read the decoded game mechanics | [MECHANICS.md](MECHANICS.md) |
