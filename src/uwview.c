@@ -67,7 +67,7 @@ static int out_w, out_h;               /* the output's size */
 static struct {
     int vsync, dlss, dlss_quality, dlss5, dlss5_style, raytracing, rt_high, normal_maps, hand, moving_light, port_quality, bounces, invert_mouse;
     float dlss5_intensity, dlss5_structure, dlss5_tone, dlss5_saturation, exposure, gamma, normal_strength, bounce, sheen, ray_length, sprite_strength, mouse, fov, sprite_ao, sprite_height, texture_ao, texture_shadow;
-} S = {1, 1, DLSS_Q_QUALITY, 0, 1, 1, 0, 1, 1, 0, DLSS_Q_DLAA, 1, 0, 1, 1, 1, 1.15f, 2, 1, 1, 1, 0, 8, 0.5f, 1, 85, 0.5f, 0, 1, 3}; /* normal strength 1, no sheen: no shiny
+} S = {1, 1, DLSS_Q_QUALITY, 1, 1, 1, 1, 1, 1, 0, DLSS_Q_DLAA, 1, 0, 1, 1, 1, 1.15f, 2, 1, 0.75f, 1, 0, 8, 0.5f, 1, 85, 0.5f, 0, 1, 8}; /* normal strength 1, no sheen: no shiny
                                                                             * walls unless asked ("sheen" turns it on) */
 /* The glowing things (each its own Esc row): glow_things, the glowing rocks, orbs and orb rocks
  * glow a foot round them (light_glowing_things); moonstone, the moonstone's deep blue light flooding its room, as a
@@ -90,7 +90,7 @@ static void hires_apply(void);
 /* the effects (docs\superpowers\plans\2026-11-12-fx-audio-and-visual.md): each off (0) until the user turns it on;
  * off in every proof and check (UWVIEW_FX_*=N for the checks; fx_audio and fx_acoustics are the backend's, kept here
  * with the rest so that one file holds them) */
-static struct { int audio, acoustics, fog, particles, decals, water; } FX;
+static struct { int audio, acoustics, fog, particles, decals, water; } FX = {1, 2, 3, 1, 1, 1};   /* (the user's, as the game comes, since 2026-12-01) */
 static int smooth_on = 1;               /* Smooth motion (uwv_camera's smooth_pose): settings.txt smooth_motion */
 int uwv_conv_font_original;             /* uwconv_draw.c's text: settings.txt conv_font (smooth 0, original 1) */
 /* the inventory's character sheet (uwinv_draw.c): settings.txt char_sheet, full (1, the default:
@@ -110,12 +110,12 @@ static int fx_hrtf_set = 1, fx_panfix_set = 1;
  * reverb's level, a percentage), acoustics_tile_m (the metres a tile: the rooms' size), acoustics_occlusion (the
  * muffling by walls, a percentage) */
 static int vol_setting(const char *key, float v);   /* the fog and smoke's rows (volfog.inc) */
-static int ac_wet_set = 60, ac_occl_set = 100, ac_detour_set = 1;   /* (acoustics_detour: sound round corners; acoustics_wet 60 since 2026-11-29: 100 echoed too strongly, the user) */
+static int ac_wet_set = 80, ac_occl_set = 100, ac_detour_set = 1;   /* (acoustics_detour: sound round corners; acoustics_wet 60 since 2026-11-29: 100 echoed too strongly, the user) */
 static float ac_tile_set = 2.4f;
-static int fx_range_set = 6, fx_feet_set = 100, ac_quality_set = 1;   /* fx_hear_range (tiles), fx_feet_spread (%), acoustics_quality (0-3): uwaudio.c */
-static int fx_stepvol_set = 80, fx_stepecho_set = 50;   /* fx_step_volume, fx_step_echo (%): uwaudio.c */
+static int fx_range_set = 6, fx_feet_set = 0, ac_quality_set = 2;   /* fx_hear_range (tiles), fx_feet_spread (%), acoustics_quality (0-3): uwaudio.c */
+static int fx_stepvol_set = 50, fx_stepecho_set = 40;   /* fx_step_volume, fx_step_echo (%): uwaudio.c */
 static int fx_footsteps_set = 1;   /* fx_footsteps: the footsteps by their floor's material (uwaudio.c) */
-static char ui_face_name[64];   /* settings.txt ui_font_name: the interface's face by name (st_face_find) */
+static char ui_face_name[64] = "Calibri";   /* (the user's, since 2026-12-01; a system without it: the default face) */   /* settings.txt ui_font_name: the interface's face by name (st_face_find) */
 /* the fires' swells as settings.txt has them (render.c's defaults: 0.35 and 0.15), for their Esc rows */
 static float camp_swell = 0.35f, flame_swell = 0.15f;
 /* settings.txt (or a check's UWVIEW_SETTINGS file): each "key value" line into the settings above; unknown keys skipped */
@@ -290,6 +290,34 @@ static void settings_env(void)
     if ((e = getenv("UWVIEW_FX_WATER")) && *e) FX.water = atoi(e) != 0;
 }
 static void data_dirs(char *data, char *game);
+/* UWPORT_SETTINGS_LOG=1 (the checks: PLAN-defaults-and-soft-steps.md A1): the renderer's settings in effect once
+   read, each "settings: view KEY VALUE" on stderr, written as settings_save would write it */
+static void settings_log(void)
+{
+    const char *e = getenv("UWPORT_SETTINGS_LOG");
+    static const char *const PQ[] = {"performance", "balanced", "quality", "dlaa", "ultra"};
+    if (!e || *e != '1') return;
+    #define SL(k, f, v) fprintf(stderr, "settings: view %s " f "\n", k, v)
+    SL("fov", "%d", (int)S.fov); SL("raytracing", "%d", S.raytracing); SL("rt_quality", "%s", S.rt_high ? "high" : "normal");
+    SL("dlss", "%d", S.dlss); SL("dlss5", "%d", S.dlss5); SL("normal_maps", "%d", S.normal_maps);
+    SL("port_dlss_quality", "%s", S.port_quality == DLSS_Q_PERF ? PQ[0] : S.port_quality == DLSS_Q_BALANCED ? PQ[1] : S.port_quality == DLSS_Q_QUALITY ? PQ[2] : S.port_quality == DLSS_Q_DLAA ? PQ[3] : PQ[4]);
+    SL("port_normal_strength", "%.2f", S.normal_strength); SL("texture_shadow", "%d", (int)S.texture_shadow); SL("texture_res", "%d", tex_res);
+    SL("object_shadows", "%d", render_object_shadows() ? 1 : 0); SL("hdr", "%d", render_hdr_wanted() ? 1 : 0);
+    SL("hdr_peak", "%d", (int)render_hdr_peak_setting());
+    if (render_adaptation() < 0) SL("light_adaptation", "%s", "auto"); else SL("light_adaptation", "%.2f", render_adaptation());
+    SL("light_colour", "%s", render_light_cat() ? "bradford" : "cat16"); SL("smooth_motion", "%d", smooth_on);
+    SL("conv_font", "%s", uwv_conv_font_original ? "original" : "smooth"); SL("log_font", "%s", log_font_original ? "original" : "smooth");
+    SL("menu_font", "%s", menu_font_original ? "original" : "smooth"); SL("char_sheet", "%s", uwv_sheet_full ? "full" : "original");
+    SL("ui_font", "%d", ui_font() ? 1 : 0); SL("ui_font_name", "%s", ui_face_name); SL("ui_font_size", "%d", st_size_pct());
+    SL("fx_audio", "%d", FX.audio); SL("fx_acoustics", "%d", FX.acoustics); SL("fx_fog", "%d", FX.fog);
+    SL("fx_particles", "%d", FX.particles); SL("fx_decals", "%d", FX.decals); SL("fx_water", "%d", FX.water);
+    SL("fx_hrtf", "%d", fx_hrtf_set); SL("fx_pan_fix", "%d", fx_panfix_set); SL("acoustics_wet", "%d", ac_wet_set);
+    SL("acoustics_occlusion", "%d", ac_occl_set); SL("acoustics_detour", "%d", ac_detour_set); SL("acoustics_tile_m", "%.1f", ac_tile_set);
+    SL("acoustics_quality", "%d", ac_quality_set); SL("fx_footsteps", "%d", fx_footsteps_set); SL("fx_step_volume", "%d", fx_stepvol_set);
+    SL("fx_step_echo", "%d", fx_stepecho_set); SL("fx_hear_range", "%d", fx_range_set); SL("fx_feet_spread", "%d", fx_feet_set);
+    for (int k = 0; k < 512; k++) fprintf(stderr, "settings: view sprite_new_%03d %d\n", k, level_new_sprite[k] ? 1 : 0);
+    #undef SL
+}
 
 /* the folder holding dlss\nvngx_dlss.dll: up from this DLL's own folder (build\, or beside the port) */
 static void find_dirs(void)
@@ -369,6 +397,9 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
             st_load_font_dir(fd);
         }
         ui_set_font(1);   /* the interface's font: smooth (Segoe UI) unless settings.txt ui_font says otherwise */
+        /* (2026-12-01, the user: everything on at the start) every redrawn item picture New unless settings.txt
+           says sprite_new_NNN 0; an item without a picture of ours keeps the original's (level.c, ui.c ui_pic) */
+        memset(level_new_sprite, 1, sizeof level_new_sprite), memset(ui_new_sprite, 1, sizeof ui_new_sprite);
         read_settings(p);
         {   /* UWVIEW_SETTINGS=FILE (the checks): the options a check changed, read over the folder's */
             const char *e = getenv("UWVIEW_SETTINGS");
@@ -380,6 +411,7 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
         }
         settings_env();
         RLOG_I("view", "settings read from %s", p);
+        settings_log();
         /* the first run of a package without our relief maps (mapsmake.h): made here, before the title
            (level_build asks again, for a renderer that had no game folder yet) */
         if (game[0]) maps_make_if_missing(root, data, game);

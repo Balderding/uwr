@@ -332,7 +332,12 @@ static void our_path(const float pos[3])
     int keep_y;
     uwac_bend_each(!getenv("MEASURE_SET_LEVELS") && bend_each_on());
     uwac_soft_edge(getenv("MEASURE_SET_LEVELS") || off_unset("MEASURE2_SOFT_EDGE_OFF"));   /* (step 4.D(a), as ac_path) */
-    uwac_way_exact(!getenv("MEASURE_SET_LEVELS") && off_unset("MEASURE2_PATH_DELAY_OFF"));   /* (step 5, as ac_path) */
+    {   /* (2026-12-01) MEASURE2_HEAR_CURVE=2: Distance fall at Physics, its level by the way made exact (as ac_path) */
+        const char *hc = getenv("MEASURE2_HEAR_CURVE");
+        int phys = hc && *hc == '2', deep2 = !getenv("MEASURE_SET_LEVELS");
+        uwac_way_exact(deep2 && (off_unset("MEASURE2_PATH_DELAY_OFF") || phys));   /* (step 5, as ac_path) */
+        uwac_level_exact(deep2 && phys);
+    }
     raised = ac_path_m(pos, L, g, w, &keep_y);
     DLY = raised && !getenv("MEASURE_SET_LEVELS") && off_unset("MEASURE2_PATH_DELAY_OFF") ? uwac_heard_extra_m() / 343.0f : 0;   /* (step 5, as ac_path) */
     if (raised) place(pos, w, keep_y);
@@ -341,13 +346,18 @@ static void our_path(const float pos[3])
 }
 /* lat < 0: the source's own response from the start; lat >= 1000: never a run; else by_ear for lat blocks, then a
    run every 7 blocks (measure.c's hear, with the capture) */
+static int hear_nosim;   /* (2026-12-01) MEASURE2_NOSIM: the measured renders without a simulation (live: a new sound's
+                            first blocks before the worker's run); set after the level's warm-up */
 static void hear(int s, float dry, float wet, int lat)
 {
     float pos[3] = {SRC[0], SRC[1], SRC[2]}, blk[UWST_FRAME * 2];
+    if (hear_nosim) lat = 1000;   /* (never a run while it sounds) */
     uwac_lift(pos);
     our_path(pos);
     uwst_direct_level(dry);
     uwst_listener(L[0], L[1], L[2], YAW);
+    int tick_late = hear_nosim && getenv("MEASURE2_TICK_LATE") && *getenv("MEASURE2_TICK_LATE") == '1';
+    if (tick_late) uwst_direct_thread(1), uwst_direct_tick();   /* (the game's order: a tick just before the sound) */
     int v = uwst_begin(pos[0], pos[1], pos[2], sig[s], sig_n[s], RATE, 1.0f);
     if (v < 0) { printf("no voice\n"); exit(1); }
     uwst_echo(v, ECHO), uwst_direct(v, wp, our_g, raised), uwst_delay(v, DLY);
@@ -357,6 +367,7 @@ static void hear(int s, float dry, float wet, int lat)
     for (int b = 0; b < CAPB; b++) {
         if (lat >= 0 && lat < 1000 && b >= lat && (b - lat) % 7 == 0) uwst_simulate();
         int busy = uwst_mix_float(blk, UWST_FRAME, wet, 1);
+        if (tick_late) uwst_direct_tick();   /* (then a tick after each block) */
         memcpy(cap + 2 * cap_n, blk, sizeof blk), cap_n += UWST_FRAME;
         if (!busy && b > 4) break;
     }
@@ -419,11 +430,26 @@ static void level(int wall_mat, int door_mat, int c, float d, int twin)
     memset(&door, 0, sizeof door);
     build(c, d, wall_mat, door_mat, &door, &nd);
     if (twin) clear_twin(&nd);
+    if (twin && getenv("MEASURE2_EDGE_TWIN") && *getenv("MEASURE2_EDGE_TWIN") == '1') {
+        /* (2026-12-01, rule 14's fair twin, MCP) the clear source moved onto the corner's EDGE's bearing from the
+           listener, at its own horizontal distance: a sound round a corner should seem to come from the edge, so its
+           IACC is held to a plain-sight sound from there; the squares between opened (the box may not reach it) */
+        float dx = SRC[0] - L[0], dz = SRC[2] - L[2], ex = EDGE[0] - L[0], ez = EDGE[2] - L[2];
+        float r = sqrtf(dx * dx + dz * dz), e = sqrtf(ex * ex + ez * ez);
+        if (e > 1e-3f) {
+            SRC[0] = L[0] + ex / e * r, SRC[2] = L[2] + ez / e * r;
+            int x0 = (int)floorf(SRC[0] < L[0] ? SRC[0] : L[0]) - 1, x1 = (int)floorf(SRC[0] > L[0] ? SRC[0] : L[0]) + 1;
+            int z0 = (int)floorf(SRC[2] < L[2] ? SRC[2] : L[2]) - 1, z1 = (int)floorf(SRC[2] > L[2] ? SRC[2] : L[2]) + 1;
+            open_rect(x0 < 1 ? 1 : x0, z0 < 1 ? 1 : z0, x1 > 62 ? 62 : x1, z1 > 62 ? 62 : z1);
+            uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
+        }
+    }
     uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
     uwst_level(grid, 0, &door, nd, 2.4f);
     for (int w = 0; w < 300; w++) { uwst_simulate(); if (w > 5 && !uwst_pathing_busy() && uwst_pathing_probes() > 0) break; Sleep(50); }
     uwst_listener(L[0], L[1], L[2], YAW), uwst_simulate();   /* the listener's own response ready (by_ear) */
     hear(4, DRY, WET, -1), hear(4, DRY, WET, LAT);              /* (warm-up, as measure.c) */
+    hear_nosim = getenv("MEASURE2_NOSIM") && *getenv("MEASURE2_NOSIM") == '1';
 }
 
 /* the scene line: where everything is, and the directions expected */
@@ -659,11 +685,13 @@ static int reach_test(int rock, int wood)
    X end_ms X target_ms 5 settle_s X": the largest pitch error, the largest second difference of the samples against
    the steady tone's (0.1 to 0.45 s), the delay at the end, and the longest time a change took to settle (the pitch
    within 0.05 % for good after it) */
-static short tone[RATE * 6];
-static float gcap[RATE * 7];
+static short tone[RATE * 8];
+static float gcap[RATE * 10];
 static int glide_test(int rock, int wood)
 {
-    const int n = RATE * 6;
+    int ge0 = getenv("MEASURE2_GLIDE_ECHO") && *getenv("MEASURE2_GLIDE_ECHO") == '1';
+    const int n = ge0 ? RATE * 8 : RATE * 6;   /* (the echo path: 8 s, its changes after the room has built up) */
+    const double t1 = ge0 ? 2.0 : 0.5, t2 = ge0 ? 4.6 : 3.0;
     for (int i = 0; i < n; i++) tone[i] = (short)(12000.0 * sin(2.0 * 3.14159265358979 * 1000.0 * i / RATE));
     level(rock, wood, 3, 5.0f, 0);
     float blk[UWST_FRAME * 2];
@@ -671,16 +699,37 @@ static int glide_test(int rock, int wood)
     uwst_listener(L[0], L[1], L[2], YAW);
     int v = uwst_begin(SRC[0], 0.64f, SRC[2], tone, n, RATE, 1.0f);
     if (v < 0) { printf("no voice\n"); return 1; }
-    uwst_echo(v, 0), uwst_direct(v, NULL, one, 0), uwst_delay(v, 0);
+    /* (2026-12-01) MEASURE2_GLIDE_ECHO=1: the echoes alone (the sound itself at 0, the echo at full), the same delays:
+       rule 13 (c) for the echo path (a steady tone through the room's response stays a steady tone) */
+    int ge = getenv("MEASURE2_GLIDE_ECHO") && *getenv("MEASURE2_GLIDE_ECHO") == '1';
+    if (ge) uwst_direct_level(0);
+    uwst_echo(v, ge ? 1.0f : 0), uwst_direct(v, NULL, one, 0), uwst_delay(v, 0);
     uwst_simulate();
     int gn = 0;
-    for (int b = 0; b < (RATE * 7) / UWST_FRAME - 1; b++) {
+    for (int b = 0; b < (ge0 ? RATE * 10 : RATE * 7) / UWST_FRAME - 1; b++) {
         double t = (double)b * UWST_FRAME / RATE;
-        if (t >= 0.5 && t - (double)UWST_FRAME / RATE < 0.5) uwst_delay(v, 0.020f);
-        if (t >= 3.0 && t - (double)UWST_FRAME / RATE < 3.0) uwst_delay(v, 0.005f);
-        int busy = uwst_mix_float(blk, UWST_FRAME, 0.0f, 1);
+        if (t >= t1 && t - (double)UWST_FRAME / RATE < t1) uwst_delay(v, 0.020f);
+        if (t >= t2 && t - (double)UWST_FRAME / RATE < t2) uwst_delay(v, 0.005f);
+        int busy = uwst_mix_float(blk, UWST_FRAME, ge ? 1.0f : 0.0f, 1);
         for (int k = 0; k < UWST_FRAME; k++) gcap[gn++] = blk[2 * k];
         if (!busy && b > 10) break;
+    }
+    if (ge) {   /* (the echo path: its FEED, written by uwsteam.c UWPORT_ECHO_FEED_RAW, read in place of the output) */
+        const char *fp = getenv("UWPORT_ECHO_FEED_RAW");
+        FILE *f = fp ? fopen(fp, "rb") : NULL;
+        gn = 0;
+        if (f) {   /* (the tone's voice's records, each block at its pos; the warm-up's other voices left out) */
+            int hd[2];
+            static float rb[UWST_FRAME];
+            memset(gcap, 0, sizeof gcap);
+            while (fread(hd, sizeof hd, 1, f) == 1 && fread(rb, sizeof(float), UWST_FRAME, f) == UWST_FRAME)
+                if (hd[0] == v && hd[1] >= 0 && hd[1] + UWST_FRAME <= (int)(sizeof gcap / sizeof gcap[0])) {
+                    memcpy(gcap + hd[1], rb, sizeof rb);
+                    if (hd[1] + UWST_FRAME > gn) gn = hd[1] + UWST_FRAME;
+                }
+            fclose(f);
+        }
+        if (gn <= 0) { printf("GLIDE no feed (UWPORT_ECHO_FEED_RAW)\n"); return 1; }
     }
     /* the rising zero crossings (between 0.1 s and the tone's end) */
     static double zc[RATE * 7 / 40];
@@ -691,10 +740,10 @@ static int glide_test(int rock, int wood)
     int k_end = 0;
     for (int k = 0; k + 1 < nz; k++) {
         double tk = zc[k] / RATE;
-        if (zc[k + 1] / RATE > 5.9) break;   /* (before the tone's end: its last period is cut, not glided) */
+        if (zc[k + 1] / RATE > (ge ? 7.9 : 5.9)) break;   /* (before the tone's end: its last period is cut, not glided) */
         double p = T0 / (zc[k + 1] - zc[k]) - 1.0;
         if (fabs(p) > dev) dev = fabs(p);
-        if (fabs(p) > 0.0005) { if (tk < 3.0) last_bad = tk; else last_bad2 = tk; }
+        if (fabs(p) > 0.0005) { if (tk < t2) last_bad = tk; else last_bad2 = tk; }
         k_end = k + 1;
     }
     /* the delay: t_k - k T0 (samples), against the first crossing's */
@@ -703,11 +752,116 @@ static int glide_test(int rock, int wood)
     for (int i = 2; i < gn; i++) {
         double d2 = fabs((double)gcap[i] - 2.0 * gcap[i - 1] + gcap[i - 2]), t = (double)i / RATE;
         if (t >= 0.1 && t < 0.45 && d2 > ref) ref = d2;
-        if (t >= 0.1 && t < 5.9 && d2 > worst) worst = d2;
+        if (t >= 0.1 && t < (ge ? 7.9 : 5.9) && d2 > worst) worst = d2;
     }
-    double settle = last_bad - 0.5 > last_bad2 - 3.0 ? last_bad - 0.5 : last_bad2 - 3.0;
+    double settle = last_bad - t1 > last_bad2 - t2 ? last_bad - t1 : last_bad2 - t2;
+    if (0 && ge) {   /* (kept for reference: the output's phase, which the room bends; the feed is read instead) */
+        /* (2026-12-01) the echo path: the tone's phase by lock-in at 1 kHz over 10 ms windows, 5 ms apart. A tone
+           through the room's response (linear, fixed) keeps its frequency; only the delay moves its phase, -2 pi f0 D(t),
+           so the pitch error is the phase's slope / (2 pi f0) and the delay the phase's whole change. The click: in each
+           window its largest second difference against the window's own RMS of them, the largest such ratio against
+           the median window's (a click stands out of its own window; the room's build-up does not) */
+        const int Wn = RATE / 100, hop = RATE / 200;
+        static double ph[RATE * 10 / (RATE / 200) + 2], cr[RATE * 10 / (RATE / 200) + 2];
+        int nw = 0;
+        for (int a = (int)(1.8 * RATE); a + Wn < (int)(7.9 * RATE) && a + Wn < gn; a += hop, nw++) {
+            double I = 0, Q = 0, mx = 0, s2 = 0;
+            for (int k = a; k < a + Wn; k++) {
+                double w = 2.0 * 3.14159265358979 * 1000.0 * k / RATE;
+                I += gcap[k] * cos(w), Q += gcap[k] * sin(w);
+                if (k >= 2) { double d2 = fabs((double)gcap[k] - 2.0 * gcap[k - 1] + gcap[k - 2]); if (d2 > mx) mx = d2; s2 += d2 * d2; }
+            }
+            ph[nw] = atan2(Q, I), cr[nw] = s2 > 0 ? mx / sqrt(s2 / Wn) : 0;
+        }
+        dev = 0, last_bad = 0, last_bad2 = 0;
+        double total = 0;
+        for (int i = 1; i < nw; i++) {
+            double dp = ph[i] - ph[i - 1];
+            while (dp > 3.14159265358979) dp -= 2 * 3.14159265358979;
+            while (dp < -3.14159265358979) dp += 2 * 3.14159265358979;
+            total += dp;
+            double p = fabs(dp) / (2.0 * 3.14159265358979 * 1000.0 * hop / RATE), tk = (1.8 * RATE + (double)i * hop) / RATE;
+            if (p > dev) dev = p;
+            if (p > 0.0005) { if (tk < t2) last_bad = tk; else last_bad2 = tk; }
+        }
+        d_end = fabs(total) / (2.0 * 3.14159265358979 * 1000.0) * 1000.0;   /* (ms: the delay moved from 0 at the start) */
+        settle = last_bad - t1 > last_bad2 - t2 ? last_bad - t1 : last_bad2 - t2;
+        static double srt[RATE * 10 / (RATE / 200) + 2];
+        for (int i = 0; i < nw; i++) srt[i] = cr[i];
+        for (int i = 1; i < nw; i++) for (int j = i; j > 0 && srt[j - 1] > srt[j]; j--) { double t = srt[j]; srt[j] = srt[j - 1], srt[j - 1] = t; }
+        double med = nw ? srt[nw / 2] : 1, top = nw ? srt[nw - 1] : 0;
+        ref = med, worst = top;
+    }
     printf("GLIDE f_dev_pct %.3f click_ratio %.3f end_ms %.3f target_ms %.3f settle_s %.3f\n", dev * 100.0, ref > 0 ? worst / ref : 99.0, d_end, 5.0, settle < 0 ? 0 : settle);
     return 0;
+}
+
+/* (2026-12-01, the by_ear sharing bug: work\steps\PLAN-steam-pathing.md "Echoes on more cores", Next 1) "pair": two
+   sounds begun in the same block, both before their own response is made (both ring by ear, with the listener's
+   S.ear response), echo only (the sound itself at 0). Voice A plays b300, voice B b2k5 (three octaves apart), so each
+   is read in its own band: A's echo in the 300 Hz band, B's in the 2.5 kHz band. Each is rendered alone too. Every
+   render three times, the mean. MEASURE2_PAIR_LAT: the simulation's timing (as hear; 1000 never a run while they
+   sound, the default: by ear all through; 3 the game's timing). MEASURE2_PAIR_SCENE (3 clear as it comes).
+   Prints "PAIR" lines; the pass mark: each voice's echo in the pair within 3 dB of its echo alone (exit 1 on FAIL) */
+static void hear_set(const int *sg, int ns, int lat)
+{
+    float pos[3] = {SRC[0], SRC[1], SRC[2]}, blk[UWST_FRAME * 2];
+    uwac_lift(pos);
+    our_path(pos);
+    uwst_direct_level(0.0f);
+    /* a fresh listener's response, pending (as after the game's simulation run): the listener stepped 1 m aside and
+       back, a run each time (the response is stale then: it is run again with nothing sounding) */
+    uwst_listener(L[0] + 0.42f, L[1], L[2], YAW), uwst_simulate();
+    uwst_listener(L[0], L[1], L[2], YAW), uwst_simulate();
+    for (int j = 0; j < ns; j++) {   /* (all begun before the next block: the same block) */
+        int v = uwst_begin(pos[0], pos[1], pos[2], sig[sg[j]], sig_n[sg[j]], RATE, 1.0f);
+        if (v < 0) { printf("no voice\n"); exit(1); }
+        uwst_echo(v, ECHO), uwst_direct(v, wp, our_g, raised), uwst_delay(v, DLY);
+    }
+    M_by_ear_blocks = M_own_blocks = 0;
+    cap_n = 0;
+    for (int b = 0; b < CAPB; b++) {
+        if (lat >= 0 && lat < 1000 && b >= lat && (b - lat) % 7 == 0) uwst_simulate();
+        int busy = uwst_mix_float(blk, UWST_FRAME, WET, 1);
+        memcpy(cap + 2 * cap_n, blk, sizeof blk), cap_n += UWST_FRAME;
+        if (!busy && b > 4) break;
+    }
+    uwst_direct_level(DRY);
+}
+static double pair_db(const Energy *o, int k) { double e = o->e[k][0] + o->e[k][1]; return e > 0 ? 10.0 * log10(e) : -300.0; }
+static int pair_test(int rock, int wood)
+{
+    const char *ls = getenv("MEASURE2_PAIR_LAT"), *ss = getenv("MEASURE2_PAIR_SCENE");
+    int lat = ls && *ls ? atoi(ls) : 1000, c = ss && *ss ? atoi(ss) : 3;
+    if (c < 0 || c >= NSCENE) return 2;
+    level(rock, wood, c, DDEF[c], 0);
+    static const int A[1] = {0}, B[1] = {1}, AB[2] = {0, 1}, BA[2] = {1, 0};
+    static const struct { const int *sg; int n; const char *name; } R[4] = {{A, 1, "A alone"}, {B, 1, "B alone"}, {AB, 2, "A then B"}, {BA, 2, "B then A"}};
+    double a[4], b[4];
+    for (int r = 0; r < 4; r++) {
+        Energy one;
+        double ea = 0, eb = 0;
+        int ear = 0, own = 0;
+        for (int k = 0; k < 3; k++) {
+            hear_set(R[r].sg, R[r].n, lat), measure_cap(&one);
+            ea += (one.e[0][0] + one.e[0][1]) / 3, eb += (one.e[1][0] + one.e[1][1]) / 3;
+            printf("PAIR   render %d of %s: A %8.2f dB, B %8.2f dB\n", k + 1, R[r].name, pair_db(&one, 0), pair_db(&one, 1));
+            ear += M_by_ear_blocks, own += M_own_blocks;
+        }
+        a[r] = ea > 0 ? 10 * log10(ea) : -300, b[r] = eb > 0 ? 10 * log10(eb) : -300;
+        printf("PAIR %-9s scene %s lat %d: A (300 Hz band) %8.2f dB, B (2.5 kHz band) %8.2f dB; by-ear slot-blocks %d, own %d\n",
+               R[r].name, SN[c], lat, a[r], b[r], ear / 3, own / 3);
+    }
+    int ok = 1;
+    for (int r = 2; r < 4; r++) {
+        double da = a[r] - a[0], db = b[r] - b[1];
+        int pass = fabs(da) <= 3.0 && fabs(db) <= 3.0;
+        ok &= pass;
+        printf("PAIR %s against alone: A %+.2f dB, B %+.2f dB (mark: both within 3 dB): %s\n", R[r].name, da, db, pass ? "PASS" : "FAIL");
+    }
+    printf("PAIR result %s\n", ok ? "PASS" : "FAIL");
+    uwst_shutdown();
+    return ok ? 0 : 1;
 }
 
 int main(int argc, char **argv)
@@ -745,18 +899,25 @@ int main(int argc, char **argv)
     if (mode_reach) return reach_test(rock, wood);   /* (step 4.D(b)) */
     /* the user's settings, as measure.c: echo order 2, echo_ms 1500, scatter 80, echo voices 14, quality 1 */
     uwst_order(2), uwst_length(1.5f), uwst_scatter(0.80f), uwst_echo_voices(14), uwst_ear(1), uwst_quality(2048, 16), uwst_fast_rays(1);
+    if (getenv("MEASURE2_EMBREE_OFF")) uwst_fast_rays(0);   /* (2026-12-01, the checks: Steam Audio's own rays, for a render that repeats) */
+    /* (2026-12-01) Echoes on more cores On as the game's; MEASURE2_ECHO_THREADS_OFF=1 the row Off (one thread, as before) */
+    uwst_echo_threads(off_unset("MEASURE2_ECHO_THREADS_OFF"));
     if (!uwst_init(argv[1], RATE)) { printf("no Steam Audio\n"); return 1; }
     uwst_direct_mode(1, 1, 0.25f, 16, 8), uwst_pathing(1, 1.0f), uwst_path_walls(getenv("MEASURE_PATH_WALLS_OFF") ? 0 : 1);
     uwst_frames(1);
     if (getenv("MEASURE_ECHO_RAW")) uwst_echo_muffled(0);
     if (getenv("MEASURE_SOLID_OFF")) uwst_solid(0);
     uwst_rays(getenv("MEASURE_SET_LEVELS") ? 0 : 1);
-    uwst_corner(corner_mode() != 0, !getenv("MEASURE_CORNER_OFF"));
+    /* (2026-12-01) Corner echoes On as the game's (the user's to change: MCP); MEASURE2_CORNER_ECHO_OFF=1 the option
+       Off (rule 15's reference); the s7 runs had it Off as it came, MEASURE2_CORNER_ECHO_ON=1 for On */
+    uwst_corner(corner_mode() != 0, !getenv("MEASURE_CORNER_OFF") && off_unset("MEASURE2_CORNER_ECHO_OFF"));
     uwst_no_way(!getenv("MEASURE2_NO_WAY_OFF"));   /* (row Silent with no way) */
+    uwst_echo_delay(off_unset("MEASURE2_ECHO_DELAY_OFF"));   /* (2026-12-01: Echoes wait for the sound) */
     make_signals();
     snprintf(p, sizeof p, "%s\\step01.wav", dir);
     if (!(sig_n[4] = load_wav(p, sig[4], NS))) { printf("no %s\n", p); return 1; }
     if (!strcmp(argv[2], "glide")) return glide_test(rock, wood);   /* (step 5) */
+    if (!strcmp(argv[2], "pair")) return pair_test(rock, wood);   /* (2026-12-01: the by_ear sharing bug) */
     int c = atoi(argv[2]), twin = getenv("MEASURE2_CLEAR") && *getenv("MEASURE2_CLEAR") == '1';
     if (c < 0 || c >= NSCENE) return 2;
     const char *ds = getenv("MEASURE_DIST");
@@ -766,7 +927,7 @@ int main(int argc, char **argv)
     int wav_all = getenv("MEASURE2_WAV_ALL") != NULL;
     char name[64];
     if (c >= 13) snprintf(name, sizeof name, "%s%s%s_%g", SN[c], dn ? dn : "planks", twin ? "_clear" : "", d);   /* (step 4: the door's preset in the name) */
-    else snprintf(name, sizeof name, "%s%s_%g", SN[c], twin ? "_clear" : "", d);
+    else snprintf(name, sizeof name, "%s%s_%g", SN[c], twin ? (getenv("MEASURE2_EDGE_TWIN") && *getenv("MEASURE2_EDGE_TWIN") == '1' ? "_edge" : "_clear") : "", d);
     print_scene(name, c, twin, d);
     {   /* (the paths with the same ends as the renders' our_path: the taut cache's answer is the one they had) */
         float pos[3] = {SRC[0], SRC[1], SRC[2]};

@@ -28,6 +28,6 @@ fx_audio 1
 fx_hrtf 1
 fx_pan_fix 1
 fx_acoustics 2
-acoustics_quality 3
+acoustics_quality 2
 acoustics_detour 1
 fx_footsteps 1

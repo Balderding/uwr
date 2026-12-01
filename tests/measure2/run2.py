@@ -215,6 +215,22 @@ def lat_from_itd(itd, k):
     return math.degrees(0.5 * (lo + hi))
 
 
+def iacc(l, r, rate=None):
+    """(step 1 of PLAN-steam-pathing.md) the interaural cross-correlation: the largest normalised correlation of the two
+    ears within +-1 ms of lag (1: the same in both ears, a sound in the middle of the head)"""
+    rate = rate or RATE
+    n = min(len(l), len(r))
+    el, er = sum(x * x for x in l[:n]), sum(x * x for x in r[:n])
+    if el < 1e-20 or er < 1e-20:
+        return None
+    m, best = rate // 1000, 0.0
+    for d in range(-m, m + 1):
+        a0, a1 = max(0, -d), min(n, n - d)
+        s = sum(l[k] * r[k + d] for k in range(a0, a1))
+        if abs(s) > best: best = abs(s)
+    return best / math.sqrt(el * er)
+
+
 def stereo(case, outdir):
     """ITD / ILD of the dry burst's first 6 ms; of the both-mix's first 50 ms; of the echo's own first strong 6 ms"""
     name, S = case['name'], {}
@@ -227,6 +243,9 @@ def stereo(case, outdir):
         o = onset(l, r)
         if way == 'both':   # the whole early window, from the sound's start
             S['mix50_itd'], S['mix50_ild'] = gcc_phat(l[:w50], r[:w50]), ild(l[:w50], r[:w50])
+            S['mix50_iacc'] = iacc(l[:w50], r[:w50])   # (step 1 of PLAN-steam-pathing.md, rule 14)
+        if way == 'dry' and o >= 0:
+            S['dry50_iacc'] = iacc(l[o:o + w50], r[o:o + w50])
         if o >= 0:
             S[way + '_onset_ms'] = o * 1000.0 / RATE
             S[way + '_itd'], S[way + '_ild6'] = gcc_phat(l[o:o + w6], r[o:o + w6]), ild(l[o:o + w6], r[o:o + w6])
@@ -330,13 +349,17 @@ def main():
     for sc, nm, ds in NEW:
         for d in ds:
             jobs.append((sc, d, 0)), jobs.append((sc, d, 1))
-    raw, cases, twins = '', [], {}
+            if sc in (5, 6, 8, 10, 11): jobs.append((sc, d, 2))   # (rule 14's twin at the edge's bearing)
+    for d in (3, 7): jobs.append((4, d, 2))
+    raw, cases, twins, etwins = '', [], {}, {}
     for sc, d, tw in jobs:
         if only and str(sc) not in only:
             continue
         env = {'MEASURE_DIST': g(d)}
         if tw:
             env['MEASURE2_CLEAR'] = '1'
+        if tw == 2:
+            env['MEASURE2_EDGE_TWIN'] = '1'
         out, err, rc = run([str(sc)], env, outdir)
         raw += out
         c = parse(out)
@@ -345,7 +368,9 @@ def main():
             continue
         stereo(c, outdir)
         print('done', c['name'], flush=True)
-        (twins.__setitem__(c['name'].replace('_clear', ''), c) if tw else cases.append(c))
+        if tw == 2: etwins[c['name'].replace('_edge', '')] = c
+        elif tw: twins[c['name'].replace('_clear', '')] = c
+        else: cases.append(c)
     # each case's reference: the old clear line at the same distance for the old five; else the scene's clear twin
     clear = {c['d']: c for c in cases if c['scene'] == 3}
     refs = {}
@@ -422,11 +447,14 @@ def main():
     # (step 5) the delay's glide: a 1 kHz tone, its delay 0 -> 20 ms -> 5 ms (measure2.c glide_test)
     glide = {}
     if not only or 'glide' in only:
-        out, _, _ = run(['glide'], {}, outdir)
-        t = [l.split() for l in out.splitlines() if l.startswith('GLIDE ')]
-        if t:
-            t = t[0]
-            glide = dict(f_dev_pct=float(t[2]), click_ratio=float(t[4]), end_ms=float(t[6]), target_ms=float(t[8]), settle_s=float(t[10]))
+        for key, ge in (('dry', {}), ('echo', {'MEASURE2_GLIDE_ECHO': '1', 'UWPORT_ECHO_FEED_RAW': os.path.join(outdir, 'glide-feed.raw')})):   # (2026-12-01: the echo path's feed too)
+            out, _, _ = run(['glide'], ge, outdir)
+            t = [l.split() for l in out.splitlines() if l.startswith('GLIDE ')]
+            if t:
+                t = t[0]
+                gl = dict(f_dev_pct=float(t[2]), click_ratio=float(t[4]), end_ms=float(t[6]), target_ms=float(t[8]), settle_s=float(t[10]))
+                if key == 'dry': glide.update(gl)
+                else: glide['echo'] = gl
         print('done glide', glide, flush=True)
     # (step 4.D(b)) the reach's edge: the rat walking out, pacing at it, and back; the row on, and Off
     reach = {}
@@ -494,7 +522,7 @@ def main():
                     c['az_src'], c['el_src'], D.get('raised', 0))
     open(os.path.join(HERE, 'results2-%s.txt' % label), 'w').write(raw)
     json.dump(dict(label=label, env={k: v for k, v in os.environ.items() if k.startswith('MEASURE')}, k_itd=k_itd,
-                   cases=cases, refs={k: v['name'] for k, v in refs.items() if v}, twins=twins, old=old if oldj else None,
+                   cases=cases, refs={k: v['name'] for k, v in refs.items() if v}, twins=twins, etwins=etwins, old=old if oldj else None,
                    old_compare=cmp, cpu=cpu, sweep=sweep, sweep_ref=sweep_ref, reach=reach, glide=glide), open(os.path.join(HERE, 'results2-%s.json' % label), 'w'), indent=1)
     open(os.path.join(HERE, 'results2-%s.md' % label), 'w').write(md)
     print(md)

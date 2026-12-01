@@ -65,6 +65,15 @@ def level(c, sig, way, early=False):
     return db(v[0] + v[1])
 
 
+def level_db_e(c, sig, way, early):
+    """(rules 15) a case's level in dB of sig's own band, the whole or the first 50 ms"""
+    E = c['E'].get(sig, {}).get(way)
+    if not E:
+        return None
+    v = E['early' if early else 'e'][BAND_OF[sig]]
+    return db(v[0] + v[1])
+
+
 def rel(c, ref, sig, way, ref_way):
     a = level(c, sig, way)
     return -300.0 if a < -299 else a - level(ref, sig, ref_way)
@@ -84,6 +93,9 @@ def main():
     ref_label, base_label = None, 'base'
     if '--base' in args:
         i = args.index('--base'); base_label = args[i + 1]; del args[i:i + 2]
+    echo_label = None   # (step 1 of PLAN-steam-pathing.md, rule 15) --echoref LABEL: the same code with Corner echoes alone Off
+    if '--echoref' in args:
+        i = args.index('--echoref'); echo_label = args[i + 1]; del args[i:i + 2]
     if '--ref' in args:
         i = args.index('--ref'); ref_label = args[i + 1]; del args[i:i + 2]
     label = args[0] if args else 'base'
@@ -425,11 +437,116 @@ def main():
             dd = on_ms - off_ms
             say('13 delay heard in the onset', name, 'PASS' if abs(dd - dl['ms']) <= 0.5 else 'FAIL',
                 'onset later by %.2f ms, handed %.2f ms' % (dd, dl['ms']))
+    # (2026-12-01, MCP) rule 13 (c) for the echo path is read on its FEED (uwsteam.c UWPORT_ECHO_FEED_RAW, the checks
+    # only): on the echo OUTPUT the control (the new row Off, a constant feed) read 72 % "pitch error" by zero crossings,
+    # and by lock-in phase the output's phase jumps where the moving pitch passes the room's notches (the room's own
+    # phase response, which any real room gives a moving pitch); so the output cannot prove the feed. The feed, a clean
+    # tone, is read as the dry's is.
     G = J.get('glide') or {}
     if G:
         ok = G['f_dev_pct'] <= 1.2 and G['click_ratio'] <= 1.5 and abs(G['end_ms'] - G['target_ms']) <= 0.1 and G['settle_s'] <= 3.0
         say('13 the delay glides: no pitch jump, no click', 'glide', 'PASS' if ok else 'FAIL',
             'pitch off at most %.2f %%, click ratio %.2f, delay %.2f ms of %.2f, settled in %.2f s' % (G['f_dev_pct'], G['click_ratio'], G['end_ms'], G['target_ms'], G['settle_s']))
+        GE = G.get('echo')   # (2026-12-01, Echoes wait for the sound: the echo path, the same rule)
+        if GE:
+            ok = GE['f_dev_pct'] <= 1.2 and GE['click_ratio'] <= 1.5 and abs(GE['end_ms'] - GE['target_ms']) <= 0.1 and GE['settle_s'] <= 3.0
+            say('13 the delay glides: no pitch jump, no click', 'glide echo', 'PASS' if ok else 'FAIL',
+                'pitch off at most %.2f %%, click ratio %.2f, delay %.2f ms of %.2f, settled in %.2f s' % (GE['f_dev_pct'], GE['click_ratio'], GE['end_ms'], GE['target_ms'], GE['settle_s']))
+
+    # ---- rules 14-16 (2026-12-01, step 1 of PLAN-steam-pathing.md; numbers from EVAL-PLAN-steam-pathing change 7, written
+    #      BEFORE any game code of that plan). The cases: a sound our way round raised (D raised 1), heard (burst both
+    #      above -60 dB against the clear twin).
+    raised_cases = [(n, c) for n, c in cases.items() if c.get('D', {}).get('raised') == 1 and rel(c, refs[n], 'burst', 'both', 'both') > -60]
+    # 14. outside the head, from the corner: the early mix's IACC (first 50 ms, +-1 ms) at most the plain-sight twin's
+    #     + 0.05; and its lateral angle (ITD, "mix50") within 20 deg of the corner's edge's (front and back look the same
+    #     to it: lateral only). (2026-12-01, MCP, written before the rerun) The twin counted is a clear source on the
+    #     EDGE's bearing at the same distance (measure2.c MEASURE2_EDGE_TWIN): a sound round a corner should seem to come
+    #     from the edge, and a sound nearer the middle has a higher IACC by its angle alone (the source-angle twin, at
+    #     about 45 deg against the edge's 6-13, made the baseline fail partly by angle). The source-angle twin's figure
+    #     is printed beside it, not counted.
+    ET = J.get('etwins') or {}
+    for name, c in raised_cases:
+        st, tw = c.get('stereo', {}), refs[name].get('stereo', {})
+        a, b = st.get('mix50_iacc'), tw.get('mix50_iacc')
+        et = (ET.get(name) or {}).get('stereo', {})
+        e = et.get('mix50_iacc')
+        if a is None or e is None:
+            say('14 outside the head (IACC <= edge twin + 0.05)', name, 'SKIP', 'no IACC (no WAVs of the burst, or no edge twin)')
+        else:
+            say('14 outside the head (IACC <= edge twin + 0.05)', name, 'PASS' if a <= e + 0.05 else 'FAIL',
+                'IACC %.3f, the plain-sight twin on the edge\'s bearing %.3f' % (a, e))
+        if a is not None and b is not None:
+            say('14 (printed) IACC against the source-angle twin', name, 'SKIP', 'IACC %.3f, the source-angle twin %.3f' % (a, b))
+        lt = c.get('lat', {})
+        if lt.get('mix50') is None:
+            say('14 from the corner (lateral within 20 deg)', name, 'SKIP', 'no lateral estimate')
+        else:
+            say('14 from the corner (lateral within 20 deg)', name, 'PASS' if abs(lt['mix50'] - lt['edge']) <= 20 else 'FAIL',
+                'lateral %.1f, the edge %.1f, the source %.1f' % (lt['mix50'], lt['edge'], lt['src']))
+    # 15. no echo boost round a corner: per band the early echo-dry at most the same scene with Corner echoes alone Off
+    #     (--echoref) + 1 dB; the early echo-dry at most -6 dB; and the dry starts no later than the echo
+    E15 = None
+    if echo_label:
+        J15 = json.load(open(os.path.join(HERE, 'results2-%s.json' % echo_label)))
+        E15 = {c['name']: c for c in J15['cases']}
+    for name, c in raised_cases:
+        for b in BANDS:
+            ed = level_db_e(c, b, 'echo', True), level_db_e(c, b, 'dry', True)
+            if None in ed:
+                continue
+            v = ed[0] - ed[1]
+            if E15 and name in E15:
+                r15 = level_db_e(E15[name], b, 'echo', True), level_db_e(E15[name], b, 'dry', True)
+                if None not in r15:
+                    say('15 no corner echo boost (<= Corner echoes Off + 1)', name + ' ' + b, 'PASS' if v <= (r15[0] - r15[1]) + 1.0 else 'FAIL',
+                        'early echo-dry %.1f dB, with Corner echoes Off %.1f dB' % (v, r15[0] - r15[1]))
+            say('15 early echo-dry at most -6 dB', name + ' ' + b, 'PASS' if v <= -6.0 else 'FAIL', 'early echo-dry %.1f dB' % v)
+        st = c.get('stereo', {})
+        if st.get('dry_onset_ms') is not None and st.get('echo_onset_ms') is not None:
+            say('15 the dry first', name, 'PASS' if st['dry_onset_ms'] <= st['echo_onset_ms'] else 'FAIL',
+                'dry starts %.2f ms, echo %.2f ms' % (st['dry_onset_ms'], st['echo_onset_ms']))
+    # 16. the level by one named formula: Maekawa 10 log10(3 + 40 delta / lambda) (ISO 9613-2 with C2 = 40; delta the
+    #     way's extra metres; the bands' middles), no 5 dB floor, spread over the longer way once (20 log10(straight /
+    #     way)): the dry against the clear twin within +-3 dB per band, and never above the clear twin (+0.5).
+    #     (a) the absolute level at the ear, counted: the game's distance fall at the straight distance (Real: d^-0.75 from
+    #     a tile, uwnear_fall, before its far fade) plus that, at most 1/r physics along the WAY (from a tile) plus the
+    #     edge loss, + 1 dB. (b) printed: the original's own level at the straight distance (velocity x (48 - 8 d) / 40,
+    #     the Roland's cube). The way: the edge path's length (uwac_paths, P type 2), else the straight + Y's extra.
+    LAM = {'b300': 343 / 300, 'b2k5': 343 / 2500, 'b12k': 343 / 12000}
+    # (2026-12-01, MCP, written before the rerun) 16 against the clear twin on the EDGE's bearing: against the
+    # source-angle twin a fixed tilt (lows -2.6..-3.7, highs +1.6..+4.6 dB) was the HRTF's own direction difference
+    # (band16.py: against the edge twin it shrinks to -1.3..+0.5); the source twin's figure printed. 16a's distance fall
+    # by the run's curve: MEASURE2_HEAR_CURVE 2 Physics (1/r), else Real (d^-0.75), the harness's model of the game's.
+    hc = (J.get('env') or {}).get('MEASURE2_HEAR_CURVE', '1')
+    for name, c in raised_cases:
+        straight = c['straight']
+        way = None
+        for p in c.get('paths', []):
+            if p['type'] == 2: way = p['length']; break
+        if way is None and c.get('delay'):
+            way = straight + c['delay']['extra_m'] / 2.4
+        if way is None or way <= straight:
+            say('16 level by Maekawa (C2 40) +-3 dB', name, 'SKIP', 'no way length')
+            continue
+        delta = (way - straight) * 2.4
+        etw = (J.get('etwins') or {}).get(name)
+        for b in BANDS:
+            got_src = rel(c, refs[name], b, 'dry', 'dry')
+            got = rel(c, etw, b, 'dry', 'dry') if etw else None
+            if got is None:
+                say('16 level by Maekawa (C2 40) +-3 dB', name + ' ' + b, 'SKIP', 'no edge twin (source twin %s)' % ('%.1f' % got_src if got_src is not None else '-'))
+                continue
+            loss = 10 * math.log10(3 + 40 * delta / LAM[b])
+            want = -loss + 20 * math.log10(straight / way)
+            say('16 level by Maekawa (C2 40) +-3 dB', name + ' ' + b, 'PASS' if abs(got - want) <= 3.0 and got <= 0.5 else 'FAIL',
+                'dry %.1f dB against the edge twin (the source twin %.1f), the formula %.1f dB (way %.2f, straight %.2f tiles)' % (got, got_src, want, way, straight))
+            real = 20 * math.log10(straight ** (-1.0 if hc == '2' else -0.75)) if straight > 1 else 0.0
+            phys = -20 * math.log10(way) - loss if way > 1 else -loss
+            say('16a at the ear no louder than 1/r along the way + 1', name + ' ' + b, 'PASS' if real + got <= phys + 1.0 else 'FAIL',
+                'game %.1f dB re a tile (Real fall %.1f + %.1f), physics %.1f' % (real + got, real, got, phys))
+            f = max(0.0, (48 - 8 * straight) / 40) if straight > 1 else 1.0
+            orig = 60 * math.log10(f) if f > 1e-6 else -120.0
+            say('16b the original at that distance (printed)', name + ' ' + b, 'SKIP', 'original %.1f dB re a tile (no walls), the game %.1f' % (orig, real + got))
 
     n = {k: sum(1 for r in results if r['verdict'] == k and r['counted']) for k in ('PASS', 'FAIL', 'SKIP')}
     print('\n%d PASS, %d FAIL, %d SKIP (counted); %d not counted (later steps)' % (n['PASS'], n['FAIL'], n['SKIP'], sum(1 for r in results if not r['counted'])))

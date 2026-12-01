@@ -162,7 +162,7 @@ void st_set_face(int i)
     strncpy(font_name, want, sizeof font_name - 1), font_name[sizeof font_name - 1] = 0;
     for (int k = 0; k < NSETS; k++) free(sets[k].cov), sets[k].cov = NULL;
 }
-static int size_pct = 100;
+static int size_pct = 80;   /* (the user's, since 2026-12-01) */
 /* the text size as a percentage of the default, kept within 20..300 */
 void st_set_size_pct(int pct) { size_pct = pct < 20 ? 20 : pct > 300 ? 300 : pct; }
 int st_size_pct(void) { return size_pct; }

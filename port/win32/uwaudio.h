@@ -12,6 +12,8 @@ void uwaudio_listener(float x, float y, float z, float yaw);
 /* kind FX_* (| FX_MUTED: nothing; FX_STOP: the game silenced effect fx, so our copy stops); x < 0: at the listener;
    vol the velocity the game gave the note (0..0x7F; -1: the effect's own) */
 void uwaudio_event(int kind, float x, float y, float z, int fx, int vol);
+/* the same, from a critter's step: item its item (-1 none), small 1 for a small, light creature (fxevent.c's) */
+void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int item, int small);
 int  uwaudio_rendered(int fx, int vel);   /* 1 once effect fx is rendered at velocity vel (the checks) */
 void uwaudio_shutdown(void);
 void uwaudio_game_dir(const char *dir);   /* the game's own folder (its SOUND\), before uwaudio_init: read when data\sound is not there */
@@ -65,4 +67,6 @@ int uwaudio_step_sets(int row);
 const char *uwaudio_step_set_name(int row, int v);
 const char *uwaudio_step_key(int row);
 
+/* (2026-12-01) the echo feed's mix time, its last second's mean in % of a block (-1: none yet) */
+int uwaudio_mix_pct(void);
 #endif

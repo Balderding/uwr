@@ -47,8 +47,15 @@ rep('''                    for (int c = 0; c < S.och; c++)
                     if (!M_mute_paths)
                     for (int c = 0; c < S.och; c++)
                         for (int k = 0; k < UWST_FRAME; k++) S.dry[c][k] += S.pbin.data[c][k] * (g0 + dg * (float)k);''')
-rep('''            p_iplSourceGetOutputs(by_ear ? S.ear : e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);''',
-    '''            if (by_ear) M_by_ear_blocks++; else M_own_blocks++;
+if 'S.earfx' in s:   # (2026-12-01, the by_ear sharing bug's fix: the by_ear slots summed into the listener's own effect)
+    rep('''                ear_n++;                         /* (its own effect untouched until its own response: e->applied 0) */''',
+        '''                ear_n++, M_by_ear_blocks++;      /* (its own effect untouched until its own response: e->applied 0) */''')
+    rep('''            p_iplSourceGetOutputs(e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);''',
+        '''            M_own_blocks++;
+            p_iplSourceGetOutputs(e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);''')
+else:
+    rep('''            p_iplSourceGetOutputs(by_ear ? S.ear : e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);''',
+        '''            if (by_ear) M_by_ear_blocks++; else M_own_blocks++;
             p_iplSourceGetOutputs(by_ear ? S.ear : e->src, IPL_SIMULATIONFLAGS_REFLECTIONS, &out);''')
 rep('            if (!out.reflections.ir) continue;', '            if (!out.reflections.ir) { M_ir_null++; continue; }')
 # the echo's feed gains

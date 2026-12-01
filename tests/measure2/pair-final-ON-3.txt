@@ -1,0 +1,20 @@
+PAIR   render 1 of A alone: A   -17.66 dB, B   -57.86 dB
+PAIR   render 2 of A alone: A   -17.65 dB, B   -57.85 dB
+PAIR   render 3 of A alone: A   -17.71 dB, B   -57.86 dB
+PAIR A alone   scene clear lat 3: A (300 Hz band)   -17.67 dB, B (2.5 kHz band)   -57.86 dB; by-ear slot-blocks 3, own 9
+PAIR   render 1 of B alone: A   -69.13 dB, B   -31.47 dB
+PAIR   render 2 of B alone: A   -69.12 dB, B   -31.47 dB
+PAIR   render 3 of B alone: A   -69.13 dB, B   -31.48 dB
+PAIR B alone   scene clear lat 3: A (300 Hz band)   -69.13 dB, B (2.5 kHz band)   -31.47 dB; by-ear slot-blocks 3, own 9
+PAIR   render 1 of A then B: A   -16.20 dB, B   -29.91 dB
+PAIR   render 2 of A then B: A   -15.88 dB, B   -29.49 dB
+PAIR   render 3 of A then B: A   -15.93 dB, B   -29.57 dB
+PAIR A then B  scene clear lat 3: A (300 Hz band)   -16.00 dB, B (2.5 kHz band)   -29.65 dB; by-ear slot-blocks 6, own 18
+PAIR   render 1 of B then A: A   -15.99 dB, B   -29.57 dB
+PAIR   render 2 of B then A: A   -15.90 dB, B   -29.52 dB
+PAIR   render 3 of B then A: A   -15.98 dB, B   -29.67 dB
+PAIR B then A  scene clear lat 3: A (300 Hz band)   -15.96 dB, B (2.5 kHz band)   -29.59 dB; by-ear slot-blocks 6, own 18
+PAIR A then B against alone: A +1.67 dB, B +1.82 dB (mark: both within 3 dB): PASS
+PAIR B then A against alone: A +1.72 dB, B +1.88 dB (mark: both within 3 dB): PASS
+PAIR result PASS
+Initialized Embree v4.04.00.
