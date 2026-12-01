@@ -9,7 +9,7 @@ time, analyses the stereo WAVs (ITD by GCC-PHAT, ILD, the early part's direction
   python -I X:/uwr/work/steps/measure/run2.py LABEL [--old OLDLABEL] [--only SCENE,...]
      --old: an old harness's results-<OLDLABEL>.json (measure.c, run.py) to compare the five old scenes with
             (cornon3 as it comes; give "none" to skip)
-     --only: scene numbers, "cpu" and (step 4) "sweep", comma separated
+     --only: scene numbers, "cpu", (step 4) "sweep", (step 4.D(b)) "reach" and (step 5) "glide", comma separated
   The environment passes through (MEASURE_CORNER_OFF=1 etc.); UWPORT_OFFSCREEN=1 is always set.
 Plain Python (no numpy here): the FFT is written out below."""
 import cmath, json, math, os, struct, subprocess, sys
@@ -77,6 +77,9 @@ def parse(text):
                              el=float(t[k('el') + 1]), heard=f3('heard'), waypoint=f3('waypoint'), raised=int(t[k('raised') + 1]),
                              ours=f3('ours'), occ=float(t[k('occ') + 1]), trans=f3('trans'), de=f3('de'), paths=int(t[k('paths') + 1]),
                              share=float(t[k('share') + 1]), eq=f3('eq'), eg=f3('eg'))
+        elif t[0] == 'Y':   # (step 5) the delay handed for the way the sound takes, and that way's extra metres
+            k = t.index
+            case['delay'] = dict(ms=float(t[k('delay_ms') + 1]), extra_m=float(t[k('extra_m') + 1]))
         elif t[0] == 'S':   # (step 4) the shut door's slot, from the scene's geometry
             k = t.index
             case['slot'] = dict(at=[float(x) for x in t[k('slot') + 1:k('slot') + 4]], az=float(t[k('az') + 1]), el=float(t[k('el') + 1]))
@@ -416,6 +419,25 @@ def main():
                 cpu[key].update(paths_compared=int(t[4]), topo_changes=int(t[6]), same_topo_paths=int(t[8]), id_changes=int(t[10]),
                                    id_change_lines=[l for l in err.splitlines() if l.startswith('id change')][:20])
             print('done cpu', key, cpu[key], flush=True)
+    # (step 5) the delay's glide: a 1 kHz tone, its delay 0 -> 20 ms -> 5 ms (measure2.c glide_test)
+    glide = {}
+    if not only or 'glide' in only:
+        out, _, _ = run(['glide'], {}, outdir)
+        t = [l.split() for l in out.splitlines() if l.startswith('GLIDE ')]
+        if t:
+            t = t[0]
+            glide = dict(f_dev_pct=float(t[2]), click_ratio=float(t[4]), end_ms=float(t[6]), target_ms=float(t[8]), settle_s=float(t[10]))
+        print('done glide', glide, flush=True)
+    # (step 4.D(b)) the reach's edge: the rat walking out, pacing at it, and back; the row on, and Off
+    reach = {}
+    if not only or 'reach' in only:
+        for key, de in (('on', {}), ('off', {'MEASURE2_REACH_FADE_OFF': '1'})):
+            out, _, _ = run(['reach'], de, outdir)
+            t = [l.split() for l in out.splitlines() if l.startswith('REACH ')]
+            if t:
+                t = t[0]
+                reach[key] = dict(gone=int(t[4]), back=int(t[6]), gone_pacing=int(t[8]), back_pacing=int(t[10]), worst_step_db=float(t[12]), ticks=int(t[14]))
+            print('done reach', key, reach.get(key), flush=True)
     envs = ', '.join('%s=%s' % (k, v) for k, v in sorted(os.environ.items()) if k.startswith('MEASURE'))
     md = '# Harness 2 results: %s\n\nEnvironment: %s\n\n' % (label, envs or 'as it comes (no MEASURE_ switches)')
     md += ('Levels: dB against the reference\'s both-mix (the old clear line at the same distance for the five old scenes, '
@@ -473,7 +495,7 @@ def main():
     open(os.path.join(HERE, 'results2-%s.txt' % label), 'w').write(raw)
     json.dump(dict(label=label, env={k: v for k, v in os.environ.items() if k.startswith('MEASURE')}, k_itd=k_itd,
                    cases=cases, refs={k: v['name'] for k, v in refs.items() if v}, twins=twins, old=old if oldj else None,
-                   old_compare=cmp, cpu=cpu, sweep=sweep, sweep_ref=sweep_ref), open(os.path.join(HERE, 'results2-%s.json' % label), 'w'), indent=1)
+                   old_compare=cmp, cpu=cpu, sweep=sweep, sweep_ref=sweep_ref, reach=reach, glide=glide), open(os.path.join(HERE, 'results2-%s.json' % label), 'w'), indent=1)
     open(os.path.join(HERE, 'results2-%s.md' % label), 'w').write(md)
     print(md)
 

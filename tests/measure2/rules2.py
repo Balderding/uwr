@@ -26,6 +26,31 @@ AF2859C_PLANK = {'b300': -20.5, 'b2k5': -26.1, 'b12k': -32.2}
 results, counted_fail = [], 0
 
 
+# (2026-12-01, rule 10 by band) the sweep's geometry (measure2.c scene 13, acoustics_tile_m 2.4; uwacoustic.c door_point,
+# DOOR_LEFT / DOOR_RIGHT): in plan view, metres, the door's plane x 0, the rat 2 m behind it and the listener 2 m in
+# front, the door tile's face on the rat's side half a tile (1.2 m) behind the plane, its corners at z +-1.2 (the
+# tiles beside it rock), the slot 0.23 tile (0.552 m) either side of the door's middle; the rat d tiles across.
+SWEEP_TM, SWEEP_LAM = 2.4, [343 / 300, 343 / 2500, 343 / 12000]
+
+
+def knife_db(d):
+    """A point source's loss by band at the sweep's position d (tiles), by ITU-R P.526's knife edge, J(v) = 6.9 + 20
+    log10(sqrt((v - 0.1)^2 + 1) + v - 0.1), v = +-sqrt(4 delta / lambda) (negative while the rat still sees past the
+    jamb's corner): continuous, 6 dB at the shadow line, nothing far in sight. delta: the way round the corner to the
+    slot against the straight line to it."""
+    sx, sz = -2.0, d * SWEEP_TM
+    cz = max(-0.552, min(0.552, sz * 0.5))
+    zf = sz + (cz - sz) * 0.4
+    ez = 1.2 if sz >= 0 else -1.2
+    dl = math.hypot(-1.2 - sx, ez - sz) + math.hypot(1.2, cz - ez) - math.hypot(sx, cz - sz)
+    sign = 1 if abs(zf) > 1.2 else -1
+    out = []
+    for lam in SWEEP_LAM:
+        v = sign * math.sqrt(4 * dl / lam)
+        out.append(0.0 if v <= -0.78 else 6.9 + 20 * math.log10(math.sqrt((v - 0.1) ** 2 + 1) + v - 0.1))
+    return out
+
+
 def db(x):
     return 10 * math.log10(x) if x > 1e-30 else -300.0
 
@@ -243,7 +268,25 @@ def main():
                 dd = abs(lv[i + 1][k] - lv[i][k])
                 if dd > worst:
                     worst, wat = dd, '%s %s between %g and %g (%.1f, %.1f)' % (k[0], k[1], cs[i]['d'], cs[i + 1]['d'], lv[i][k], lv[i + 1][k])
-        say('10 sweep: no cliff (6 dB)', 'sweep_' + door, 'PASS' if worst <= 6.0 else 'FAIL', 'worst step %.1f dB: %s' % (worst, wat))
+        # (2026-12-01, MCP's yes, before 4.D(a)'s variant was chosen) by band: 6 dB in every band could not be met by any
+        # model, as a point source behind the jamb loses 5.1 / 9.7 / 13.5 dB (300 Hz / 2.5 kHz / 12 kHz) in the
+        # quarter square past the shadow line by the knife edge's physics (knife_db; an eighth: 2.7 / 6.8 / 13.5).
+        # The limit: the point source's own worst step at the sweep's spacing, + 1 dB, and 6 dB at least. The 6 dB
+        # line is still printed, not counted
+        say('10 sweep: no cliff (6 dB, until 2026-12-01)', 'sweep_' + door, 'SKIP', 'worst step %.1f dB: %s' % (worst, wat))
+        ds = [c['d'] for c in cs]
+        ph = [knife_db(d) for d in ds]
+        for bi, b in enumerate(BANDS):
+            pw = max([abs(ph[i + 1][bi] - ph[i][bi]) for i in range(len(ds) - 1)] or [0])
+            lim = max(6.0, pw + 1.0)
+            wb, wbat = 0.0, ''
+            for i in range(len(cs) - 1):
+                for w in ('dry', 'both'):
+                    dd = abs(lv[i + 1][(w, b)] - lv[i][(w, b)])
+                    if dd > wb:
+                        wb, wbat = dd, '%s between %g and %g (%.1f, %.1f)' % (w, ds[i], ds[i + 1], lv[i][(w, b)], lv[i + 1][(w, b)])
+            say('10 sweep: no cliff past physics (by band)', 'sweep_' + door + ' ' + b, 'PASS' if wb <= lim else 'FAIL',
+                'worst step %.1f dB, limit %.1f (a point source %.1f, + 1, 6 at least): %s' % (wb, lim, pw, wbat))
         mid = [i for i, c in enumerate(cs) if abs(c['d']) < 1e-6]
         if not mid:
             say('10 sweep: none over in line +1', 'sweep_' + door, 'SKIP', 'no in-line position')
@@ -315,6 +358,78 @@ def main():
         if v:
             say('9 CPU worst tick at most 1 ms', '%s sources' % n, 'PASS' if v['worst_ms'] <= 1.0 else 'FAIL',
                 'worst %.3f ms, mean %.3f ms, %d taut misses (%d in the worst tick)' % (v['worst_ms'], v['mean_ms'], v['misses'], v['worst_misses']))
+
+    # 12. (step 4.D(b), written before its suite run) the reach's edge (measure2.c reach_test): with the row on the rat
+    #     walking out past the reach and back is gone once and back once, never while it paces across the edge
+    #     (hysteresis: no flicker), and no two 10 ms frames while it is heard more than 2 dB apart (the fade's last cut
+    #     from 40 dB under its start apart). The row Off is printed beside it, as before (not counted)
+    R = J.get('reach') or {}
+    if R.get('on'):
+        v = R['on']
+        ok = v['gone'] == 1 and v['back'] == 1 and v['gone_pacing'] == 0 and v['back_pacing'] == 0 and v['worst_step_db'] <= 2.0
+        say('12 reach edge: no flicker, a fade', 'reach on', 'PASS' if ok else 'FAIL',
+            'gone %d, back %d (while pacing %d / %d), worst frame step %.2f dB' % (v['gone'], v['back'], v['gone_pacing'], v['back_pacing'], v['worst_step_db']))
+    if R.get('off'):
+        v = R['off']
+        say('12 reach edge: no flicker, a fade', 'reach off (as before)', 'SKIP',
+            'gone %d, back %d (while pacing %d / %d), worst frame step %.2f dB' % (v['gone'], v['back'], v['gone_pacing'], v['back_pacing'], v['worst_step_db']))
+
+    # 13. (step 5, "Sound takes its time", written before its code) a sound along a longer way arrives later by the way's
+    #     extra length / 343 m/s, relative to the straight line (one voice: no lag behind the picture otherwise).
+    #     (a) handed: in the scenes round upright edges (lcorner, wide: one; doorside: three, since 2026-12-01) the delay
+    #         handed is that way's extra by the scene's own geometry (the source to the edge to the listener, unfolded about the upright edge,
+    #         against the straight line; tiles of 2.4 m) within 0.5 ms; elsewhere printed (SKIP).
+    #     (b) heard: with --ref the run with the row Off, each case whose delay is 1 ms or more has its burst's dry onset
+    #         later by the delay handed, within 0.5 ms.
+    #     (c) the glide (measure2.c glide_test): a steady 1 kHz tone whose delay jumps 0 -> 20 ms -> 5 ms: its pitch
+    #         never off by more than 1.2 % (20 cents), no click (the largest second difference of the samples at most 1.5
+    #         times the steady tone's), and the delay reaches its target (within 0.1 ms) in at most 3 s.
+    REF = None
+    if ref_label:
+        R13 = json.load(open(os.path.join(HERE, 'results2-%s.json' % ref_label)))
+        REF = {c['name']: c for c in R13['cases']}
+    for c in cases.values():
+        dl = c.get('delay')
+        if not dl:
+            continue
+        name = c['name']
+        # (2026-12-01, MCP's decision (a), written before the rerun) doorside's way bends three times, not once: round
+        # the wall's corner on the source's side (16, 15), under the open door's frame at its plane (16.5, 14.75: the
+        # frame's opening z 14.25-14.75) and round the corner on the listener's side (17, 15); the single-edge reference
+        # (7.63 ms at 1.5) left out the first two. Its reference is now that three-bend way (unfolded about the upright
+        # edges as the others); the tolerance stays 0.5 ms
+        if c['scene'] in (5, 10, 11) and not c['twin']:
+            s, e, l = c['src'], c['edge'], c['lis']
+            if c['scene'] == 11:
+                pts = [(s[0], s[2]), (16.0, 15.0), (16.5, 14.75), (17.0, 15.0), (l[0], l[2])]
+                plan_len = sum(math.hypot(pts[i + 1][0] - pts[i][0], pts[i + 1][1] - pts[i][1]) for i in range(len(pts) - 1))
+                way = math.hypot(plan_len, s[1] - l[1])
+            else:
+                a = math.hypot(s[0] - e[0], s[2] - e[2]); b = math.hypot(e[0] - l[0], e[2] - l[2])
+                way = math.hypot(a + b, s[1] - l[1])
+            want = (way - c['straight']) * 2.4 / 343.0 * 1000.0
+            say('13 delay handed = the way\'s extra / 343', name, 'PASS' if abs(dl['ms'] - want) <= 0.5 else 'FAIL',
+                'handed %.2f ms (extra %.2f m), the edge way by the geometry %.2f ms' % (dl['ms'], dl['extra_m'], want))
+        elif dl['ms'] > 0:
+            say('13 delay handed = the way\'s extra / 343', name, 'SKIP', 'handed %.2f ms (extra %.2f m), no single-edge geometry to hold it to' % (dl['ms'], dl['extra_m']))
+        if REF and dl['ms'] >= 1.0:
+            rc = REF.get(name)
+            try:
+                on_ms, off_ms = c['E']['burst']['dry']['onset'], rc['E']['burst']['dry']['onset']
+            except (KeyError, TypeError):
+                say('13 delay heard in the onset', name, 'SKIP', 'no burst onset in both runs')
+                continue
+            if on_ms < 0 or off_ms < 0:
+                say('13 delay heard in the onset', name, 'SKIP', 'no onset found (silent)')
+                continue
+            dd = on_ms - off_ms
+            say('13 delay heard in the onset', name, 'PASS' if abs(dd - dl['ms']) <= 0.5 else 'FAIL',
+                'onset later by %.2f ms, handed %.2f ms' % (dd, dl['ms']))
+    G = J.get('glide') or {}
+    if G:
+        ok = G['f_dev_pct'] <= 1.2 and G['click_ratio'] <= 1.5 and abs(G['end_ms'] - G['target_ms']) <= 0.1 and G['settle_s'] <= 3.0
+        say('13 the delay glides: no pitch jump, no click', 'glide', 'PASS' if ok else 'FAIL',
+            'pitch off at most %.2f %%, click ratio %.2f, delay %.2f ms of %.2f, settled in %.2f s' % (G['f_dev_pct'], G['click_ratio'], G['end_ms'], G['target_ms'], G['settle_s']))
 
     n = {k: sum(1 for r in results if r['verdict'] == k and r['counted']) for k in ('PASS', 'FAIL', 'SKIP')}
     print('\n%d PASS, %d FAIL, %d SKIP (counted); %d not counted (later steps)' % (n['PASS'], n['FAIL'], n['SKIP'], sum(1 for r in results if not r['counted'])))

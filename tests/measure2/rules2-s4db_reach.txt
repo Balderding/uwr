@@ -1,0 +1,7 @@
+rules2.py on results2-s4db_reach.json (no MEASURE_ switches)
+
+SKIP 1 old harness, dry within 0.2      -                  no old harness json in this run
+PASS 12 reach edge: no flicker, a fade  reach on           gone 1, back 1 (while pacing 0 / 0), worst frame step 1.62 dB
+SKIP 12 reach edge: no flicker, a fade  reach off (as before) gone 6, back 6 (while pacing 5 / 5), worst frame step 108.34 dB
+
+1 PASS, 0 FAIL, 2 SKIP (counted); 0 not counted (later steps)

@@ -720,6 +720,8 @@ static int seen_past_leaves(const float a[3], const float b[3])
     return 0;
 }
 static int seen_leaves;   /* (step 4) 1 while the way through shut doors is pulled: a leaf hides nothing then */
+#define TAUT_REST 1e-4f   /* (tiles) a pulled point that moves less in a round is at rest (taut_pull, way_tighten) */
+static float dist3(const float a[3], const float b[3]);
 static int seen_from(const float a[3], const float b[3], int stx, int stz)
 {
     float g[3];
@@ -754,8 +756,12 @@ static float taut_pull(const float from[3], const float to[3], int st, int lt, f
         i = j;
     }
     /* pulled tight: each point moved toward its neighbours' middle, as far as both still see it (halving 8 times),
-       16 rounds: the points come to rest on the edges the way bends round */
-    for (int round = 0; round < 16; round++)
+       16 rounds: the points come to rest on the edges the way bends round. (2026-12-01, rule 9 of the harness: the
+       CPU) a round that moved no point more than TAUT_REST is the last: the points are at rest, and the rounds left
+       would move them less (each round 2 rays x 8 halvings a point; 16 sources round a corner spent 0.29 ms a tick
+       here) */
+    for (int round = 0, moved = 1; round < 16 && moved; round++) {
+        moved = 0;
         for (int k = 1; k < m - 1; k++) {
             const float *a = q[k - 1], *b = q[k + 1];
             float tgt[3] = {0.5f * (a[0] + b[0]), 0.5f * (a[1] + b[1]), 0.5f * (a[2] + b[2])}, lo = 0, hi = 1, best[3];
@@ -766,8 +772,10 @@ static float taut_pull(const float from[3], const float to[3], int st, int lt, f
                 if (seen_from(a, v, sx, sz) && seen_from(v, b, sx, sz)) lo = s, memcpy(best, v, sizeof best);
                 else hi = s;
             }
+            if (dist3(q[k], best) > TAUT_REST) moved = 1;
             memcpy(q[k], best, sizeof best);
         }
+    }
     float len = 0, dx = to[0] - from[0], dy = to[1] - from[1], dz = to[2] - from[2];
     for (int k = 1; k < m; k++) {
         float d[3] = {q[k][0] - q[k - 1][0], q[k][1] - q[k - 1][1], q[k][2] - q[k - 1][2]};
@@ -793,6 +801,7 @@ static float taut_pull(const float from[3], const float to[3], int st, int lt, f
    left out (taut_bends; bn -1 until asked) */
 static struct {
     int key[6]; unsigned gen, fill; float extra; int n; float pts[TAUT_PTS][3]; int sel, bn; float bq[TAUT_PTS][3];
+    float tex;   /* (step 5) the way made exact's extra length (tiles; -1 not yet: taut_exact) */
 } taut_cache[TAUT_CACHE];
 static unsigned taut_fills;   /* (each slot's filling numbered; nothing reads it since edge_memo is kept by tiles) */
 static int taut_slot(const float from[3], const float to[3], int st, int lt)
@@ -809,7 +818,7 @@ static int taut_slot(const float from[3], const float to[3], int st, int lt)
     float e = taut_pull(from, to, st, lt, taut_cache[slot].pts, &taut_cache[slot].n);
     seen_leaves = 0;
     memcpy(taut_cache[slot].key, key, sizeof key), taut_cache[slot].gen = level_gen + 1, taut_cache[slot].extra = e;
-    taut_cache[slot].fill = ++taut_fills, taut_cache[slot].sel = way_sel, taut_cache[slot].bn = -1;
+    taut_cache[slot].fill = ++taut_fills, taut_cache[slot].sel = way_sel, taut_cache[slot].bn = -1, taut_cache[slot].tex = -1.0f;
     return slot;
 }
 static int taut_on = 1;   /* (acoustics_corner_taut: 0 the walked way's length, as before) */
@@ -829,6 +838,19 @@ static const float LAMBDA_M[3] = {343.0f / 300.0f, 343.0f / 2500.0f, 343.0f / 12
    shadow line). Never louder than the whole way's one barrier, as before; a way of one barrier as before exactly. */
 static int bend_each;
 void uwac_bend_each(int on) { bend_each = on != 0; }
+/* (2026-12-01, step 4.D(a) of work\steps\PLAN-rays-paths.md, "Soft shadow edge", acoustics_soft_edge: door_way's
+   jamb test, below) */
+static int soft_edge = 1;
+void uwac_soft_edge(int on) { soft_edge = on != 0; }
+/* a barrier's loss in dB for a way delta_m metres longer than the straight line, band b: Maekawa's 10 * log10(3 +
+   20 N), N = 2 delta / the wavelength. (4.D(a) tried 10 * log10(1 + 20 N), 0 at the shadow line: it made sounds by
+   an edge up to 1.3 dB louder than step 4 and moved every corner; the jamb test alone took the doorway's steps from
+   5.2 / 7.2 / 8.6 to 3.2 / 5.9 / 7.8 dB an eighth of a square, never louder: work\steps\measure results2-s4da_*) */
+static float barrier_db(float delta_m, int b)
+{
+    float n = 2.0f * (delta_m > 0 ? delta_m : 0) / LAMBDA_M[b];
+    return 10.0f * log10f(3.0f + 20.0f * n);
+}
 /* the merge distance (tiles): bends within this of a barrier's first bend are that one barrier. 1.5 tiles (3.6 m) is
    more than a wall's thickness: it also takes in the pulled way's stray points round one corner, and a one-square jog
    (two real corners) counts as one barrier here, by Maekawa's C2 = 40 term with no ISO two-edge C3 (the review of
@@ -876,7 +898,8 @@ static int way_tighten(float (*q)[3], int m, int *fixed, int stx, int stz)
             }
             if (bi >= 0) memcpy(q[k], e[bi], sizeof q[0]), snapped[k] = 1;
         }
-        for (int r = 0; r < 4; r++)
+        for (int r = 0, moved = 1; r < 4 && moved; r++) {   /* (as taut_pull: at rest, the last round) */
+            moved = 0;
             for (int k = 1; k < m - 1; k++) {
                 if (k == *fixed || snapped[k]) continue;
                 const float *a = q[k - 1], *b = q[k + 1];
@@ -888,8 +911,10 @@ static int way_tighten(float (*q)[3], int m, int *fixed, int stx, int stz)
                     if (open_air(v) && seen_from(a, v, stx, stz) && seen_from(v, b, stx, stz)) lo = s, memcpy(best, v, sizeof best);
                     else hi = s;
                 }
+                if (dist3(q[k], best) > TAUT_REST) moved = 1;
                 memcpy(q[k], best, sizeof best);
             }
+        }
     }
     return way_drop(q, m, fixed, stx, stz);
 }
@@ -907,6 +932,34 @@ static int taut_bends(int slot, int stx, int stz)
     seen_leaves = 0;
     return taut_cache[slot].bn = m;
 }
+/* (2026-12-01, step 5) the extra length (tiles) of a cache slot's way made exact: taut_pull's 16 rounds leave its
+   bends up to 0.1 tile off their corners (the harness's L-corner: 1.04 tiles extra, the corner's own 0.86: 1.4 ms
+   too late), so for the delay the way is put on its rock corners (way_drop, way_tighten, as taut_bends) once a slot */
+static float taut_exact(int slot, int stx, int stz)
+{
+    if (taut_cache[slot].tex >= 0) return taut_cache[slot].tex;
+    int m = taut_cache[slot].n, none = -1;
+    float q[TAUT_PTS + 2][3], len = 0;
+    memcpy(q, taut_cache[slot].pts, sizeof q[0] * (size_t)m);
+    seen_leaves = taut_cache[slot].sel;
+    m = way_drop(q, m, &none, stx, stz);
+    if (m >= 3) m = way_tighten(q, m, &none, stx, stz);
+    seen_leaves = 0;
+    /* (MCP, 2026-12-01) the length through the true corners: each bend moved onto the quarter-grid point it rests by
+       (a rock corner, a door frame's jamb in its plane) when within 0.08 tile, as door_way's side test does; the way
+       for the levels and the direction keeps its points 0.05 into the open (edge_points) */
+    for (int k = 1; k < m - 1; k++) {
+        float gx = floorf(q[k][0] * 4.0f + 0.5f) * 0.25f, gz = floorf(q[k][2] * 4.0f + 0.5f) * 0.25f;
+        if (fabsf(q[k][0] - gx) < 0.08f && fabsf(q[k][2] - gz) < 0.08f) q[k][0] = gx, q[k][2] = gz;
+    }
+    for (int k = 1; k < m; k++) len += dist3(q[k - 1], q[k]);
+    float ex = m >= 2 ? len - dist3(q[0], q[m - 1]) : 0;
+    if (ex < 0) ex = 0;
+    if (ex > taut_cache[slot].extra) ex = taut_cache[slot].extra;   /* (never longer than the pulled way) */
+    return taut_cache[slot].tex = ex;
+}
+static int way_exact;   /* (step 5) 1: uwac_heard_extra_m by the way made exact (the delay row on) */
+void uwac_way_exact(int on) { way_exact = on != 0; }
 /* the gain by band of a way of m points (tiles) bending round its barriers one after another, as above, without the
    spread (*len: the way's length, tiles); the number of barriers */
 static int bends_loss(const float (*q)[3], int m, float g[3], float *len)
@@ -923,7 +976,7 @@ static int bends_loss(const float (*q)[3], int m, float g[3], float *len)
         float delta = (legs - dist3(q[i - 1], q[j + 1])) * tile_m_;
         if (delta < 0) delta = 0;
         for (int b = 0; b < 3; b++) {
-            float db = 10.0f * log10f(3.0f + 20.0f * 2.0f * delta / LAMBDA_M[b]) - WEDGE_DB;
+            float db = barrier_db(delta, b) - WEDGE_DB;
             a[b] += db < 5.0f ? 5.0f : db;
         }
         nb++, i = j + 1;
@@ -931,8 +984,14 @@ static int bends_loss(const float (*q)[3], int m, float g[3], float *len)
     for (int b = 0; b < 3; b++) g[b] = powf(10.0f, -a[b] / 20.0f);
     return nb;
 }
+/* (2026-12-01, step 5 of work\steps\PLAN-rays-paths.md, "Sound takes its time") the extra metres of the way last
+   handed out: uwac_path_round's (pr_), door_way's (dw_), and the one uwac_round_from / uwac_door_hear gave the caller
+   (heard_: 0 for the straight line, through a door's leaf too) */
+static float pr_extra_m, dw_extra_m, heard_extra_m;
+float uwac_heard_extra_m(void) { return heard_extra_m; }
 int uwac_path_round(const float from[3], const float to[3], float gain[3])
 {
+    pr_extra_m = 0;
     int raised = 0;
     uwac_path(from, to, gain);
     if (gain[1] >= 0.5f) return 0;
@@ -956,13 +1015,18 @@ int uwac_path_round(const float from[3], const float to[3], float gain[3])
         int nb = bend_each && slot >= 0 && taut_cache[slot].extra >= 0 && bends_loss((const float (*)[3])taut_cache[slot].pts, taut_cache[slot].n, each, &wl) >= 2 ?
                  bends_loss((const float (*)[3])taut_cache[slot].bq, taut_bends(slot, st % N, st / N), each, &wl) : 0;
         for (int b = 0; b < 3; b++) {
-            float nf = 2.0f * extra / LAMBDA_M[b], k = powf(10.0f, -10.0f * log10f(3.0f + 20.0f * nf) / 20.0f);
+            float k = powf(10.0f, -barrier_db(extra, b) / 20.0f);
             if (straight > 0.01f) k *= straight / (straight + extra);
             if (nb >= 2 && straight > 0.01f) {
                 float ke = each[b] * straight / (straight + extra);
                 if (ke < k) k = ke;
             }
             if (k > gain[b] + 1e-3f) gain[b] = k, raised = 1;
+        }
+        pr_extra_m = raised ? extra : 0;
+        if (raised && way_exact && slot >= 0 && taut_cache[slot].extra >= 0) {   /* (step 5: the delay by the way made exact) */
+            float te = taut_exact(slot, st % N, st / N) * tile_m_;
+            if (te < pr_extra_m) pr_extra_m = te;
         }
         return raised;
     }
@@ -971,6 +1035,7 @@ int uwac_path_round(const float from[3], const float to[3], float gain[3])
         float k = (open_none ? OLD_K[b] : open_g[b]) * (1.0f - d / ROUND_REACH);
         if (k > gain[b] + 1e-3f) gain[b] = k, raised = 1;
     }
+    pr_extra_m = raised ? d * tile_m_ : 0;
     return raised;
 }
 
@@ -1136,7 +1201,9 @@ int uwac_paths(const float from[3], const float to[3], UwaPath *out, int max) { 
 static struct { int st, lt; unsigned gen; int ok; float at[3]; } edge_memo[EDGE_MEMO];
 int uwac_round_from(const float from[3], const float to[3], float g[3], float wp[3], int mode)
 {
+    heard_extra_m = 0;
     if (!uwac_path_round(from, to, g)) return 0;
+    heard_extra_m = pr_extra_m;
     if (mode >= 2) {
         int st, lt;
         if (way_ends(from, to, &st, &lt) && way_cost[st] < WAY_NONE) {
@@ -1208,7 +1275,7 @@ static int on_door_plane(const UwaDoor *d, const float p[3])
 /* the whole way's one barrier, as round a corner before: Maekawa by the way's extra length ex_m (metres), by band */
 static void one_barrier(float ex_m, float g[3])
 {
-    for (int b = 0; b < 3; b++) g[b] = powf(10.0f, -10.0f * log10f(3.0f + 20.0f * 2.0f * (ex_m > 0 ? ex_m : 0) / LAMBDA_M[b]) / 20.0f);
+    for (int b = 0; b < 3; b++) g[b] = powf(10.0f, -barrier_db(ex_m, b) / 20.0f);
 }
 /* (the review of step 4) the way through shut doors kept by the two ends' TILES and the level's generation, as
    edge_memo (step 3): the work below (a pulled way on field [1], made exact, hundreds to thousands of rays) ran again
@@ -1331,13 +1398,49 @@ static int door_way(const float c[3], const float to[3], int gap, float g[3])
                 cside = (s[0] - c[0]) * (ez - c[2]) - (s[2] - c[2]) * (ex - c[0]);
                 csees = seen_from(c, s, st % N, st / N);
             }
+            /* (2026-12-01, step 4.D(a), Soft shadow edge) the slot in sight of the centre (no bend before it): until
+               now every point of the ball counted as seeing it, and the ball was weighed against an edge only once
+               the centre had gone behind the jamb, so half the ball went into shadow at one step (the harness's
+               sweep: 8 dB at 12 kHz in an eighth of a square). Now each point is tested against the door tile's
+               jambs on the source's side (its face's corners, where the tile beside it is rock): a line to the slot
+               crossing that face outside the tile bends round the corner, at the same barrier as behind it. No ray
+               spent: the corners are the grid's */
+            int jamb = 0, jspan = 0, jrock[2] = {0, 0};
+            float jface = 0;
+            if (soft_edge && at == 1) {
+                const UwaDoor *d = &doors[wd - 1];
+                jspan = (d->heading & 2) == 0;
+                float plane = jspan ? (float)d->tz + 0.5f : (float)d->tx + 0.5f, pc = jspan ? c[2] : c[0];
+                jface = plane + (pc > plane ? 0.5f : -0.5f);
+                for (int e = 0; e < 2; e++) {
+                    const UwaTile *nt = jspan ? tile_at(d->tx + (e ? 1 : -1), d->tz) : tile_at(d->tx, d->tz + (e ? 1 : -1));
+                    jrock[e] = !nt || nt->type == UWAT_SOLID;
+                }
+                jamb = jrock[0] || jrock[1];
+            }
             for (int k = -1; k < RAYS_BALL; k++) {
                 float p[TAUT_PTS + 1][3], ga[3], la, one[3];
                 memcpy(p, q, sizeof q[0] * (size_t)(at + 1));
                 if (k >= 0) ball_point(c, k, p[0]);
                 if (k >= 0 && !open_air(p[0])) continue;
                 int pm = at + 1, sees;
-                if (pm <= 2) sees = 0;
+                if (jamb) {
+                    const UwaDoor *d = &doors[wd - 1];
+                    const float *sl = q[at];
+                    float pd = jspan ? p[0][2] : p[0][0], sd = jspan ? sl[2] : sl[0];
+                    float f = fabsf(sd - pd) > 1e-6f ? (jface - pd) / (sd - pd) : -1.0f;
+                    sees = 0;
+                    if (f > 0 && f < 1) {
+                        float u = (jspan ? p[0][0] + (sl[0] - p[0][0]) * f - (float)d->tx : p[0][2] + (sl[2] - p[0][2]) * f - (float)d->tz);
+                        int side = u < 0 ? 0 : u > 1 ? 1 : -1;
+                        if (side >= 0 && jrock[side]) {   /* (round that corner) */
+                            float ey = p[0][1] + (sl[1] - p[0][1]) * f;
+                            p[1][0] = jspan ? (float)d->tx + (float)side : jface, p[1][1] = ey;
+                            p[1][2] = jspan ? jface : (float)d->tz + (float)side;
+                            memcpy(p[2], sl, sizeof p[0]), pm = 3;
+                        }
+                    }
+                } else if (pm <= 2) sees = 0;
                 else if (at == 2) {
                     const float *s = q[at];
                     float side = (s[0] - p[0][0]) * (ez - p[0][2]) - (s[2] - p[0][2]) * (ex - p[0][0]);
@@ -1348,6 +1451,7 @@ static int door_way(const float c[3], const float to[3], int gap, float g[3])
                 /* (the one barrier: the extra length on either side of the slot, against the straight lines to it and
                    from it; the slot is the opening, its dip to the floor bends nothing) */
                 float ln = la + lb, sp = dist3(p[0], to);
+                if (k < 0) dw_extra_m = (ln - sp > 0 ? ln - sp : 0) * tile_m_;   /* (step 5: the centre's way) */
                 one_barrier((la - dist3(p[0], p[pm - 1]) + lb - dist3(q[at], to)) * tile_m_, whole);
                 for (int b = 0; b < 3; b++) {
                     one[b] = na + nb == 0 ? 1.0f : !bend_each || na + nb < 2 ? whole[b] : ga[b] * gb[b];
@@ -1360,6 +1464,7 @@ static int door_way(const float c[3], const float to[3], int gap, float g[3])
         } else {   /* (through the leaf, round its jambs) */
             float len;
             int nb = bends_loss((const float (*)[3])q, m, ls, &len);
+            dw_extra_m = (len - straight > 0 ? len - straight : 0) * tile_m_;   /* (step 5) */
             one_barrier((len - straight) * tile_m_, whole);
             for (int b = 0; b < 3; b++) {
                 ls[b] = !bend_each || nb < 2 || whole[b] < ls[b] ? whole[b] : ls[b];
@@ -1398,6 +1503,7 @@ int uwac_door_hear(const float from[3], const float to[3], float g[3], float at[
         if (gw[1] <= gg[1]) return 0;
         door_point(&doors[wd - 1], c, to, gap, at);
         if (!seen_from(to, at, tx, tz)) return 0;
+        heard_extra_m = dw_extra_m;   /* (step 5) */
         return gap ? UWAC_HEAR_SLOT : UWAC_HEAR_LEAF;
     }
     if (wd && better) {   /* the way through the door, louder than the straight line in some band: the louder of the two by band */
@@ -1419,6 +1525,7 @@ int uwac_door_hear(const float from[3], const float to[3], float g[3], float at[
         else if (gap_level == 2 && gg[b] > GAP_PHYS[b]) gg[b] = GAP_PHYS[b];
     }
     memcpy(g, gg, sizeof gg);
+    heard_extra_m = wd && better ? dw_extra_m : 0;   /* (step 5: through the leaf on the straight line, none) */
     return said;
 }
 
@@ -1428,3 +1535,57 @@ int uwac_floor_mat(const float at[3])
     const UwaTile *t = tile_at((int)floorf(at[0]), (int)floorf(at[2]));
     return !have_grid || !t || t->type == UWAT_SOLID ? -1 : t->floor_mat;
 }
+
+/* --- (2026-12-01, step 4.D(b) of work\steps\PLAN-rays-paths.md) "Fade at the edge of hearing" --- */
+/* A sound heard only by its way round (or through a door) went silent in one 100 ms probe the moment its walked way
+   passed the way finder's reach (acoustics_way_max, 12 tiles): from about -30 dB to nothing. And a rat pacing at
+   the reach's edge came and went every probe. Now (uwac_reach_*, for each sound): leaving, its last way (gains and
+   place) is kept and faded out over UWAC_REACH_FADE_S, UWAC_REACH_FLOOR_DB down in dB steps, then cut; come back
+   from silence it fades in again; and once out, a way round counts as in again only UWAC_REACH_IN tiles inside the
+   reach (hysteresis), so pacing at the edge does not flicker. A sound that starts is taken as it is. */
+float uwac_way_walked(const float from[3], const float to[3], int doors)
+{
+    int st, lt;
+    float c = -1.0f;
+    if (doors && !door_blocks) return -1.0f;
+    way_use(doors ? 1 : 0);
+    if (way_ends(from, to, &st, &lt) && way_cost[st] < WAY_NONE) c = way_cost[st];
+    way_use(0);
+    return c;
+}
+float uwac_way_reach(void) { return way_max; }
+static int reach_silent(const float g[3]) { return g[0] < 1e-4f && g[1] < 1e-4f && g[2] < 1e-4f; }
+int uwac_reach_wait(const UwaReach *r, int raised, const float g[3], float walked)
+{
+    return !r->in && raised && !reach_silent(g) && walked >= 0 && walked > way_max - UWAC_REACH_IN;
+}
+void uwac_reach_probe(UwaReach *r, int fresh, int *raised, float g[3], float at[3], int *keep_y)
+{
+    int aud = !reach_silent(g);
+    if (fresh) {
+        memset(r, 0, sizeof *r);
+        r->in = aud, r->u = aud ? 1.0f : 0.0f;
+    } else if (r->in && !aud && r->raised) {   /* leaving: the last way kept, faded out (uwac_reach_fade) */
+        r->in = 0, r->kept = 1;
+    } else if (!r->in && aud) {                /* in again: faded in from where the fade is (0 from silence) */
+        r->in = 1, r->kept = 0;
+    }
+    if (r->in) {
+        memcpy(r->g, g, sizeof r->g), r->raised = *raised, r->keep_y = *keep_y;
+        if (*raised) memcpy(r->at, at, sizeof r->at);
+    } else if (r->kept) {
+        memcpy(g, r->g, sizeof r->g), *raised = r->raised, *keep_y = r->keep_y;
+        memcpy(at, r->at, sizeof r->at);
+    } else r->u = 0;
+}
+float uwac_reach_fade(UwaReach *r, float dt)
+{
+    float step = dt / UWAC_REACH_FADE_S;
+    if (r->in) r->u = r->u + step >= 1.0f ? 1.0f : r->u + step;
+    else if (r->kept) {
+        r->u -= step;
+        if (r->u <= 0) r->u = 0, r->kept = 0;
+    }
+    return r->u >= 1.0f ? 1.0f : r->u <= 0 ? 0.0f : powf(10.0f, -UWAC_REACH_FLOOR_DB * (1.0f - r->u) / 20.0f);
+}
+int uwac_reach_fading(const UwaReach *r) { return r->in ? r->u < 1.0f : r->kept; }
