@@ -192,8 +192,22 @@ int main(int argc, char **argv)
                  w12 ? w12->name : "?");
         printf("  %s\n", why);
         check("rays add", a1 == 1 && a2 == 0 && l == 1 && pl && !strcmp(pl->name, "planks") && named(p5, "iron") && named(p9, "slab") && named(ps, "stone") &&
-              st && fabsf(st->through[0] - 0.001f) < 1e-6f && fabsf(st->transmit[0] - 0.015f) < 1e-6f && fabsf(pl->through[0] - 0.355f) < 1e-6f &&
+              st && fabsf(st->through[0] - 0.001f) < 1e-6f && fabsf(st->transmit[0] - 0.015f) < 1e-6f && fabsf(pl->through[0] - 0.10f) < 1e-6f &&
               w12 && !strcmp(w12->name, "wood") && fabsf(w12->transmit[0] - 0.070f) < 1e-6f, why);
+    }
+    {   /* (2026-11-30 evening) plank doors quieter: an edited table with the morning's planks gets the preset again
+           with the new through and its own other numbers; a second start adds nothing */
+        const char *ed = fixture("planks",
+            "preset stone absorb 0.13 0.20 0.24 transmit 0.015 0.002 0.001 scatter 0.3 through 0.001 0.0003 0.0001\n"
+            "preset planks absorb 0.12 0.07 0.06 transmit 0.070 0.014 0.005 scatter 0.10 through 0.355 0.266 0.20\n"
+            "wall * stone\nfloor * stone\nceiling * stone\ndoor * planks\n# the player's own line\nwall 012 stone\n", NULL);
+        int a1 = uwacmat_write_default(ed), a2 = uwacmat_write_default(ed), l = uwacmat_load(ed);
+        const UwaMaterial *pl = uwacmat_get(uwacmat_door(0x140, 0));
+        snprintf(why, sizeof why, "added %d, again %d, loads %d; planks through %g %g %g absorb %g",
+                 a1, a2, l, pl ? pl->through[0] : -1, pl ? pl->through[1] : -1, pl ? pl->through[2] : -1, pl ? pl->absorb[0] : -1);
+        printf("  %s\n", why);
+        check("planks fix", a1 == 1 && a2 == 0 && l == 1 && pl && fabsf(pl->through[0] - 0.10f) < 1e-6f &&
+              fabsf(pl->through[1] - 0.05f) < 1e-6f && fabsf(pl->through[2] - 0.025f) < 1e-6f && fabsf(pl->absorb[0] - 0.12f) < 1e-6f, why);
     }
     return fails;
 }

@@ -1,0 +1,4 @@
+lonecheck: step4b (the row Off) against step4b_on (all On)
+75 cases within 0.2 dB; 1 differ:
+  winding_3              Off less On +15.8 dB (b2k5)
+On louder than Off by more than 0.2 dB in 0 case(s)

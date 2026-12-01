@@ -1,0 +1,241 @@
+rules2.py on results2-step4b_on.json (MEASURE2_BEND_EACH_ON=1)
+
+PASS 1 old harness, dry within 0.2      rock_3             step: old direct -90.82, new dry -90.82 (-0.00 dB)
+PASS 1 old harness, dry within 0.2      rock_7             step: old direct -90.78, new dry -90.78 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      shut_3             step: old direct -20.52, new dry -20.43 (+0.09 dB)
+FAIL 1 old harness, dry within 0.2      shut_7             step: old direct -20.49, new dry -21.10 (-0.60 dB)
+PASS 1 old harness, dry within 0.2      open_3             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      open_7             step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_3            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      clear_7            step: old direct 0.00, new dry 0.00 (+0.00 dB)
+PASS 1 old harness, dry within 0.2      corner_3           step: old direct -15.57, new dry -15.63 (-0.06 dB)
+PASS 1 old harness, dry within 0.2      corner_7           step: old direct -11.91, new dry -11.81 (+0.10 dB)
+PASS 2 rock at most -60                 rock_3             loudest band -90.8 dB
+PASS 2 rock at most -60                 rock_7             loudest band -90.8 dB
+PASS 3 corner heard from the edge       corner_3           handed 131.0, edge 135.0, source -180.0: 4.0 from the edge, 49.0 from the source
+SKIP 3 corner heard from the edge       corner_7           handed 167.7, edge 168.7, source -180.0: 0.9 from the edge, 12.3 from the source (source and edge 11.3 apart)
+PASS 3 corner heard from the edge       lcorner_3          handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       lcorner_5          handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       tjunc_3            handed 10.4, edge 11.3, source 45.0: 0.9 from the edge, 34.6 from the source
+PASS 3 corner heard from the edge       tjunc_5            handed 5.8, edge 6.3, source 45.0: 0.5 from the edge, 39.2 from the source
+PASS 3 corner heard from the edge       wide_0.6           handed 10.2, edge 14.0, source 60.1: 3.8 from the edge, 49.9 from the source
+PASS 3 corner heard from the edge       wide_1.5           handed 4.3, edge 5.7, source 50.6: 1.4 from the edge, 46.3 from the source
+PASS 3 corner heard from the edge       doorside_1.5       handed 9.0, edge 11.3, source 97.7: 2.3 from the edge, 88.7 from the source
+PASS 3 corner heard from the edge       doorside_2.5       handed 4.6, edge 5.7, source 82.3: 1.1 from the edge, 77.7 from the source
+PASS 4 plank no louder than af2859c     shut_3             dry -22.2 / -26.4 / -32.0 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_3             high less low -9.8 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_3             handed -180.0 / el -31.0, the door -180.0 (0.0 off), the source -180.0 (not counted)
+FAIL 4 plank no louder than af2859c     shut_7             dry -21.2 / -25.3 / -31.9 (af2859c noise bands, results2-base -20.7 / -26.0 / -31.4; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      shut_7             high less low -10.7 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door shut_7             handed -180.0 / el -11.3, the door -180.0 (0.0 off), the source -180.0 (not counted)
+PASS 4 plank no louder than af2859c     plank_2            dry -20.9 / -28.6 / -34.1 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plank_2            high less low -13.2 dB, open 0.0 dB
+PASS 4 [step 4] heard from under the door plank_2            handed -0.0 / el -35.8, the door -0.0 (0.0 off), the source -0.0 (not counted)
+PASS 4 plank no louder than af2859c     plankside_1        dry -31.7 / -45.7 / -56.0 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plankside_1        high less low -24.2 dB, open 0.0 dB
+FAIL 4 [step 4] heard from under the door plankside_1        handed 15.4 / el -34.8, the door -0.0 (15.4 off), the source 31.0 (not counted)
+PASS 4 plank no louder than af2859c     plankside_2        dry -36.8 / -52.2 / -56.3 (af2859c noise bands, results2-base -20.7 / -26.1 / -32.0; tones -20.5 / -26.1 / -32.2)
+PASS 4 plank duller than open by 6      plankside_2        high less low -19.4 dB, open 0.0 dB
+FAIL 4 [step 4] heard from under the door plankside_2        handed 15.4 / el -34.8, the door -0.0 (15.4 off), the source 50.2 (not counted)
+PASS 5 open door 0 dB within 0.2        open_3             worst band 0.00 dB
+PASS 5 open door 0 dB within 0.2        open_7             worst band 0.00 dB
+PASS 6 longer way quieter (mid)         winding_3          winding -44.8 dB, L-corner -33.3 dB
+PASS 6 longer way quieter (mid)         winding_5          winding -100.0 dB, L-corner -36.8 dB (winding past the way finder's 10 tiles: no way at all)
+SKIP 7 early echo at most dry +10       rock_3             silent in every band
+SKIP 7 early echo at most dry +10       rock_7             silent in every band
+PASS 7 early echo at most dry +10       shut_3             worst step: echo -28.7 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       shut_7             worst step: echo -28.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_3             worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       open_7             worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_3            worst step: echo -28.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       clear_7            worst step: echo -29.2 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_3           worst step: echo -21.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       corner_7           worst b12k: echo -22.9 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_3          worst step: echo -7.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       lcorner_5          worst step: echo -6.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_3            worst step: echo -7.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       tjunc_5            worst step: echo -6.0 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plank_2            worst step: echo -27.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       winding_3          worst step: echo -6.0 dB against the dry (0-50 ms)
+SKIP 7 early echo at most dry +10       winding_5          silent in every band
+PASS 7 early echo at most dry +10       offaxis_3          worst step: echo -28.1 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       offaxis_5          worst step: echo -25.5 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_0.6           worst step: echo -18.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       wide_1.5           worst step: echo -16.6 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_1.5       worst step: echo -12.8 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       doorside_2.5       worst step: echo -10.4 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plankside_1        worst step: echo -28.3 dB against the dry (0-50 ms)
+PASS 7 early echo at most dry +10       plankside_2        worst step: echo -28.3 dB against the dry (0-50 ms)
+PASS 8 early direction not the source   corner_3 mix50     lateral 43.1, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+FAIL 8 early direction not the source   corner_3 echo_first lateral 1.4, source -0.0, edge 45.0; note: the source is straight behind (lateral 0), which is also where a diffuse or centred echo reads
+SKIP 8 early direction not the source   corner_7           source lateral -0.0, edge 11.3: under 15 apart
+PASS 8 early direction not the source   lcorner_3 mix50    lateral 12.2, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_3 echo_first lateral -15.9, source 44.8, edge 11.3
+PASS 8 early direction not the source   lcorner_5 mix50    lateral 8.3, source 44.9, edge 6.3
+PASS 8 early direction not the source   lcorner_5 echo_first lateral -15.8, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_3 mix50      lateral 12.2, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_3 echo_first lateral -15.9, source 44.8, edge 11.3
+PASS 8 early direction not the source   tjunc_5 mix50      lateral 8.3, source 44.9, edge 6.3
+PASS 8 early direction not the source   tjunc_5 echo_first lateral -15.8, source 44.9, edge 6.3
+PASS 8 early direction not the source   winding_3 mix50    lateral -0.3, source -26.5, edge -11.3
+PASS 8 early direction not the source   winding_3 echo_first lateral 16.3, source -26.5, edge -11.3
+SKIP 8 early direction not the source   winding_5          silent (no way round)
+PASS 8 early direction not the source   wide_0.6 mix50     lateral 12.0, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_0.6 echo_first lateral 1.4, source 59.8, edge 14.0
+PASS 8 early direction not the source   wide_1.5 mix50     lateral 7.3, source 50.4, edge 5.7
+PASS 8 early direction not the source   wide_1.5 echo_first lateral 1.4, source 50.4, edge 5.7
+PASS 8 early direction not the source   doorside_1.5 mix50 lateral 10.9, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_1.5 echo_first lateral 1.4, source 80.7, edge 11.3
+PASS 8 early direction not the source   doorside_2.5 mix50 lateral 7.5, source 80.7, edge 5.7
+PASS 8 early direction not the source   doorside_2.5 echo_first lateral -1.9, source 80.7, edge 5.7
+FAIL 10 sweep: no cliff (6 dB)          sweep_planks       worst step 12.6 dB: both b12k between 0.75 and 1 (-41.6, -54.2)
+FAIL 10 sweep: none over in line +1     sweep_planks       loudest over in line +1.4 dB: dry b2k5 at 0.25: -27.2 against -28.6 in line
+FAIL 10 sweep: no cliff (6 dB)          sweep_iron         worst step 9.3 dB: both b2k5 between 0.75 and 1 (-63.0, -72.3)
+FAIL 10 sweep: none over in line +1     sweep_iron         loudest over in line +1.5 dB: dry b2k5 at 0.25: -55.3 against -56.7 in line
+FAIL 10 sweep: no cliff (6 dB)          sweep_loopplanks   worst step 12.6 dB: both b12k between 0.75 and 1 (-41.6, -54.2)
+FAIL 10 sweep: none over in line +1     sweep_loopplanks   loudest over in line +1.4 dB: dry b2k5 at 0.25: -27.2 against -28.6 in line
+PASS 11 under the door: direction       shut_3             handed -180.0 / el -31.0: 1.7 deg from the slot (-180.0 / -32.6), 24.5 from the source (-180.0 / -6.5)
+PASS 11 under the door: highs 6 under open shut_3             high -32.0 (open 0.0), high less low -9.8 (open 0.0)
+PASS 11 under the door: direction       shut_7             handed -180.0 / el -11.3: 0.7 deg from the slot (-180.0 / -12.0), 8.5 from the source (-180.0 / -2.8); source and slot 9.3 apart
+PASS 11 under the door: highs 6 under open shut_7             high -31.9 (open 0.0), high less low -10.7 (open 0.0)
+PASS 11 under the door: direction       plank_2            handed -0.0 / el -35.8: 1.8 deg from the slot (-0.0 / -37.5), 24.2 from the source (-0.0 / -11.5)
+PASS 11 under the door: highs 6 under open plank_2            high -34.1 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: direction       plankside_1        handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 28.6 from the source (31.0 / -9.9)
+PASS 11 under the door: highs 6 under open plankside_1        high -56.0 (open 0.0), high less low -24.2 (open 0.0)
+PASS 11 under the door: direction       plankside_2        handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 42.0 from the source (50.2 / -7.4)
+PASS 11 under the door: highs 6 under open plankside_2        high -56.3 (open 0.0), high less low -19.4 (open 0.0)
+PASS 11 under the door: direction       sweepplanks_-2     handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 42.0 from the source (-50.2 / -7.4)
+PASS 11 under the door: highs 6 under open sweepplanks_-2     high -58.7 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-2     dry -35.3 / -49.9 / -58.7 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-1.75  handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 39.0 from the source (-46.4 / -8.0)
+PASS 11 under the door: highs 6 under open sweepplanks_-1.75  high -58.1 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-1.75  dry -34.7 / -49.3 / -58.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-1.5   handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 35.7 from the source (-42.0 / -8.6)
+PASS 11 under the door: highs 6 under open sweepplanks_-1.5   high -57.4 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-1.5   dry -34.0 / -48.4 / -57.4 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-1.25  handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 32.2 from the source (-36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweepplanks_-1.25  high -56.1 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-1.25  dry -32.8 / -47.0 / -56.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-1     handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 28.6 from the source (-31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweepplanks_-1     high -54.1 (open 0.0), high less low -23.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-1     dry -30.8 / -44.3 / -54.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-0.75  handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 25.5 from the source (-24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweepplanks_-0.75  high -42.0 (open 0.0), high less low -16.6 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_-0.75  dry -25.4 / -34.9 / -42.0 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-0.5   handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 23.7 from the source (-16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweepplanks_-0.5   high -33.4 (open 0.0), high less low -13.2 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweepplanks_-0.5   dry -20.2 / -27.7 / -33.4 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_-0.25  handed -8.5 / el -35.5: 1.8 deg from the slot (-8.5 / -37.2), 24.0 from the source (-8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweepplanks_-0.25  high -33.2 (open 0.0), high less low -13.2 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweepplanks_-0.25  dry -20.1 / -28.6 / -33.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_0      handed -0.0 / el -35.8: 1.8 deg from the slot (-0.0 / -37.5), 24.2 from the source (-0.0 / -11.5)
+PASS 11 under the door: highs 6 under open sweepplanks_0      high -34.1 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_0      dry -20.9 / -28.6 / -34.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_0.25   handed 8.5 / el -35.5: 1.8 deg from the slot (8.5 / -37.2), 24.0 from the source (8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweepplanks_0.25   high -33.3 (open 0.0), high less low -13.7 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweepplanks_0.25   dry -19.7 / -27.2 / -33.3 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_0.5    handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 23.7 from the source (16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweepplanks_0.5    high -33.5 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_0.5    dry -20.3 / -28.0 / -33.5 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_0.75   handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 25.5 from the source (24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweepplanks_0.75   high -41.6 (open 0.0), high less low -16.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_0.75   dry -25.3 / -34.8 / -41.6 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_1      handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 28.6 from the source (31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweepplanks_1      high -54.2 (open 0.0), high less low -23.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_1      dry -30.9 / -44.6 / -54.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_1.25   handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 32.2 from the source (36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweepplanks_1.25   high -56.2 (open 0.0), high less low -23.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_1.25   dry -32.9 / -47.3 / -56.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_1.5    handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 35.7 from the source (42.0 / -8.6)
+PASS 11 under the door: highs 6 under open sweepplanks_1.5    high -57.4 (open 0.0), high less low -23.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_1.5    dry -34.1 / -48.7 / -57.4 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_1.75   handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 39.0 from the source (46.4 / -8.0)
+PASS 11 under the door: highs 6 under open sweepplanks_1.75   high -58.2 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_1.75   dry -34.9 / -49.6 / -58.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweepplanks_2      handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 42.0 from the source (50.2 / -7.4)
+PASS 11 under the door: highs 6 under open sweepplanks_2      high -58.8 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweepplanks_2      dry -35.4 / -50.2 / -58.8 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+SKIP 11 under the door: direction       sweepiron_-2       silent (-60.5 dB at most)
+PASS 11 under the door: direction       sweepiron_-1.75    handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 39.0 from the source (-46.4 / -8.0)
+PASS 11 under the door: highs 6 under open sweepiron_-1.75    high -83.6 (open 0.0), high less low -23.6 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-1.5     handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 35.7 from the source (-42.0 / -8.6)
+PASS 11 under the door: highs 6 under open sweepiron_-1.5     high -82.8 (open 0.0), high less low -23.6 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-1.25    handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 32.2 from the source (-36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweepiron_-1.25    high -81.6 (open 0.0), high less low -23.6 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-1       handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 28.6 from the source (-31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweepiron_-1       high -79.5 (open 0.0), high less low -23.5 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-0.75    handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 25.5 from the source (-24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweepiron_-0.75    high -73.6 (open 0.0), high less low -23.2 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-0.5     handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 23.7 from the source (-16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweepiron_-0.5     high -66.4 (open 0.0), high less low -21.2 (open 0.0)
+PASS 11 under the door: direction       sweepiron_-0.25    handed -8.5 / el -35.5: 1.8 deg from the slot (-8.5 / -37.2), 24.0 from the source (-8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweepiron_-0.25    high -66.1 (open 0.0), high less low -21.1 (open 0.0)
+PASS 11 under the door: direction       sweepiron_0        handed -0.0 / el -35.8: 1.8 deg from the slot (-0.0 / -37.5), 24.2 from the source (-0.0 / -11.5)
+PASS 11 under the door: highs 6 under open sweepiron_0        high -67.0 (open 0.0), high less low -21.2 (open 0.0)
+PASS 11 under the door: direction       sweepiron_0.25     handed 8.5 / el -35.5: 1.8 deg from the slot (8.5 / -37.2), 24.0 from the source (8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweepiron_0.25     high -66.3 (open 0.0), high less low -21.7 (open 0.0)
+PASS 11 under the door: direction       sweepiron_0.5      handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 23.7 from the source (16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweepiron_0.5      high -66.5 (open 0.0), high less low -21.2 (open 0.0)
+PASS 11 under the door: direction       sweepiron_0.75     handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 25.5 from the source (24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweepiron_0.75     high -73.5 (open 0.0), high less low -23.2 (open 0.0)
+PASS 11 under the door: direction       sweepiron_1        handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 28.6 from the source (31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweepiron_1        high -79.6 (open 0.0), high less low -23.5 (open 0.0)
+PASS 11 under the door: direction       sweepiron_1.25     handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 32.2 from the source (36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweepiron_1.25     high -81.7 (open 0.0), high less low -23.6 (open 0.0)
+PASS 11 under the door: direction       sweepiron_1.5      handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 35.7 from the source (42.0 / -8.6)
+PASS 11 under the door: highs 6 under open sweepiron_1.5      high -82.9 (open 0.0), high less low -23.6 (open 0.0)
+SKIP 11 under the door: direction       sweepiron_1.75     silent (-60.1 dB at most)
+SKIP 11 under the door: direction       sweepiron_2        silent (-60.6 dB at most)
+PASS 11 under the door: direction       sweeploopplanks_-2 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 42.0 from the source (-50.2 / -7.4)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-2 high -58.7 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-2 dry -35.3 / -49.9 / -58.7 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-1.75 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 39.0 from the source (-46.4 / -8.0)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-1.75 high -58.1 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-1.75 dry -34.7 / -49.3 / -58.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-1.5 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 35.7 from the source (-42.0 / -8.6)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-1.5 high -57.4 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-1.5 dry -34.0 / -48.4 / -57.4 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-1.25 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 32.2 from the source (-36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-1.25 high -56.1 (open 0.0), high less low -23.4 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-1.25 dry -32.8 / -47.0 / -56.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-1 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 28.6 from the source (-31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-1 high -54.1 (open 0.0), high less low -23.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-1 dry -30.8 / -44.3 / -54.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-0.75 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 25.5 from the source (-24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-0.75 high -42.0 (open 0.0), high less low -16.6 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_-0.75 dry -25.4 / -34.9 / -42.0 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-0.5 handed -15.4 / el -34.8: 1.9 deg from the slot (-16.7 / -36.3), 23.7 from the source (-16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-0.5 high -33.4 (open 0.0), high less low -13.2 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweeploopplanks_-0.5 dry -20.2 / -27.7 / -33.4 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_-0.25 handed -8.5 / el -35.5: 1.8 deg from the slot (-8.5 / -37.2), 24.0 from the source (-8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweeploopplanks_-0.25 high -33.2 (open 0.0), high less low -13.2 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweeploopplanks_-0.25 dry -20.1 / -28.6 / -33.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_0  handed -0.0 / el -35.8: 1.8 deg from the slot (-0.0 / -37.5), 24.2 from the source (-0.0 / -11.5)
+PASS 11 under the door: highs 6 under open sweeploopplanks_0  high -34.1 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_0  dry -20.9 / -28.6 / -34.1 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_0.25 handed 8.5 / el -35.5: 1.8 deg from the slot (8.5 / -37.2), 24.0 from the source (8.5 / -11.4)
+PASS 11 under the door: highs 6 under open sweeploopplanks_0.25 high -33.3 (open 0.0), high less low -13.7 (open 0.0)
+FAIL 11 under the door: no louder than af2859c sweeploopplanks_0.25 dry -19.7 / -27.2 / -33.3 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_0.5 handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 23.7 from the source (16.7 / -11.1)
+PASS 11 under the door: highs 6 under open sweeploopplanks_0.5 high -33.5 (open 0.0), high less low -13.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_0.5 dry -20.3 / -28.0 / -33.5 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_0.75 handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 25.5 from the source (24.2 / -10.5)
+PASS 11 under the door: highs 6 under open sweeploopplanks_0.75 high -41.6 (open 0.0), high less low -16.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_0.75 dry -25.3 / -34.8 / -41.6 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_1  handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 28.6 from the source (31.0 / -9.9)
+PASS 11 under the door: highs 6 under open sweeploopplanks_1  high -54.2 (open 0.0), high less low -23.2 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_1  dry -30.9 / -44.6 / -54.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+PASS 11 under the door: direction       sweeploopplanks_1.25 handed 15.4 / el -34.8: 1.9 deg from the slot (16.7 / -36.3), 32.2 from the source (36.9 / -9.3)
+PASS 11 under the door: highs 6 under open sweeploopplanks_1.25 high -54.0 (open 0.0), high less low -21.1 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_1.25 dry -32.9 / -47.1 / -54.0 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+SKIP 11 under the door: direction       sweeploopplanks_1.5 heard along the way round (the louder there): handed 85.2 / el 0.0
+PASS 11 under the door: highs 6 under open sweeploopplanks_1.5 high -49.9 (open 0.0), high less low -16.5 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_1.5 dry -33.3 / -45.2 / -49.9 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+SKIP 11 under the door: direction       sweeploopplanks_1.75 heard along the way round (the louder there): handed 85.2 / el 0.0
+PASS 11 under the door: highs 6 under open sweeploopplanks_1.75 high -48.2 (open 0.0), high less low -14.6 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_1.75 dry -33.7 / -43.6 / -48.2 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+SKIP 11 under the door: direction       sweeploopplanks_2  heard along the way round (the louder there): handed 85.2 / el 0.0
+PASS 11 under the door: highs 6 under open sweeploopplanks_2  high -46.7 (open 0.0), high less low -14.3 (open 0.0)
+PASS 11 under the door: no louder than af2859c sweeploopplanks_2  dry -32.4 / -42.1 / -46.7 (af2859c plank_2 -20.7 / -26.1 / -32.0)
+
+205 PASS, 15 FAIL, 12 SKIP (counted); 5 not counted (later steps)

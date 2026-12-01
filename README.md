@@ -110,10 +110,11 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 
 - One Vulkan renderer for Windows and Linux; new renderer work goes there, Direct3D 12 stays as it is.
 - Linux: the target is Linux Mint. The Linux programs are cross-built on Windows
-  ([docs/LINUX_BUILD.md](docs/LINUX_BUILD.md)) and have so far only been start-checked under WSL.
+  ([docs/LINUX_BUILD.md](docs/LINUX_BUILD.md)); since 2026-11-30 they have run on a real Linux PC, not only under
+  WSL.
 - The rules core keeps being checked routine by routine against the original ([ROUTINES.md](ROUTINES.md)).
 - Open at the last cut (2026-11-30): the newest sound work (the rays, door kinds, the measured head) is built and
-  measured, not yet ear-tested; the Linux programs not yet played on real hardware.
+  measured, not yet ear-tested.
 - The project's state, what took the time, and how exact the rules are: [docs/STATUS.md](docs/STATUS.md).
 
 ## Where to start

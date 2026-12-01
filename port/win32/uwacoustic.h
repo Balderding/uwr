@@ -90,7 +90,7 @@ int uwac_bar_layout(float u0, float u1, float *upright, int max, float cross[3],
 
 /* Task 5, sound round corners: the way a sound takes from `from` to `to` when rock stands on the straight line, as a
    person would walk it: over the open tiles (8 neighbours, a diagonal step only when both tiles beside it are open),
-   not through a shut door (but a sound made in a shut door's own tile leaves it), not up a step of more than 4
+   not through a shut door (but a sound made in a shut door's own tile leaves it; uwac_door_hear's way passes one), not up a step of more than 4
    height steps (a wall to the sound that comes from below it), 12 tiles at most. The walked tiles less the straight
    ones (both between the tiles' middles); -1 when there is no way within 12. */
 float uwac_detour(const float from[3], const float to[3]);
@@ -100,6 +100,50 @@ int uwac_waypoint(const float from[3], const float to[3], float out[3]);
 /* uwac_path with the way round: when the middle band is under 0.5 and there is a way, each band is at least the open
    door's {0.50, 0.32, 0.18} * (1 - detour / 4) (nothing beyond a detour of 4 tiles). 1 when the way raised it, else 0. */
 int uwac_path_round(const float from[3], const float to[3], float gain[3]);
+/* (2026-11-30 evening) with the rays: 1 (as it comes) the way round's extra length pulled tight round the corners'
+   edges for Maekawa; 0 the walked way's tile-middle length, as before */
+void uwac_corner_taut(int on);
+
+/* (2026-11-30, step 2 of work\steps\PLAN-rays-paths.md) the ways a sound at `from` reaches `to` as our rays find them,
+   for the log (UWPORT_PATH_LOG) and the checks: nothing heard changes. At most max into out; the count.
+   - UWAP_DIRECT the straight line (clear, or through rock), or UWAP_LEAF through a shut door's leaf on it: its
+     gains uwac_path's, heard from the source (lifted as uwac_path lifts it); listed when any band is above 0.
+   - UWAP_EDGE round the edges, when uwac_path_round raises the sound: its gains that function's, the way pulled tight
+     (taut_pull's, the Esc row's taut setting or not), heard from its last edge moved 0.05 tile into the open.
+   - UWAP_SLOT under a door (a placeholder for step 4: never given yet).
+   id: the same while the way keeps to the same corners: a hash of the type, the door's id (UWAP_LEAF) and each edge's
+   grid corner (its x and z rounded to whole tiles; the walked way's waypoint tile without a pulled way). arrive:
+   where it is heard from; length: the way unfolded, tiles; gain: by band as today's sums give it; edges: its bends. */
+enum { UWAP_DIRECT, UWAP_LEAF, UWAP_EDGE, UWAP_SLOT };
+typedef struct { int type; unsigned id; float arrive[3], length, gain[3]; int edges; } UwaPath;
+int uwac_paths(const float from[3], const float to[3], UwaPath *out, int max);
+/* (2026-11-30 night) uwac_path_round's gains, and where the way round is heard from: mode 1 the opening's tile middle
+   (uwac_waypoint), 2 the corner's edge it bends round; 1 when the way round raised it and a place was found, 2 when
+   it raised it and no place was found (g raised: not the straight line's), 0 not raised */
+int uwac_round_from(const float from[3], const float to[3], float g[3], float wp[3], int mode);
+/* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md; with the rays, the caller's rows shown with Acoustics
+   High and Rays only)
+   uwac_bend_each(1): "Each bend counts": uwac_path_round's way round with two barriers or more (bends more than
+   BEND_APART, 1.5 tiles, from a barrier's first bend start another) loses each one's Maekawa (by its own extra
+   length, 4 dB less for a stone corner, 5 dB at least), the spread counted once; never louder than the whole way's
+   one barrier, and a way of one barrier exactly as before. 0 (as it comes, until the user's ear test): as before.
+   uwac_door_hear, raised 0: for a sound the way round did not raise (g: its gains, uwac_path's), through a shut
+   door. gap 1 ("Sound under doors"): the straight line through a shut door's leaf (not a portcullis's) is heard from
+   the slot under the leaf (at: the slot's point nearest the straight line, 0.04 tile over the floor, in the door's
+   plane), at g; gap_level 1 4 dB less, 2 Gomperts' slot at 2 + 2 m (-21 / -19 / -24 dB, calc) where that is lower.
+   way 1 ("Ways through doors"): the way finder may pass a shut door; that way's gain is the leaves' through times its
+   bends (with gap: only those on either side of the slot, never louder than the whole way's one barrier) and the
+   spread; used, the louder by band, where it is louder than g in some band; heard from the slot (gap) or the leaf's
+   middle. The heard point is one the listener sees (else the first square of that way it sees). The way's shape is
+   kept by the two ends' tiles and level_gen. raised 1: g is a placed way round's: with way, the louder of the two
+   by band in g, and the door's place only where its way is the louder in the middle band. Returns UWAC_HEAR_SLOT
+   (the point under the leaf: keep its height), UWAC_HEAR_LEAF (a point to be heard toward at the listener's height,
+   as a way round's), or 0: not heard from the door (raised: g may be raised).
+   uwac_materials: the materials table was read again (level_gen moves; so does uwac_tile_m's change). */
+void uwac_bend_each(int on);
+enum { UWAC_HEAR_NONE, UWAC_HEAR_LEAF, UWAC_HEAR_SLOT };
+int uwac_door_hear(const float from[3], const float to[3], float g[3], float at[3], int gap, int gap_level, int way, int raised);
+void uwac_materials(void);
 
 /* Task 6, footsteps by the floor: the preset of the floor under a point; -1 none (rock, outside the map, no level) */
 int uwac_floor_mat(const float at[3]);

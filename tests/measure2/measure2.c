@@ -1,0 +1,660 @@
+/* measure2.c (2026-11-30, step 1 of work\steps\PLAN-rays-paths.md): the sound test harness, second version.
+   The same game code as measure.c (uwacoustic.c, uwacmat.c, uwnear.c, rlog.c compiled from the game's own files,
+   and uwsteam.c made into uwsteam_m2.c by make_m2.py with read-only hooks), with:
+     - the final mix captured in STEREO (left and right kept apart); float WAVs under out2\<label>\
+     - test signals that do not comb: seeded band-limited noise an octave wide round 300 Hz, 2.5 kHz and 12 kHz
+       (a footstep's 2 ms attack and 35 ms decay), a 2 ms Hann noise burst (broadband), and the game's stone step
+     - energy per band from the output filtered again by the same octave band (not from tones), over the whole
+       render and over its first 50 ms (the early part, where an echo can take the direction: Haas)
+     - each signal rendered three ways: dry only (echo off), echo only (the sound itself off), both
+     - the direction the game hands to Steam Audio's binaural effect (be.direction), as azimuth / elevation in the
+       listener's frame, beside the directions expected for the source and for the opening or edge
+     - the onset of the first arrival (ms after the sound starts)
+   It refuses to run when the game's sources differ from the ones it was built from (make_m2.py puts their hashes
+   in uwsteam_m2.c): rebuild with build2.sh.
+
+   Scenes (MEASURE_DIST=d sets each one's size; the default in brackets):
+     0 rock, 1 shut, 2 open, 3 clear, 4 corner   measure.c's five, built the same way (the same grid, listener, facing
+                  and distances), so their tables still compare: source and listener d tiles apart [5]
+     5 lcorner    a 1-tile corridor bending 90 deg; source and listener d tiles from the corner tile [3]
+     6 tjunc      the same with a third arm (a T); [3]
+     7 plank      a shut plank door between two rooms; listener d metres in front, source d metres behind [2]
+     8 winding    a 1-tile way east d, north d, east d (two bends) [3]
+     9 offaxis    an open doorway with the source seen through it at 2 in 3 off the door's axis, d tiles out [3]
+     10 wide      a 3-tile-wide corridor bending 90 deg, the listener hugging the inner wall d tiles past the inner
+                  corner (the walked way's tile middles are far from the edge there) [0.6]
+     11 doorside  an open doorway, the source round its side (no line of sight), the listener hugging the wall
+                  d tiles beside the doorway [1.5]
+     12 plankside the shut plank door, listener 2 m in front, the rat 2 m behind it and d tiles to the side [2]
+     13 sweep     (step 4) the same door (MEASURE_DOOR: planks as it comes, or iron), listener 2 m in front, the rat 2 m
+                  behind it and d tiles across (d from -2 to 2, + toward +z) [0]; the name carries the door's preset
+     14 sweeploop (the review of step 4) the sweep with a corridor over the top joining the two rooms (z 18, x 15-17): a
+                  rat beside the door with a long way round as well [0]
+     MEASURE2_CPU_DOOR=1 (cpu) the sources walk room A behind the shut door, the listener room B
+   Usage: measure2.exe <phonon dir> <scene 0-14> [acoustics.txt dir]
+          measure2.exe <phonon dir> geom    where each scene's sound is heard from (uwacoustic.c only, no Steam Audio)
+          measure2.exe <phonon dir> cpu N   the CPU scene: N sources walking a corridor, the listener walking too
+     MEASURE2_CLEAR=1  the scene's clear twin: the same source, listener and facing with every tile of the scene's
+                       box open and no door (the reference "clear at the same distance and direction")
+     MEASURE2_OUT=dir  where the WAVs go (none when unset); MEASURE2_WAV_ALL=1: every render's, not only the both-mix
+                       of the burst and the step, and the dry and the echo of the burst
+     the env switches of measure.c as before (MEASURE_CORNER_OFF, MEASURE_SET_LEVELS, MEASURE_DOOR, ...)
+     (step 4) MEASURE2_DOOR_GAP_OFF=1, MEASURE2_DOOR_WAY_OFF=1, MEASURE2_BEND_EACH_OFF=1: those rows Off;
+     MEASURE2_DOOR_GAP_LEVEL=0/1/2: Sound under doors level Today / -4 dB / Physics
+     MEASURE2_PATHS=1  (cpu) each source's uwac_paths every tick, the ids against the last tick's ("PID ..." line)
+   Prints "G ..." (the scene), "PN" / "P ..." (step 2: the paths uwac_paths finds, also in geom), "D ..." (the
+   direction handed) and one "E ..." line per signal and way (run2.py reads them). One process a scene: the old harness found a scene change in one process changes the echoes. */
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <math.h>
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include "uwsteam.h"
+#include "uwacoustic.h"
+#include "uwacmat.h"
+#define RATE 48000
+#define NS (RATE / 2)                 /* room for each signal (half a second) */
+#define CAPB 400                      /* blocks a render may last at most (as measure.c) */
+#define CAP (CAPB * UWST_FRAME)       /* frames of capture */
+#define EARLY (RATE / 20)             /* the early window: the first 50 ms */
+#define NSCENE 15
+#define PI 3.14159265358979
+extern int M_ir_null, M_mute_direct, M_mute_paths, M_by_ear_blocks, M_own_blocks, M_paths_used;
+extern float M_de[3], M_eq[3], M_share, M_occ, M_trans[3], M_gain[3], M_echo[3];
+extern int M_floor;
+extern float M_dir[3], M_blend, M_heard[3];
+extern int M_dir_n;
+extern const int M_SRC_N;                       /* (make_m2.py) the sources this build was made from, and their hashes */
+extern const char *const M_SRC_FILE[];
+extern const unsigned long long M_SRC_HASH[];
+static const float DRY = 0.80f, WET = 0.80f * 0.10f, ECHO = 0.30f;   /* acoustics_direct_level; wet * echo_level; fx_step_echo (stone: 1) */
+static const int LAT = 3;     /* the echo's timing: the listener's response for 3 blocks, then a run every 7 (measure.c's "game3") */
+
+/* ---- the game's sources unchanged since the build? (FNV-1a 64 of each file's bytes, as make_m2.py) ---- */
+static int sources_current(void)
+{
+    int ok = 1;
+    for (int i = 0; i < M_SRC_N; i++) {
+        FILE *f = fopen(M_SRC_FILE[i], "rb");
+        unsigned long long h = 14695981039346656037ull;
+        int ch;
+        if (!f) { printf("stale: cannot read %s\n", M_SRC_FILE[i]); ok = 0; continue; }
+        while ((ch = fgetc(f)) != EOF) h = (h ^ (unsigned char)ch) * 1099511628211ull;
+        fclose(f);
+        if (h != M_SRC_HASH[i]) printf("stale: %s changed since this build (run build2.sh)\n", M_SRC_FILE[i]), ok = 0;
+    }
+    return ok;
+}
+
+/* ---- the scene ---- */
+static UwaTile grid[64 * 64];
+static float L[3], SRC[3], YAW, EDGE[3];   /* listener, source (before the lift), facing, the opening or edge expected */
+static int THROUGH_ROCK;                    /* 1: rock stands on the straight line (the sound can only come round) */
+static const char *SN[NSCENE] = {"rock", "shut", "open", "clear", "corner", "lcorner", "tjunc", "plank", "winding", "offaxis", "wide", "doorside", "plankside", "sweep", "sweeploop"};
+static const float DDEF[NSCENE] = {5, 5, 5, 5, 5, 3, 3, 2, 3, 3, 0.6f, 1.5f, 2, 0, 0};
+static void open_rect(int x0, int z0, int x1, int z1)   /* tiles x0..x1, z0..z1 made open (inclusive) */
+{
+    for (int z = z0; z <= z1; z++) for (int x = x0; x <= x1; x++) grid[z * 64 + x].type = UWAT_OPEN;
+}
+static void two_rooms(void)   /* measure.c's rooms: A x 10-15, B x 17-22 (z 11-17), x 16 rock but for the door tile (16, 14) */
+{
+    open_rect(10, 11, 15, 17), open_rect(17, 11, 22, 17), open_rect(16, 14, 16, 14);
+}
+static void door_at(UwaDoor *door, int *nd, int mat, int shut)   /* the door in tile (16, 14), its plane x = 16.5 */
+{
+    door->id = 1, door->tx = 16, door->tz = 14, door->heading = 2, door->mat = mat, door->shut = shut, door->bars = 0;
+    *nd = 1;
+}
+/* the scene's tiles, its door, and where the source, the listener and the expected edge are. d: MEASURE_DIST */
+static void build(int c, float d, int wall_mat, int door_mat, UwaDoor *door, int *nd)
+{
+    for (int i = 0; i < 64 * 64; i++) grid[i].type = UWAT_SOLID, grid[i].height = 0, grid[i].wall_mat = (unsigned char)wall_mat, grid[i].floor_mat = 0;
+    *nd = 0;
+    L[1] = 0.64f, SRC[1] = 0.0f, EDGE[1] = L[1];
+    THROUGH_ROCK = c == 0 || c == 4 || c == 5 || c == 6 || c == 8 || c == 10 || c == 11;
+    if (c <= 4) {   /* measure.c's five: room A x 10-15, room B x 17-22 (z 11-17); x 16 rock, open for the clear line, a door at z 14 */
+        for (int z = 11; z <= 17; z++) for (int x = 10; x <= 22; x++) if (x != 16 || c == 3) grid[z * 64 + x].type = UWAT_OPEN;
+        if (c == 4) grid[13 * 64 + 16].type = UWAT_OPEN;   /* the gap one tile off the straight line */
+        if (c == 1 || c == 2) {
+            grid[14 * 64 + 16].type = UWAT_OPEN;
+            door_at(door, nd, door_mat, c == 1);
+            door->bars = getenv("MEASURE_BARS") != NULL;
+        }
+        SRC[0] = 16.0f - d / 2, SRC[2] = 14.5f, L[0] = 16.0f + d / 2, L[2] = 14.5f, YAW = 1.5707963f;   /* facing east (as measure.c: the source behind) */
+        /* the opening or edge: the gap's last corner the listener sees (17, 14); the door's middle; else the source */
+        if (c == 4) EDGE[0] = 17.0f, EDGE[2] = 14.0f;
+        else if (c == 1 || c == 2) EDGE[0] = 16.5f, EDGE[2] = 14.5f;
+        else EDGE[0] = SRC[0], EDGE[2] = SRC[2];
+        return;
+    }
+    int n = (int)(d + 0.5f);
+    if (c == 5 || c == 6) {   /* L-corner (T-junction: one more arm east): a 1-tile corridor, the corner tile (30, 30) */
+        open_rect(30 - n - 1, 30, 30, 30);          /* the west arm, the source's (one tile past it) */
+        open_rect(30, 30, 30, 30 + n + 1);          /* the north arm, the listener's */
+        if (c == 6) open_rect(30, 30, 30 + n + 1, 30);   /* the T's east arm */
+        SRC[0] = 30 - n + 0.5f, SRC[2] = 30.5f, L[0] = 30.5f, L[2] = 30 + n + 0.5f, YAW = (float)PI;   /* facing south, toward the corner */
+        EDGE[0] = 30.0f, EDGE[2] = 31.0f;            /* the inner corner's edge (rock tile (29, 31)'s corner) */
+    } else if (c == 7 || c == 12 || c == 13 || c == 14) {   /* the shut plank door between two rooms, d metres either side (12-14: the rat d tiles aside too) */
+        two_rooms(), door_at(door, nd, door_mat, 1);
+        if (c == 14) open_rect(15, 18, 17, 18);   /* (14: a corridor over the top joins the rooms, a long way round the wall) */
+        float t = (c == 7 ? d : 2.0f) / 2.4f;       /* metres to tiles (acoustics_tile_m 2.4) */
+        SRC[0] = 16.5f - t, SRC[2] = 14.5f + (c >= 12 ? d : 0), L[0] = 16.5f + t, L[2] = 14.5f, YAW = -1.5707963f;   /* facing west, at the door */
+        EDGE[0] = 16.5f, EDGE[2] = 14.5f;            /* the door's middle */
+    } else if (c == 8) {      /* a long winding way: east n, north n, east n (two bends) */
+        open_rect(30 - n - 1, 30, 30, 30), open_rect(30, 30, 30, 30 + n), open_rect(30, 30 + n, 30 + n + 1, 30 + n);
+        SRC[0] = 30 - n + 0.5f, SRC[2] = 30.5f, L[0] = 30 + n + 0.5f, L[2] = 30 + n + 0.5f, YAW = -1.5707963f;   /* facing west, up the way */
+        EDGE[0] = 31.0f, EDGE[2] = (float)(30 + n);  /* the second bend's inner corner, the last the listener sees */
+    } else if (c == 9) {      /* an open doorway seen off-axis: the straight line through the door at 2 in 3 */
+        two_rooms(), door_at(door, nd, door_mat, 0);
+        SRC[0] = 16.5f - n, SRC[2] = 14.5f - n * 2.0f / 3, L[0] = 16.5f + n, L[2] = 14.5f + n * 2.0f / 3, YAW = -1.5707963f;
+        EDGE[0] = 16.5f, EDGE[2] = 14.5f;            /* the doorway's middle */
+    } else if (c == 10) {     /* a 3-wide corridor bending 90 deg: west arm z 30-32, north arm x 30-32; inner corner (30, 33) */
+        open_rect(22, 30, 32, 32), open_rect(30, 30, 32, 40);
+        SRC[0] = 26.5f, SRC[2] = 31.5f, L[0] = 30.15f, L[2] = 33.0f + d, YAW = (float)PI;   /* hugging the inner (west) wall, facing south */
+        EDGE[0] = 30.0f, EDGE[2] = 33.0f;            /* the inner corner (rock tile (29, 33)'s corner) */
+    } else {                  /* 11: an open doorway, the source in room A to its north, the listener in room B hugging the wall */
+        two_rooms(), door_at(door, nd, door_mat, 0);
+        SRC[0] = 13.5f, SRC[2] = 16.5f, L[0] = 17.2f, L[2] = 14.5f + d, YAW = (float)PI;   /* facing south, along the wall */
+        EDGE[0] = 17.0f, EDGE[2] = 15.0f;            /* the doorway's corner on the listener's side (rock tile (16, 15)'s) */
+    }
+}
+/* the clear twin: every tile in the box round the scene's open tiles made open, no door */
+static void clear_twin(int *nd)
+{
+    int x0 = 64, z0 = 64, x1 = -1, z1 = -1;
+    for (int z = 0; z < 64; z++) for (int x = 0; x < 64; x++) if (grid[z * 64 + x].type == UWAT_OPEN) {
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (z < z0) z0 = z;
+        if (z > z1) z1 = z;
+    }
+    open_rect(x0, z0, x1, z1);
+    *nd = 0, THROUGH_ROCK = 0;
+}
+
+/* ---- the direction: a point's azimuth and elevation in the listener's frame (the game's own sums, uwsteam.c
+   block(): x right, y up, -z ahead; ours yaw 0 looks north, +z). Azimuth 0 ahead, + to the right, +-180 behind ---- */
+static void az_el(float x, float y, float z, float *az, float *el)
+{
+    *az = (float)(atan2(x, -z) * 180 / PI), *el = (float)(asin(y > 1 ? 1 : y < -1 ? -1 : y) * 180 / PI);
+}
+static void dir_of(const float p[3], float *az, float *el)
+{
+    float d[3] = {p[0] - L[0], p[1] - L[1], p[2] - L[2]}, l = sqrtf(d[0] * d[0] + d[1] * d[1] + d[2] * d[2]);
+    float ax = sinf(YAW), azv = cosf(YAW);
+    if (l < 1e-6f) { *az = *el = 0; return; }
+    az_el((d[0] * azv - d[2] * ax) / l, d[1] / l, -(d[0] * ax + d[2] * azv) / l, az, el);
+}
+
+/* ---- the signals ---- */
+static short sig[5][NS];
+static int sig_n[5];
+static const char *SGN[5] = {"b300", "b2k5", "b12k", "burst", "step"};
+static const double FC[3] = {300, 2500, 12000};   /* the octave bands' middles: fc / sqrt 2 .. fc * sqrt 2 */
+typedef struct { double b0, b1, b2, a1, a2, x1, x2, y1, y2; } Biquad;
+static void bq_make(Biquad *q, int hp, double f)   /* RBJ cookbook, Q 0.7071 */
+{
+    double w = 2 * PI * f / RATE, c = cos(w), al = sin(w) / (2 * 0.70710678), a0 = 1 + al;
+    q->b0 = (hp ? (1 + c) / 2 : (1 - c) / 2) / a0, q->b1 = (hp ? -(1 + c) : 1 - c) / a0, q->b2 = q->b0;
+    q->a1 = -2 * c / a0, q->a2 = (1 - al) / a0, q->x1 = q->x2 = q->y1 = q->y2 = 0;
+}
+static double bq_run(Biquad *q, double x)
+{
+    double y = q->b0 * x + q->b1 * q->x1 + q->b2 * q->x2 - q->a1 * q->y1 - q->a2 * q->y2;
+    q->x2 = q->x1, q->x1 = x, q->y2 = q->y1, q->y1 = y;
+    return y;
+}
+/* an octave band-pass: two high-passes at fc / sqrt 2 and two low-passes at fc * sqrt 2 (4th order each side) */
+typedef struct { Biquad q[4]; } Band;
+static void band_make(Band *b, int k)
+{
+    bq_make(&b->q[0], 1, FC[k] / sqrt(2.0)), bq_make(&b->q[1], 1, FC[k] / sqrt(2.0));
+    bq_make(&b->q[2], 0, FC[k] * sqrt(2.0)), bq_make(&b->q[3], 0, FC[k] * sqrt(2.0));
+}
+static double band_run(Band *b, double x) { for (int i = 0; i < 4; i++) x = bq_run(&b->q[i], x); return x; }
+static unsigned rng = 1;
+static double frand(void) { rng ^= rng << 13, rng ^= rng >> 17, rng ^= rng << 5; return (rng & 0xFFFFFF) / (double)0x800000 - 1.0; }   /* -1..1 */
+static void make_signals(void)
+{
+    static double tmp[NS + 4800];
+    for (int k = 0; k < 3; k++) {   /* band noise, 125 ms, a step's envelope (2 ms attack, 35 ms decay), seeded */
+        Band b;
+        int n = RATE / 8, pre = 4800;   /* (100 ms of noise first, for the filter to settle) */
+        double rms = 0;
+        rng = 0x9E3779B9u + (unsigned)k * 7919u;
+        band_make(&b, k);
+        for (int i = 0; i < pre + n; i++) tmp[i] = band_run(&b, frand());
+        for (int i = 0; i < n; i++) rms += tmp[pre + i] * tmp[pre + i];
+        rms = sqrt(rms / n);
+        for (int i = 0; i < n; i++) {
+            double t = (double)i / RATE, env = (t < 0.002 ? t / 0.002 : exp(-(t - 0.002) / 0.035)), v = 6000.0 * env * tmp[pre + i] / rms;
+            sig[k][i] = (short)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+        }
+        sig_n[k] = n;
+    }
+    {   /* the burst: 2 ms of white noise under a Hann window, seeded, its peak at 20000 */
+        int n = RATE / 500;
+        double pk = 0;
+        rng = 0x2545F491u;
+        for (int i = 0; i < n; i++) tmp[i] = frand() * 0.5 * (1 - cos(2 * PI * (i + 0.5) / n));
+        for (int i = 0; i < n; i++) if (fabs(tmp[i]) > pk) pk = fabs(tmp[i]);
+        const char *ld = getenv("MEASURE2_BURST_LEAD"), *tl = getenv("MEASURE2_BURST_TAIL");   /* (ms of silence before and after it) */
+        int lead = ld ? atoi(ld) * RATE / 1000 : 0, tail = tl ? atoi(tl) * RATE / 1000 : RATE / 5;
+        for (int i = 0; i < n; i++) sig[3][lead + i] = (short)(20000.0 * tmp[i] / pk);
+        /* (200 ms of silence after it as it comes: a sound of two blocks or less gets no echo at all in uwsteam.c
+           (measured 2026-11-30: the burst with 10 ms after it rang -450 dB; with 200 ms after it, as a step does) */
+        sig_n[3] = lead + n + tail;
+    }
+}
+static int load_wav(const char *path, short *out, int max)   /* a mono 16-bit wav (44-byte header), resampled to RATE (measure.c's) */
+{
+    FILE *f = fopen(path, "rb");
+    unsigned char h[44];
+    if (!f || fread(h, 1, 44, f) != 44) { if (f) fclose(f); return 0; }
+    int rate = h[24] | h[25] << 8 | h[26] << 16 | h[27] << 24;
+    static short raw[RATE * 2];
+    int n = (int)fread(raw, 2, RATE * 2, f), m = 0;
+    fclose(f);
+    for (; m < max; m++) {
+        double at = (double)m * rate / RATE;
+        int a = (int)at;
+        if (a + 1 >= n) break;
+        out[m] = (short)(raw[a] + (raw[a + 1] - raw[a]) * (at - a));
+    }
+    return m;
+}
+
+/* ---- one render: a sound played through the game's code, the stereo mix captured ---- */
+static float cap[CAP * 2];
+static int cap_n;
+static float our_g[3], wp[3], wp_raw[3];
+static int raised;
+/* (2026-11-30 night, step 3) the row "Corner sound from the opening": MEASURE2_CORNER_MODE 0 Off, 1 Tile middle, 2 Edge
+   (as it comes); MEASURE_CORNER_OFF=1 is 0 */
+static int corner_mode(void)
+{
+    const char *e = getenv("MEASURE2_CORNER_MODE");
+    if (getenv("MEASURE_CORNER_OFF")) return 0;
+    return e && *e ? atoi(e) : 2;
+}
+/* (step 4) the rows Sound under doors (MEASURE2_DOOR_GAP_OFF=1: Off; MEASURE2_DOOR_GAP_LEVEL 0 Today, 1 -4 dB,
+   2 Physics) and Ways through doors (MEASURE2_DOOR_WAY_OFF=1), On as they come; Each bend counts Off as it comes
+   (since the review of step 4, until the user's ear test), MEASURE2_BEND_EACH_ON=1 On (MEASURE2_BEND_EACH_OFF=1 is
+   still read: Off). With Rays (MEASURE_SET_LEVELS unset), as ac_path where they are shown. off_unset: 1 unless the
+   _OFF variable is set to something other than 0 */
+static int off_unset(const char *k) { const char *e = getenv(k); return !(e && *e && *e != '0'); }
+static int bend_each_on(void) { const char *e = getenv("MEASURE2_BEND_EACH_ON"); return e && *e == '1' && off_unset("MEASURE2_BEND_EACH_OFF"); }
+static void place(const float pos[3], const float w[3], int keep_y)   /* ac_place: toward w at the source's own distance */
+{
+    float dx = w[0] - L[0], dy = keep_y ? w[1] - L[1] : 0, dz = w[2] - L[2], s[3] = {pos[0] - L[0], pos[1] - L[1], pos[2] - L[2]};
+    float dl = sqrtf(dx * dx + dy * dy + dz * dz), sl = sqrtf(s[0] * s[0] + s[1] * s[1] + s[2] * s[2]);
+    memcpy(wp_raw, w, sizeof wp_raw);
+    if (dl < 1e-3f) memcpy(wp, pos, sizeof wp);   /* (ac_place leaves the place as it was) */
+    else wp[0] = L[0] + dx / dl * sl, wp[1] = L[1] + dy / dl * sl, wp[2] = L[2] + dz / dl * sl;
+}
+/* uwaudio.c ac_path (AC.detour 1, AC.occl 1.0) as far as the gains and the place go: uwac_round_from 1 raised and
+   placed (the door's way asked too), 2 raised with no place (as it was), 0 not raised (the door asked); *g, *w; the
+   flag passed to uwst_direct */
+static int ac_path_m(const float pos[3], const float lis[3], float g[3], float w[3], int *keep_y)
+{
+    int deep = !getenv("MEASURE_SET_LEVELS"), gap = off_unset("MEASURE2_DOOR_GAP_OFF"), way = off_unset("MEASURE2_DOOR_WAY_OFF");
+    const char *gl = getenv("MEASURE2_DOOR_GAP_LEVEL");
+    int lvl = gl && *gl ? atoi(gl) : 0, rr = uwac_round_from(pos, lis, g, w, corner_mode() >= 2 ? 2 : 1), dh;
+    *keep_y = 0;
+    if (rr == 1) {
+        float dp[3];
+        dh = deep ? uwac_door_hear(pos, lis, g, dp, gap, lvl, way, 1) : 0;
+        if (!dh) return 1;
+        memcpy(w, dp, sizeof dp), *keep_y = dh == UWAC_HEAR_SLOT;
+        return UWST_DOOR;
+    }
+    dh = deep && !rr ? uwac_door_hear(pos, lis, g, w, gap, lvl, way, 0) : 0;
+    if (!dh) return 0;
+    *keep_y = dh == UWAC_HEAR_SLOT;
+    return UWST_DOOR;
+}
+static void our_path(const float pos[3])
+{
+    float g[3], w[3];
+    int keep_y;
+    uwac_bend_each(!getenv("MEASURE_SET_LEVELS") && bend_each_on());
+    raised = ac_path_m(pos, L, g, w, &keep_y);
+    if (raised) place(pos, w, keep_y);
+    else memcpy(wp, pos, sizeof wp), memcpy(wp_raw, pos, sizeof wp_raw);   /* (g as uwac_round_from left it, as ac_path) */
+    memcpy(our_g, g, sizeof our_g);
+}
+/* lat < 0: the source's own response from the start; lat >= 1000: never a run; else by_ear for lat blocks, then a
+   run every 7 blocks (measure.c's hear, with the capture) */
+static void hear(int s, float dry, float wet, int lat)
+{
+    float pos[3] = {SRC[0], SRC[1], SRC[2]}, blk[UWST_FRAME * 2];
+    uwac_lift(pos);
+    our_path(pos);
+    uwst_direct_level(dry);
+    uwst_listener(L[0], L[1], L[2], YAW);
+    int v = uwst_begin(pos[0], pos[1], pos[2], sig[s], sig_n[s], RATE, 1.0f);
+    if (v < 0) { printf("no voice\n"); exit(1); }
+    uwst_echo(v, ECHO), uwst_direct(v, wp, our_g, raised);
+    M_by_ear_blocks = M_own_blocks = M_paths_used = 0, M_share = 0, memset(M_eq, 0, sizeof M_eq), M_dir_n = 0;
+    if (lat < 0) uwst_simulate();
+    cap_n = 0;
+    for (int b = 0; b < CAPB; b++) {
+        if (lat >= 0 && lat < 1000 && b >= lat && (b - lat) % 7 == 0) uwst_simulate();
+        int busy = uwst_mix_float(blk, UWST_FRAME, wet, 1);
+        memcpy(cap + 2 * cap_n, blk, sizeof blk), cap_n += UWST_FRAME;
+        if (!busy && b > 4) break;
+    }
+    uwst_direct_level(DRY);
+}
+/* a render's energy: [band 0-2, 3 broadband][left, right], whole and the first 50 ms; the onset */
+typedef struct { double e[4][2], early[4][2]; double onset_ms; } Energy;
+static void measure_cap(Energy *o)
+{
+    for (int k = 0; k < 3; k++) {
+        Band b[2];
+        band_make(&b[0], k), band_make(&b[1], k);
+        o->e[k][0] = o->e[k][1] = o->early[k][0] = o->early[k][1] = 0;
+        for (int i = 0; i < cap_n; i++)
+            for (int c = 0; c < 2; c++) {
+                double y = band_run(&b[c], cap[2 * i + c]);
+                o->e[k][c] += y * y;
+                if (i < EARLY) o->early[k][c] += y * y;
+            }
+    }
+    o->e[3][0] = o->e[3][1] = o->early[3][0] = o->early[3][1] = 0;
+    for (int i = 0; i < cap_n; i++)
+        for (int c = 0; c < 2; c++) {
+            double y = (double)cap[2 * i + c] * cap[2 * i + c];
+            o->e[3][c] += y;
+            if (i < EARLY) o->early[3][c] += y;
+        }
+    /* the onset: the first sample where the 1 ms RMS of left + right reaches -20 dB of its peak (05-perception-tests.md) */
+    {
+        const int W = RATE / 1000;
+        static double env[CAP];
+        double run = 0, pk = 0;
+        int n = 0;
+        for (int i = 0; i < cap_n; i++) {
+            run += (double)cap[2 * i] * cap[2 * i] + (double)cap[2 * i + 1] * cap[2 * i + 1];
+            if (i >= W) run -= (double)cap[2 * (i - W)] * cap[2 * (i - W)] + (double)cap[2 * (i - W) + 1] * cap[2 * (i - W) + 1];
+            env[n++] = run < 0 ? 0 : run;
+            if (run > pk) pk = run;
+        }
+        o->onset_ms = -1;
+        for (int i = 0; i < n && pk > 0; i++) if (env[i] >= pk * 0.01) { o->onset_ms = (i - W / 2) * 1000.0 / RATE; break; }   /* (energy 1 / 100: -20 dB; the window's middle) */
+    }
+}
+static void wav_write(const char *path)   /* the capture as a 32-bit float stereo WAV */
+{
+    FILE *f = fopen(path, "wb");
+    if (!f) { printf("cannot write %s\n", path); return; }
+    unsigned data = (unsigned)cap_n * 8, v;
+    unsigned short u;
+    fwrite("RIFF", 1, 4, f), v = 36 + data, fwrite(&v, 4, 1, f), fwrite("WAVEfmt ", 1, 8, f);
+    v = 16, fwrite(&v, 4, 1, f), u = 3, fwrite(&u, 2, 1, f), u = 2, fwrite(&u, 2, 1, f);   /* IEEE float, 2 channels */
+    v = RATE, fwrite(&v, 4, 1, f), v = RATE * 8, fwrite(&v, 4, 1, f), u = 8, fwrite(&u, 2, 1, f), u = 32, fwrite(&u, 2, 1, f);
+    fwrite("data", 1, 4, f), fwrite(&data, 4, 1, f), fwrite(cap, 8, (size_t)cap_n, f);
+    fclose(f);
+}
+
+static void level(int wall_mat, int door_mat, int c, float d, int twin)
+{
+    UwaDoor door; int nd;
+    memset(&door, 0, sizeof door);
+    build(c, d, wall_mat, door_mat, &door, &nd);
+    if (twin) clear_twin(&nd);
+    uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
+    uwst_level(grid, 0, &door, nd, 2.4f);
+    for (int w = 0; w < 300; w++) { uwst_simulate(); if (w > 5 && !uwst_pathing_busy() && uwst_pathing_probes() > 0) break; Sleep(50); }
+    uwst_listener(L[0], L[1], L[2], YAW), uwst_simulate();   /* the listener's own response ready (by_ear) */
+    hear(4, DRY, WET, -1), hear(4, DRY, WET, LAT);              /* (warm-up, as measure.c) */
+}
+
+/* the scene line: where everything is, and the directions expected */
+static void print_scene(const char *name, int c, int twin, float d)
+{
+    float pos[3] = {SRC[0], SRC[1], SRC[2]}, saz, sel, eaz, eel;
+    uwac_lift(pos);
+    float dx = pos[0] - L[0], dy = pos[1] - L[1], dz = pos[2] - L[2];
+    dir_of(pos, &saz, &sel), dir_of(EDGE, &eaz, &eel);
+    printf("G %s scene %d twin %d d %g rock %d src %.3f %.3f %.3f lis %.3f %.3f %.3f yaw %.4f edge %.3f %.3f %.3f straight %.4f az_src %.2f el_src %.2f az_edge %.2f el_edge %.2f\n",
+           name, c, twin, d, THROUGH_ROCK, pos[0], pos[1], pos[2], L[0], L[1], L[2], YAW, EDGE[0], EDGE[1], EDGE[2], sqrtf(dx * dx + dy * dy + dz * dz), saz, sel, eaz, eel);
+    if (!twin && (c == 1 || c == 7 || c == 12 || c == 13 || c == 14)) {
+        /* (step 4) the shut door's slot as the scene's geometry gives it, worked out here, not by the game: the door's
+           plane x = 16.5, its opening z 14.25 to 14.75, the floor at 0; the slot's point nearest the straight line from
+           the source to the listener (where that line crosses the plane, kept inside the opening) */
+        float sl[3], az, el, f = fabsf(L[0] - pos[0]) > 1e-6f ? (16.5f - pos[0]) / (L[0] - pos[0]) : 0.5f;
+        float z = pos[2] + (L[2] - pos[2]) * f;
+        sl[0] = 16.5f, sl[1] = 0.0f, sl[2] = z < 14.25f ? 14.25f : z > 14.75f ? 14.75f : z;
+        dir_of(sl, &az, &el);
+        printf("S %s slot %.3f %.3f %.3f az %.2f el %.2f\n", name, sl[0], sl[1], sl[2], az, el);
+    }
+}
+
+/* (step 2 of the plan) the paths our rays find, uwac_paths: one "P" line each, its arrival's azimuth and elevation in
+   the listener's frame beside its type, id, length (tiles), gains and bends. pos: the source as heard (lifted) */
+static void print_paths(const char *name, const float pos[3])
+{
+    UwaPath p[8];
+    int n = uwac_paths(pos, L, p, 8);
+    printf("PN %s %d\n", name, n);
+    for (int i = 0; i < n; i++) {
+        float az, el;
+        dir_of(p[i].arrive, &az, &el);
+        printf("P %s %d type %d id %08x arrive %.3f %.3f %.3f az %.2f el %.2f length %.4f gain %.6f %.6f %.6f edges %d\n", name, i, p[i].type, p[i].id,
+               p[i].arrive[0], p[i].arrive[1], p[i].arrive[2], az, el, p[i].length, p[i].gain[0], p[i].gain[1], p[i].gain[2], p[i].edges);
+    }
+}
+
+/* geom: each scene's way round worked out by uwacoustic.c alone (no Steam Audio): raised or not, our gains, the
+   waypoint, and the direction ac_place hands on (toward the waypoint), against the source's and the edge's */
+static int geom(int rock, int wood)
+{
+    for (int c = 0; c < NSCENE; c++) {
+        static const float DS[NSCENE][3] = {{3, 7}, {3, 7}, {3, 7}, {3, 7}, {3, 7}, {3, 5}, {3, 5}, {2}, {3, 5}, {3, 5}, {0.6f, 1.5f}, {1.5f, 2.5f}, {2}, {0.5f, 0.75f}, {0}};
+        for (int k = 0; c >= 13 ? k < 17 : k < 3 && DS[c][k] > 0; k++) {   /* (the sweep: 0 to 2 squares across, a quarter apart) */
+            UwaDoor door; int nd;
+            float pos[3], haz, hel;
+            char name[64];
+            memset(&door, 0, sizeof door);
+            float dd = c >= 13 ? 0.25f * (float)(k - 8) : DS[c][k];
+            build(c, dd, rock, wood, &door, &nd);
+            uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
+            memcpy(pos, SRC, sizeof pos), uwac_lift(pos);
+            our_path(pos);
+            snprintf(name, sizeof name, "%s_%g", SN[c], dd);
+            print_scene(name, c, 0, dd);
+            dir_of(wp, &haz, &hel);
+            printf("W %s raised %d ours %.4f %.4f %.4f waypoint %.3f %.3f %.3f heard %.3f %.3f %.3f az_heard %.2f el_heard %.2f\n",
+                   name, raised, our_g[0], our_g[1], our_g[2], wp_raw[0], wp_raw[1], wp_raw[2], wp[0], wp[1], wp[2], haz, hel);
+            print_paths(name, pos);
+        }
+    }
+    return 0;
+}
+
+/* cpu: n sources walking up and down the 3-wide corridor's west arm and the listener walking up and down its north
+   arm, both at 2 m/s (0.83 tiles a second), with uwaudio.c's work for each source on every 100 ms tick (ac_path:
+   uwac_path_round, and uwac_waypoint when it raised). The time of each tick, and of uwac_path_round alone, by
+   QueryPerformanceCounter. With UWPORT_TAUT_LOG=1 each worked-out taut way (a miss of the taut cache) is a "taut:"
+   line on stderr; a "tick N" line on stderr before each tick lets run2.py count them a tick. */
+static double qpc_ms(void) { LARGE_INTEGER c, f; QueryPerformanceCounter(&c), QueryPerformanceFrequency(&f); return (double)c.QuadPart * 1000.0 / (double)f.QuadPart; }
+static int cpu(int rock, int wood, int n)
+{
+    UwaDoor door; int nd;
+    const float speed = 2.0f / 2.4f * 0.1f;   /* tiles a tick */
+    const int ticks = 150;                    /* 15 s */
+    float sx[64], sz[64], sdir[64];
+    double worst = 0, sum = 0, worst_round = 0, sum_round = 0;
+    int raised_n = 0;
+    /* (the review of step 4) MEASURE2_CPU_DOOR=1: the sources walk up and down room A behind the shut door (16, 14)
+       (the plank door as it comes), across it, and the listener walks up and down room B in front of it: the door's way
+       and the slot are worked out for them on every tick (uwac_door_hear) */
+    int by_door = getenv("MEASURE2_CPU_DOOR") && *getenv("MEASURE2_CPU_DOOR") == '1';
+    memset(&door, 0, sizeof door);
+    if (by_door) build(13, 0.0f, rock, wood, &door, &nd);
+    else build(10, 1.0f, rock, wood, &door, &nd), open_rect(30, 30, 32, 44);   /* (the north arm longer, for the listener's walk) */
+    uwac_grid(grid, 0, 2.4f), uwac_doors(&door, nd);
+    if (n > 64) n = 64;
+    /* (all within the way finder's reach of 10 tiles, so every source is worked out round the corner) */
+    for (int i = 0; i < n; i++) sx[i] = 25.0f + 0.5f * (float)(i * 7 % 9), sz[i] = 30.5f + (float)(i % 3), sdir[i] = i & 1 ? 1.0f : -1.0f;
+    if (by_door) for (int i = 0; i < n; i++) sx[i] = 15.7f - 0.3f * (float)(i % 4), sz[i] = 11.5f + 0.37f * (float)(i * 5 % 16);   /* (walking along z, in room A) */
+    float lz = by_door ? 12.0f : 33.6f, ldir = 1.0f, lx = by_door ? 17.4f : 31.5f, zlo = by_door ? 11.5f : 33.6f, zhi = by_door ? 17.4f : 38.0f;
+    /* MEASURE2_PATHS=1 (step 2; not timed apart, so run it on its own): each source's uwac_paths every tick against its
+       last tick's. A tick whose ways keep their types and bends ("the same topology") should keep their ids too */
+    int paths_on = getenv("MEASURE2_PATHS") && *getenv("MEASURE2_PATHS") == '1';
+    static unsigned last_sig[64], last_id[64][8];
+    static int last_n[64];
+    int compared = 0, topo_changes = 0, id_changes = 0, id_paths = 0;
+    printf("CPU sources %d ticks %d\n", n, ticks);
+    uwac_bend_each(!getenv("MEASURE_SET_LEVELS") && bend_each_on());   /* (step 4, as ac_path) */
+    for (int t = 0; t < ticks; t++) {
+        float lis[3] = {lx, 0.64f, lz};
+        double t0 = qpc_ms(), tr = 0;
+        fprintf(stderr, "tick %d\n", t);
+        memcpy(L, lis, sizeof L);
+        for (int i = 0; i < n; i++) {
+            float p[3] = {sx[i], 0, sz[i]}, g[3], w[3];
+            uwac_lift(p);
+            double r0 = qpc_ms();
+            int ky, up = ac_path_m(p, lis, g, w, &ky);   /* (ac_path's calls: the way round, and the door's) */
+            tr += qpc_ms() - r0;
+            if (up) raised_n++;
+            if (paths_on) {
+                UwaPath pp[8];
+                int np = uwac_paths(p, lis, pp, 8);
+                unsigned sig = 2166136261u;   /* the topology: the ways' types and bends */
+                for (int k = 0; k < np; k++) sig = ((sig ^ (unsigned)pp[k].type) * 16777619u ^ (unsigned)pp[k].edges) * 16777619u;
+                sig ^= (unsigned)np;
+                if (t > 0) {
+                    compared++;
+                    if (sig != last_sig[i] || np != last_n[i]) topo_changes++;
+                    else for (int k = 0; k < np; k++) {
+                        id_paths++;
+                        if (pp[k].id != last_id[i][k]) {
+                            id_changes++;
+                            fprintf(stderr, "id change: tick %d source %d way %d type %d %08x -> %08x at (%.3f %.3f) arrive (%.3f %.3f)\n", t, i, k, pp[k].type,
+                                    last_id[i][k], pp[k].id, p[0], p[2], pp[k].arrive[0], pp[k].arrive[2]);
+                        }
+                    }
+                }
+                last_sig[i] = sig, last_n[i] = np;
+                for (int k = 0; k < np; k++) last_id[i][k] = pp[k].id;
+            }
+            if (by_door) {   /* (across the door, room A's z 11.5 to 17.4) */
+                sz[i] += sdir[i] * speed;
+                if (sz[i] > 17.4f || sz[i] < 11.5f) sdir[i] = -sdir[i];
+            } else {
+                sx[i] += sdir[i] * speed;
+                if (sx[i] > 29.5f || sx[i] < 25.0f) sdir[i] = -sdir[i];
+            }
+        }
+        double ms = qpc_ms() - t0;
+        lz += ldir * speed;
+        if (lz > zhi || lz < zlo) ldir = -ldir;
+        printf("T %d ms %.4f round_ms %.4f\n", t, ms, tr);
+        sum += ms, sum_round += tr;
+        if (ms > worst) worst = ms;
+        if (tr > worst_round) worst_round = tr;
+    }
+    printf("CPU sources %d mean_ms %.4f worst_ms %.4f mean_round_ms %.4f worst_round_ms %.4f raised %d\n", n, sum / ticks, worst, sum_round / ticks, worst_round, raised_n);
+    if (paths_on) printf("PID sources %d compared %d topo_changes %d same_topo_paths %d id_changes %d\n", n, compared, topo_changes, id_paths, id_changes);
+    return 0;
+}
+
+int main(int argc, char **argv)
+{
+    char dir[1024], p[1400], *e;
+    setvbuf(stdout, NULL, _IONBF, 0);
+    GetModuleFileNameA(NULL, dir, sizeof dir - 32);
+    if ((e = strrchr(dir, 92)) != NULL) *e = 0;
+    if (argc < 3) { printf("usage: measure2.exe <phonon dir> <scene 0-%d | geom | cpu N> [acoustics.txt dir]\n", NSCENE - 1); return 2; }
+    if (!sources_current()) return 3;
+    int mode_geom = !strcmp(argv[2], "geom"), mode_cpu = !strcmp(argv[2], "cpu");
+    const char *matdir = mode_cpu ? (argc > 4 ? argv[4] : dir) : (argc > 3 ? argv[3] : dir);
+    uwacmat_write_default(matdir);   /* the table brought up to date as the game does */
+    if (!uwacmat_load(matdir)) { printf("no acoustics.txt\n"); return 1; }
+    int rock = 0, wood = 0, door_named = 0;
+    const char *dn = getenv("MEASURE_DOOR");   /* the door's preset: planks (as it comes), iron, slab, wood */
+    for (int i = 0; i < uwacmat_count(); i++) {
+        if (!strcmp(uwacmat_get(i)->name, "rock")) rock = i;
+        if (!door_named && !strcmp(uwacmat_get(i)->name, "wood")) wood = i;
+        if (!strcmp(uwacmat_get(i)->name, dn ? dn : "planks")) wood = i, door_named = 1;
+    }
+    /* uwacoustic.c's rows as measure.c sets them (each Off by its own variable) */
+    uwac_tune(112, 8, 10.0f, 10.0f), uwac_frames(1);
+    {
+        if (getenv("MEASURE_SOLID_OFF")) uwac_solid(0);
+        const char *sd = getenv("MEASURE_SHUT_DB"), *od = getenv("MEASURE_OPEN_DB");
+        uwac_door_muffle(sd ? (float)atof(sd) : 46.0f, od ? (float)atof(od) : 8.0f);
+        const char *pd = getenv("MEASURE_PLANK_DB"), *bd = getenv("MEASURE_BARS_DB");
+        uwac_door_kinds(pd ? (float)atof(pd) : 11.0f, bd ? (float)atof(bd) : 3.0f);
+        uwac_rays(getenv("MEASURE_SET_LEVELS") ? 0 : 1);
+        uwac_corner_taut(!getenv("MEASURE_CORNER_OFF") && !getenv("MEASURE_TAUT_OFF"));
+    }
+    if (mode_geom) return geom(rock, wood);
+    if (mode_cpu) return cpu(rock, wood, argc > 3 ? atoi(argv[3]) : 8);
+    /* the user's settings, as measure.c: echo order 2, echo_ms 1500, scatter 80, echo voices 14, quality 1 */
+    uwst_order(2), uwst_length(1.5f), uwst_scatter(0.80f), uwst_echo_voices(14), uwst_ear(1), uwst_quality(2048, 16), uwst_fast_rays(1);
+    if (!uwst_init(argv[1], RATE)) { printf("no Steam Audio\n"); return 1; }
+    uwst_direct_mode(1, 1, 0.25f, 16, 8), uwst_pathing(1, 1.0f), uwst_path_walls(getenv("MEASURE_PATH_WALLS_OFF") ? 0 : 1);
+    uwst_frames(1);
+    if (getenv("MEASURE_ECHO_RAW")) uwst_echo_muffled(0);
+    if (getenv("MEASURE_SOLID_OFF")) uwst_solid(0);
+    uwst_rays(getenv("MEASURE_SET_LEVELS") ? 0 : 1);
+    uwst_corner(corner_mode() != 0, !getenv("MEASURE_CORNER_OFF"));
+    uwst_no_way(!getenv("MEASURE2_NO_WAY_OFF"));   /* (row Silent with no way) */
+    make_signals();
+    snprintf(p, sizeof p, "%s\\step01.wav", dir);
+    if (!(sig_n[4] = load_wav(p, sig[4], NS))) { printf("no %s\n", p); return 1; }
+    int c = atoi(argv[2]), twin = getenv("MEASURE2_CLEAR") && *getenv("MEASURE2_CLEAR") == '1';
+    if (c < 0 || c >= NSCENE) return 2;
+    const char *ds = getenv("MEASURE_DIST");
+    float d = ds && *ds ? (float)atof(ds) : DDEF[c];
+    level(rock, wood, c, d, twin);
+    const char *od = getenv("MEASURE2_OUT");
+    int wav_all = getenv("MEASURE2_WAV_ALL") != NULL;
+    char name[64];
+    if (c >= 13) snprintf(name, sizeof name, "%s%s%s_%g", SN[c], dn ? dn : "planks", twin ? "_clear" : "", d);   /* (step 4: the door's preset in the name) */
+    else snprintf(name, sizeof name, "%s%s_%g", SN[c], twin ? "_clear" : "", d);
+    print_scene(name, c, twin, d);
+    {   /* (the paths with the same ends as the renders' our_path: the taut cache's answer is the one they had) */
+        float pos[3] = {SRC[0], SRC[1], SRC[2]};
+        uwac_lift(pos), print_paths(name, pos);
+    }
+    for (int s = 0; s < 5; s++) {
+        static const char *WN[3] = {"dry", "echo", "both"};
+        for (int w = 0; w < 3; w++) {
+            int reps = w == 0 ? 1 : 3;   /* (the dry part is the same every time; the echoes vary with the threads: three) */
+            Energy sum, one;
+            double onset0 = -1;
+            memset(&sum, 0, sizeof sum);
+            for (int r = 0; r < reps; r++) {
+                hear(s, w == 1 ? 0.0f : DRY, w == 0 ? 0.0f : WET, LAT);
+                measure_cap(&one);
+                for (int k = 0; k < 4; k++) for (int ch = 0; ch < 2; ch++) sum.e[k][ch] += one.e[k][ch] / reps, sum.early[k][ch] += one.early[k][ch] / reps;
+                if (r == 0) onset0 = one.onset_ms;
+                if (r == 0 && od && *od && (wav_all || (s == 3) || (w == 2 && s == 4))) {
+                    snprintf(p, sizeof p, "%s\\%s_%s_%s.wav", od, name, SGN[s], WN[w]);
+                    wav_write(p);
+                }
+                if (s == 4 && w == 0) {   /* the direction handed, from the dry step (the listener and source stand still) */
+                    float az = 0, el = 0;
+                    if (M_dir_n) az_el(M_dir[0], M_dir[1], M_dir[2], &az, &el);
+                    printf("D %s blocks %d dir %.5f %.5f %.5f blend %.3f az %.2f el %.2f heard %.3f %.3f %.3f waypoint %.3f %.3f %.3f raised %d ours %.5f %.5f %.5f occ %.5f trans %.6f %.6f %.6f de %.6f %.6f %.6f paths %d share %.5f eq %.4f %.4f %.4f eg %.5f %.5f %.5f\n",
+                           name, M_dir_n, M_dir[0], M_dir[1], M_dir[2], M_blend, az, el, M_heard[0], M_heard[1], M_heard[2], wp_raw[0], wp_raw[1], wp_raw[2], raised,
+                           our_g[0], our_g[1], our_g[2], M_occ, M_trans[0], M_trans[1], M_trans[2], M_de[0], M_de[1], M_de[2], M_paths_used, M_share,
+                           M_eq[0], M_eq[1], M_eq[2], M_echo[0], M_echo[1], M_echo[2]);
+                }
+            }
+            printf("E %s %s %s onset %.3f e", name, SGN[s], WN[w], onset0);
+            for (int k = 0; k < 4; k++) printf(" %.6g %.6g", sum.e[k][0], sum.e[k][1]);
+            printf(" early");
+            for (int k = 0; k < 4; k++) printf(" %.6g %.6g", sum.early[k][0], sum.early[k][1]);
+            printf("\n");
+        }
+    }
+    uwst_shutdown();
+    return 0;
+}

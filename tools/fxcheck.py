@@ -423,8 +423,8 @@ def test_materials():
     if ok:
         r = subprocess.run([exe, w], capture_output=True, text=True)
         print(r.stdout.rstrip())
-        check('materials: the table\'s cases (count, wall, door, values, last, doors, ceiling, unknown, badline, missing, default, default in memory, write, rays add)',
-              r.returncode == 0 and r.stdout.count('PASS') == 14 and ' FAIL' not in r.stdout, r.stdout + r.stderr)
+        check('materials: the table\'s cases (count, wall, door, values, last, doors, ceiling, unknown, badline, missing, default, default in memory, write, rays add, planks fix)',
+              r.returncode == 0 and r.stdout.count('PASS') == 15 and ' FAIL' not in r.stdout, r.stdout + r.stderr)
     # the levels' own textures through the table the code ships (tools\acoustics_list.py --default: the code's text,
     # not a data\acoustics.txt someone edited): the tool exits 0 and every texture in use resolves to a preset
     r = subprocess.run([sys.executable, '-I', os.path.join(ROOT, 'tools', 'acoustics_list.py'), '--default'], capture_output=True, text=True)

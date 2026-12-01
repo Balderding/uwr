@@ -2,6 +2,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 #include "rlog.h"
 #include "uwacmat.h"
 #ifdef _WIN32                          /* (the path separator: Windows' as before; "/" for the Linux build) */
@@ -61,7 +62,7 @@ static const char DEFAULT_TEXT[] =
     "# A wall is the face of solid rock: a ray through a rock tile crosses two faces. 0.001 0.0003 0.0001 a face is\n"
     "# -60 / -70 / -80 dB (two: -120 or more; the mass law puts a metre of rock past 70 dB, 100 at the highs).\n"
     "# Without it, the transmit (Set levels reads only the transmit). The doors: planks (gapped wooden planks: the\n"
-    "# gaps let the sound by, about -11 dB), iron and slab (heavy: -44 dB and more); the portcullis's bars are iron.\n"
+    "# gaps let the sound by, about -20 dB), iron and slab (heavy: -44 dB and more); the portcullis's bars are iron.\n"
     "preset stone   absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.30 through 0.001 0.0003 0.0001\n"
     "preset rock    absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.50 through 0.001 0.0003 0.0001\n"
     "preset brick   absorb 0.03 0.04 0.07  transmit 0.015 0.002 0.001 scatter 0.20 through 0.001 0.0003 0.0001\n"
@@ -73,7 +74,7 @@ static const char DEFAULT_TEXT[] =
     "preset water   absorb 0.01 0.01 0.02  transmit 0.00 step -5 scatter 0.05 echo 0.60\n"
     "preset dirt    absorb 0.15 0.30 0.45  transmit 0.00 step -2 scatter 0.40 echo 0.30\n"
     "preset hanging absorb 0.03 0.11 0.22  transmit 0.00 scatter 0.50\n"
-    "preset planks  absorb 0.11 0.07 0.06  transmit 0.070 0.014 0.005 scatter 0.10 through 0.355 0.266 0.20\n"
+    "preset planks  absorb 0.11 0.07 0.06  transmit 0.070 0.014 0.005 scatter 0.10 through 0.10 0.05 0.025\n"
     "preset iron    absorb 0.02 0.02 0.03  transmit 0.018 0.004 0.001 scatter 0.10 through 0.006 0.002 0.0005\n"
     "preset slab    absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.30 through 0.004 0.0013 0.0003\n"
     "wall * stone\n"
@@ -565,7 +566,7 @@ static int rays_add(const char *path)
         if (m->echo >= 0) ADD(" echo %g", m->echo);
         ADD(" through 0.001 0.0003 0.0001%s", e);
     }
-    ADD("preset planks  absorb 0.11 0.07 0.06  transmit 0.070 0.014 0.005 scatter 0.10 through 0.355 0.266 0.20%s", e);
+    ADD("preset planks  absorb 0.11 0.07 0.06  transmit 0.070 0.014 0.005 scatter 0.10 through 0.10 0.05 0.025%s", e);
     ADD("preset iron    absorb 0.02 0.02 0.03  transmit 0.018 0.004 0.001 scatter 0.10 through 0.006 0.002 0.0005%s", e);
     ADD("preset slab    absorb 0.13 0.20 0.24  transmit 0.015 0.002 0.001 scatter 0.30 through 0.004 0.0013 0.0003%s", e);
     {   /* the doors that were wood, metal or stone: their own presets (a door the player made anything else stays).
@@ -590,6 +591,63 @@ static int rays_add(const char *path)
     size_t w = fwrite(add, 1, n, f);
     if (fclose(f) != 0 || w != n) { RLOG_E("fx", "acoustics: cannot add to %s: %s", path, rlog_errno()); return -1; }
     RLOG_I("fx", "acoustics: %s: the doors' own presets and the walls' \"through\" added (the rays, 2026-11-30)", path);
+    return 1;
+}
+/* (2026-11-30 evening, the user: a rat behind a plank door "is too loud through the wooden door it doesn't sound like he
+   is behind anything") The plank door's "through" went from 0.355 0.266 0.20 (-9 / -11.5 / -14 dB) to 0.10 0.05 0.025
+   (-20 / -26 / -32 dB). The table as shipped that morning, built from today's by putting the two old pieces back. */
+static const char PLANKS_OLD[] = "through 0.355 0.266 0.20\n", PLANKS_NEW[] = "through 0.10 0.05 0.025\n";
+static const char PLANKS_NOTE_OLD[] = "about -11 dB), iron", PLANKS_NOTE_NEW[] = "about -20 dB), iron";
+static int swap_in(char *s, size_t cap, const char *from, const char *to)
+{
+    char *at = strstr(s, from);
+    size_t lf = strlen(from), lt = strlen(to), rest;
+    if (!at) return 0;
+    rest = strlen(at + lf);
+    if ((size_t)(at - s) + lt + rest + 1 > cap) return 0;
+    memmove(at + lt, at + lf, rest + 1);
+    memcpy(at, to, lt);
+    return 1;
+}
+static const char *prev_1130_text(void)
+{
+    static char t[sizeof DEFAULT_TEXT + 64];
+    memcpy(t, DEFAULT_TEXT, sizeof DEFAULT_TEXT);
+    if (!swap_in(t, sizeof t, PLANKS_NEW, PLANKS_OLD) || !swap_in(t, sizeof t, PLANKS_NOTE_NEW, PLANKS_NOTE_OLD)) return NULL;
+    return t;
+}
+/* a player's own table, edited, whose planks still have the morning's "through": the preset given again after the
+   player's lines with its own numbers and the new through (a later preset of the same name takes its place). 1 added,
+   0 not needed, -1 not written. */
+static int planks_fix(const char *path)
+{
+    static char buf[65536];
+    FILE *f = fopen(path, "rb");
+    size_t len;
+    if (!f) return 0;
+    len = fread(buf, 1, sizeof buf - 1, f);
+    int whole = feof(f);
+    fclose(f);
+    buf[len] = 0;
+    if (!whole) return 0;
+    int crlf = strstr(buf, "\r\n") != NULL, last_nl = len && buf[len - 1] == '\n';
+    if (!text_read(buf, path)) return 0;
+    int p = preset_named("planks");
+    if (p < 0 || fabsf(presets[p].through[0] - 0.355f) > 1e-4f || fabsf(presets[p].through[1] - 0.266f) > 1e-4f ||
+        fabsf(presets[p].through[2] - 0.20f) > 1e-4f) { clear(); return 0; }
+    const UwaMaterial *m = &presets[p];
+    const char *e = crlf ? "\r\n" : "\n";
+    f = fopen(path, "ab");
+    if (!f) { RLOG_E("fx", "acoustics: cannot add to %s: %s", path, rlog_errno()); clear(); return -1; }
+    int w = fprintf(f, "%s# plank doors quieter (added 2026-11-30 evening: -20 / -26 / -32 dB)%spreset planks absorb %g %g %g transmit %g %g %g",
+                    last_nl ? "" : e, e, m->absorb[0], m->absorb[1], m->absorb[2], m->transmit[0], m->transmit[1], m->transmit[2]);
+    if (m->step) w = w < 0 ? w : fprintf(f, " step %d", m->step);
+    if (m->scatter >= 0) w = w < 0 ? w : fprintf(f, " scatter %g", m->scatter);
+    if (m->echo >= 0) w = w < 0 ? w : fprintf(f, " echo %g", m->echo);
+    w = w < 0 ? w : fprintf(f, " through 0.10 0.05 0.025%s", e);
+    clear();
+    if (fclose(f) != 0 || w < 0) { RLOG_E("fx", "acoustics: cannot add to %s: %s", path, rlog_errno()); return -1; }
+    RLOG_I("fx", "acoustics: %s: the plank doors' \"through\" made quieter (2026-11-30 evening)", path);
     return 1;
 }
 int uwacmat_write_default(const char *datadir)
@@ -618,9 +676,17 @@ int uwacmat_write_default(const char *datadir)
             if (r > 0) RLOG_I("fx", "acoustics: %s was the 2026-11-28 table: the new one (2026-11-30) written", path);
             return r;
         }
+        {   /* (2026-11-30 evening) the morning's table, never edited: today's */
+            const char *p1130 = prev_1130_text();
+            if (p1130 && file_is(path, p1130)) {
+                r = text_write(path, DEFAULT_TEXT);
+                if (r > 0) RLOG_I("fx", "acoustics: %s was the morning's 2026-11-30 table: plank doors quieter", path);
+                return r;
+            }
+        }
         if (!file_is(path, EARLIER_TEXT) || !file_is(old, EARLIER_TEXT)) {
-            int a = puddle_add(path), b = rays_add(path);
-            return a < 0 || b < 0 ? -1 : a > 0 || b > 0;
+            int a = puddle_add(path), b = rays_add(path), c = planks_fix(path);
+            return a < 0 || b < 0 || c < 0 ? -1 : a > 0 || b > 0 || c > 0;
         }
         r = text_write(path, DEFAULT_TEXT);
         if (r > 0) RLOG_I("fx", "acoustics: %s was the earlier table: the new one (2026-11-28) written; the earlier one is %s", path, old);

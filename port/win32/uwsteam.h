@@ -42,6 +42,8 @@ void uwst_scatter(float share);
 void uwst_ear(int on);
 void uwst_things(const UwaBox *b, int n);   /* the things standing in the level, as boxes (copied; the scene made again) */
 void uwst_things_on(int on);                /* 0: they are left out of the scene */
+void uwst_corner(int open, int echo);
+void uwst_no_way(int on);   /* (2026-11-30 night) 1: with the corner row on, no way at all = the paths not played */   /* (2026-11-30) with Rays, round a corner: heard from the opening; echoes stronger */
 void uwst_rays(int on);   /* (2026-11-30) "How sound gets through": 1 Rays, 0 Set levels: the scene made again */
 void uwst_door_kinds(void);   /* (2026-11-30) the plank doors' and portcullis's rows changed: the scene made again */
 void uwst_frames(int on);     /* 1 (as it comes): a door's frame is in the scene, the leaf in its opening when shut */
@@ -52,7 +54,10 @@ void uwst_frames(int on);     /* 1 (as it comes): a door's frame is in the scene
    radius_m across, `samples` of them; transmission through the surfaces between by their materials, `rays`);
    0: the gains given by uwst_direct. uwst_direct, for a voice: where it is heard from (its place unless told),
    gains by band, and whether those are a floor under Steam Audio's (1) or the gains themselves when Steam
-   Audio's occlusion is off. */
+   Audio's occlusion is off. UWST_DOOR (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md; with Rays): the
+   sound comes through a shut door, heard from its slot or leaf: our gains are what is heard, Steam Audio's straight
+   line and paths not played for it, its echoes fed the same (no corner echo). */
+#define UWST_DOOR 2
 void uwst_direct_mode(int on, int steam_occlusion, float radius_m, int samples, int rays);
 int  uwst_direct_on(void);
 void uwst_direct_level(float g);
