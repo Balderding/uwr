@@ -1802,6 +1802,8 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* (2026-12-01, the user: the rat's steps "that hard tapping": uwaudio.c soft_on, soft_pick; work\steps\
        PLAN-defaults-and-soft-steps.md) */
     [86] = {"fx_soft_creature_steps", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    /* (2026-12-02, the user: "my feet sound different on the same material as the rat": uwaudio.c soft_same) */
+    [87] = {"fx_soft_same_set", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -2091,6 +2093,7 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 56, "Water steps", -1, "The recorded steps in water and puddles (and on lava): congusbongus, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
     {MO_DIAL + 57, "Straw bed steps", -1, "The recorded steps on the straw bed (straw on a dirt floor): Kenney's grass, Kenney's carpet or Kenney's snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default Kenney's carpet."},
     {MO_DIAL + 86, "Small creatures step softly", -1, "On: a small, light creature (a rat) steps softly: a quieter, lighter recorded step for the floor it walks on, the softest of that floor's sets, in place of the original's hard tapping. Needs Footstep sounds Recorded. Off: its step as before. Default On."},
+    {MO_DIAL + 87, "Small creatures: your floor sounds", -1, "On: a small creature's soft step uses the same recordings as your own feet on that floor (the floor's row above), only lighter and quieter. Off: the softest recordings of that floor, which can differ from yours. Needs Small creatures step softly. Default On."},
     {MO_DIAL + 50, "Soft floors echo less", -1, "On: a step on dirt, the straw bed or water sends little of itself into the room's echo, as on a real soft floor: a dull step does not set the rock ringing. Off: steps on every floor echo as on stone. Acoustics High only. Default On."},
     {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 50%."},
     {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 60%."},
@@ -2334,7 +2337,7 @@ static const PresetRow PR_S_FULL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"
 static const PresetRow PR_FOOTSTEPS[] = {
     {MO_FOOTSTEPS, "On"}, {MO_DIAL + 51, "Recorded"}, {MO_DIAL + 52, "congusbongus"}, {MO_DIAL + 53, "congusbongus (gravel)"},
     {MO_DIAL + 54, "congusbongus (tiles)"}, {MO_DIAL + 55, "congusbongus"}, {MO_DIAL + 56, "congusbongus"}, {MO_DIAL + 57, "Kenney (carpet)"},
-    {MO_DIAL + 86, "On"}, {MO_DIAL + 50, "On"}, {MO_STEPVOL, "50%"}, {MO_DIAL + 40, "60%"},
+    {MO_DIAL + 86, "On"}, {MO_DIAL + 87, "On"}, {MO_DIAL + 50, "On"}, {MO_STEPVOL, "50%"}, {MO_DIAL + 40, "60%"},
     {MO_STEPECHO, "40%"}, {MO_FEETSPREAD, "Middle"}, {MO_DIAL + 49, "On"}, {MO_DIAL + 27, "Off"},
 };
 static const PresetRow PR_F_ORIGINAL[] = { {MO_FOOTSTEPS, "Off"}, {MO_DIAL + 51, "Original"}, {MO_DIAL + 50, "Off"} };

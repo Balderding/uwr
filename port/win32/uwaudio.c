@@ -222,13 +222,18 @@ static const struct { const char *preset, *key, *dir[REC_NSETS], *name[REC_NSETS
    pitch, drawn by a seed of its own (the humans' takes are drawn as before). Recorded takes only; Off, or no soft
    take for the floor: the step exactly as before. */
 static int soft_on = 1;
+/* (2026-12-02, the user: "my feet sound different on the same material as the rat") fx_soft_same_set, the Esc menu's
+   "Small creatures: your floor sounds" (on unless written 0): the small creature's soft step is a take of the SAME set
+   your own feet play on that floor (the floor's row: Stone steps, Marble steps, ...), every take of it, still at
+   SOFT_GAIN and the lighter pitch. Off: the softest set of SOFT_SETS, as 2026-12-01. */
+static int soft_same = 1;
 #define SOFT_GAIN 0.5f
 static const float soft_pitch[REC_JIT] = {1.08f, 1.12f, 1.16f};
 static const struct { const char *preset; int set; unsigned takes; } SOFT_SETS[] = {   /* set: REC_SETS' dir index; takes: bit n take n + 1, 0 all */
     {"stone", 2, 0}, {"rock", 0, 0}, {"marble", 1, 0}, {"dirt", 0, 0}, {"water", 0, 1u << 2 | 1u << 4}, {"carpet", 2, 0},
 };
 #define SOFT_NSETS ((int)(sizeof SOFT_SETS / sizeof SOFT_SETS[0]))
-static RecSet soft[STEP_PRESETS];
+static RecSet soft[STEP_PRESETS][REC_NSETS + 1];   /* [fmat][set]: a floor's set at the soft pitch; [REC_NSETS] SOFT_SETS' own */
 static unsigned soft_seed = 0x2545F491u;
 static int ev_soft;   /* the event being played is a soft step (uwaudio_event_who): it gets a footstep's level and echo */
 static int rec_choice[REC_NROWS] = {1, 1, 1, 1, 1, 2};   /* (the straw bed: Kenney (carpet), the user's, since 2026-12-01) */
@@ -1769,6 +1774,7 @@ void uwaudio_tune(const char *datadir)
         soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
+        soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
         for (int i = 0; i < NSRC; i++) A.alSourcef(src[i], AL_MAX_DISTANCE, (float)hear_range);
         if (!AC.on) tune_read(datadir);
@@ -1912,6 +1918,7 @@ static int start(const char *datadir)
         soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
+        soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
     }
     tune_read(datadir);
@@ -1958,7 +1965,8 @@ static void stop_all(void)
                     for (int t = 0; t < rec[i][q].n; t++) A.alDeleteBuffers(REC_JIT, rec[i][q].buf[t]);
             memset(rec, 0, sizeof rec);
             for (int i = 0; i < STEP_PRESETS; i++)   /* (the small creatures' soft takes too) */
-                for (int t = 0; t < soft[i].n; t++) A.alDeleteBuffers(REC_JIT, soft[i].buf[t]);
+                for (int q = 0; q <= REC_NSETS; q++)
+                    for (int t = 0; t < soft[i][q].n; t++) A.alDeleteBuffers(REC_JIT, soft[i][q].buf[t]);
             memset(soft, 0, sizeof soft);
             for (int i = 0; i < 64; i++)
                 for (int v = 0; v < 128; v++)
@@ -2436,13 +2444,19 @@ static unsigned soft_pick(int fmat, const char *name, float *g, const char **set
     while (r < REC_NROWS && strcmp(REC_SETS[r].preset, name)) r++;
     while (s < SOFT_NSETS && strcmp(SOFT_SETS[s].preset, name)) s++;
     if (r == REC_NROWS || s == SOFT_NSETS || rec_choice[r] <= 0) return 0;
-    const char *sub = REC_SETS[r].dir[SOFT_SETS[s].set];
-    RecSet *R = &soft[fmat];
+    int si = SOFT_SETS[s].set, slot = REC_NSETS;
+    unsigned takes = SOFT_SETS[s].takes;
+    if (soft_same) {   /* (your own feet's set on this floor, every take: rec_pick's choice) */
+        int c = rec_choice[r], n = uwaudio_step_sets(r);
+        si = slot = (c > n ? n : c) - 1, takes = 0;
+    }
+    const char *sub = REC_SETS[r].dir[si];
+    RecSet *R = &soft[fmat][slot];
     if (!R->state) {
         char dir[MAX_PATH];
         if (sub && *sub) snprintf(dir, sizeof dir, "%s" UWOS_SEP "%s" UWOS_SEP "%s", steps_dir, name, sub);
         else snprintf(dir, sizeof dir, "%s" UWOS_SEP "%s", steps_dir, name);
-        rec_fill(R, dir, soft_pitch, SOFT_SETS[s].takes);
+        rec_fill(R, dir, soft_pitch, takes);
         RLOG_I("audio", "footsteps: %d soft takes for small creatures on %s (%s)", R->n, name, dir);
     }
     if (R->state != 1) return 0;
