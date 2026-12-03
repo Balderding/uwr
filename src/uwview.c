@@ -2784,12 +2784,13 @@ UWV_API void uwv_log(const char *lines, int n, int w, float alpha, int more_up)
         int lw = smooth ? (st_width(ST_REGULAR, em, sh[i]) + s - 1) / s : ui_text_width(FONT_NORMAL, sh[i]);
         if (lw + 4 > bw) bw = lw + 4;
     }
+    bw = bw * 110 / 100;   /* (2026-12-03, the user: the scroll 10% wider and 5% taller) */
     if (bw > o->w - 4) bw = o->w - 4;
-    const int bh = smooth ? (shown * lhp + s - 1) / s + 4 : shown * fh + 4;
+    const int bh0 = smooth ? (shown * lhp + s - 1) / s + 4 : shown * fh + 4, bh = bh0 * 105 / 100, vpad = (bh - bh0) / 2;
     int bx = (o->w - bw) / 2, by = (ui_h - 24 * s - m) / s - bh - 2;
     ui_parchment(bx, by, bw, bh);
     if (!smooth)
-        for (int i = 0; i < shown; i++) ui_text(FONT_NORMAL, sh[i], bx + 2, by + 2 + i * fh, UI_INK);
+        for (int i = 0; i < shown; i++) ui_text(FONT_NORMAL, sh[i], bx + 2, by + 2 + vpad + i * fh, UI_INK);
     if (more_up) ui_text(FONT_SMALL, "^", bx + bw - 6, by + 1, UI_INK);
     unsigned *d = (unsigned *)ui_buf;
     unsigned A = (unsigned)(alpha * 256.0f);
@@ -2802,7 +2803,7 @@ UWV_API void uwv_log(const char *lines, int n, int w, float alpha, int more_up)
     if (smooth && txt) {
         memset(txt, 0, (size_t)tw * th * sizeof *txt);
         for (int i = 0; i < shown; i++)
-            st_draw(txt, tw, th, 2 * s, 2 * s + i * lhp, ST_REGULAR, em, sh[i], 0x3C2820);
+            st_draw(txt, tw, th, 2 * s, (2 + vpad) * s + i * lhp, ST_REGULAR, em, sh[i], 0x3C2820);
     }
     for (int yy = by * s; yy < (by + bh) * s && yy < ui_h; yy++) {
         if (yy < 0) continue;

@@ -18,10 +18,17 @@ typedef struct { int id, tx, tz, heading, mat, shut, bars; } UwaDoor;   /* bars:
 typedef struct { float lo[3], hi[3]; int mat; } UwaBox;   /* a thing standing in the level (a table, a pillar): its box in tiles, its preset */
 typedef struct { float dist; int mat, kind; float n[3]; int door; } UwaHit;   /* door: 1 + the door hit (kind UWA_DOOR), else 0 */   /* kind UWA_* (uwacmat.h); dist in tiles; n the
                                                                      surface's unit normal, toward the ray's side */
-typedef struct { float rt60[3], mfp_m, first_m; int hits; } UwaRoom;   /* seconds, low / mid / high; the room's mean
+#define UWAC_ROOM_MATS 32   /* the presets a room counts its first hits on (a higher index is not counted) */
+typedef struct { float rt60[3], mfp_m, first_m; int hits; int first_mat[UWAC_ROOM_MATS], first_floor[UWAC_ROOM_MATS];
+                 float long_m, wide_m, up_m, open; } UwaRoom;   /* (2026-12-03, the room's shape for the classic EAX
+                 rooms) the longest and the shortest way across through the point (metres, from the level first rays
+                 in 8 compass bins; 0 when a bin had none), floor to ceiling, the share of first rays that left */   /* seconds, low / mid / high; the room's mean
                                                                      free path, and the mean distance from the point
                                                                      to the first surface (the early echoes' delay),
-                                                                     in metres; hits: the 64 first rays that hit */
+                                                                     in metres; hits: the 64 first rays that hit;
+                                                                     first_mat / first_floor: the first hits by
+                                                                     material, all and floor only (2026-12-02,
+                                                                     classic EAX rooms) */
 
 void uwac_grid(const UwaTile t[64 * 64], int ceil_mat, float tile_m);   /* [z * 64 + x]; copied */
 void uwac_doors(const UwaDoor *d, int n);                               /* copied (128 at most); only shut ones stop a ray */

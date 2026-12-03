@@ -388,7 +388,9 @@ int uwac_room(const float at[3], UwaRoom *out)
 {
     if (!open_air(at)) return 0;
     double first = 0, legs = 0, ab[3] = {0, 0, 0};
-    int hits = 0, nlegs = 0, nsurf = 0;
+    int hits = 0, nlegs = 0, nsurf = 0, fmat[UWAC_ROOM_MATS] = {0}, ffloor[UWAC_ROOM_MATS] = {0};
+    double bin[8] = {0}, up = 0, down = 0;   /* (the shape: the level first legs by compass bin, the up and down ones) */
+    int nbin[8] = {0}, nup = 0, ndown = 0;
     for (int i = 0; i < room_rays; i++) {
         /* a Fibonacci sphere: the same directions every time */
         float y = 1.0f - 2.0f * ((float)i + 0.5f) / (float)room_rays, r = sqrtf(1.0f - y * y), phi = (float)i * 2.39996323f;
@@ -401,6 +403,17 @@ int uwac_room(const float at[3], UwaRoom *out)
             if (got == 1) m = uwacmat_get(h.mat);
             else h.dist = room_max;                   /* nothing within the reach (16 tiles): the sound left */
             if (k == 0) first += h.dist, hits += got;
+            if (k == 0) {   /* (the shape: d is still the ray's own direction on its first leg) */
+                if (fabsf(y) < 0.4f) {
+                    int b = ((int)floorf(atan2f(d[2], d[0]) / 0.785398163f + 0.5f) % 8 + 8) % 8;
+                    bin[b] += h.dist, nbin[b]++;
+                } else if (y > 0.8f) up += h.dist, nup++;
+                else if (y < -0.8f) down += h.dist, ndown++;
+            }
+            if (k == 0 && got == 1 && h.mat >= 0 && h.mat < UWAC_ROOM_MATS) {   /* what the room is made of */
+                fmat[h.mat]++;
+                if (h.kind == UWA_FLOOR) ffloor[h.mat]++;
+            }
             if (k >= ROOM_SKIP) legs += h.dist, nlegs++;
             for (int b = 0; b < 3; b++) ab[b] += m ? m->absorb[b] : 1.0;
             nsurf++;
@@ -414,8 +427,18 @@ int uwac_room(const float at[3], UwaRoom *out)
         }
     }
     if (out) {
+        for (int m = 0; m < UWAC_ROOM_MATS; m++) out->first_mat[m] = fmat[m], out->first_floor[m] = ffloor[m];
         out->hits = hits, out->first_m = (float)(first / room_rays) * tile_m_;
         out->mfp_m = nlegs ? (float)(legs / nlegs) * tile_m_ : out->first_m;
+        out->long_m = out->wide_m = 0;
+        for (int b = 0; b < 4; b++) {   /* a way across: a bin and its opposite */
+            if (!nbin[b] || !nbin[b + 4]) continue;
+            float c = (float)(bin[b] / nbin[b] + bin[b + 4] / nbin[b + 4]) * tile_m_;
+            if (c > out->long_m) out->long_m = c;
+            if (out->wide_m <= 0 || c < out->wide_m) out->wide_m = c;
+        }
+        out->up_m = nup && ndown ? (float)(up / nup + down / ndown) * tile_m_ : 0;
+        out->open = room_rays > 0 ? 1.0f - (float)hits / (float)room_rays : 0;
         for (int b = 0; b < 3; b++) {
             double a = nsurf ? ab[b] / nsurf : 1.0, t = a > 1e-6 ? 0.161 * (out->mfp_m / 4.0) / a : 10.0;
             out->rt60[b] = (float)(t < 0.1 ? 0.1 : t > 10.0 ? 10.0 : t);

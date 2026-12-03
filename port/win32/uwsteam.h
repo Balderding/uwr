@@ -20,6 +20,10 @@
 #define UWST_ECHOES 32       /* the echo slots: the sounds that can have echoes at once (uwst_echo_voices: the newest,
                                 up to this) */
 #define UWST_MAXCH 8         /* the most output channels the stream can have (7.1) */
+/* (2026-12-03, Ctrl+L's sound lines: what Steam Audio really mixes) voice's first half second measured: the sound
+   itself (the straight line), along Steam Audio's paths, and the feed into its echoes (and the blocks it rang at
+   the listener's place before its own response), then one line "snd= LABEL: ..." in the message box and uwr.log */
+void uwst_watch(int voice, const char *label);
 #define UWST_FRAME 512       /* frames a block at the rate given to uwst_init (10.7 ms at 48 kHz; 1024 until
                                 2026-11-15: a new sound's echoes came in behind three queued blocks, 60-100 ms) */
 
