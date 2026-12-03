@@ -70,12 +70,14 @@ setting is on, and runs without it. Both are kept outside the repository, unpack
 - OpenAL Soft 1.25.2 (Chris Robinson and contributors, LGPL 2.1: COPYING in the release), the 64-bit Windows binary
   release https://github.com/kcat/openal-soft/releases/download/1.25.2/openal-soft-1.25.2-bin.zip,
   SHA-256 67a0c4b800bd860c93c04f38caf8cbe4875f9c84700ac430efc451f70e265434, in
-  O:\appsnotonc\openal-soft\1.25.2\ (archive\ the zip, extracted\ its contents). We use bin\Win64\soft_oal.dll
+  a folder of its own outside the repository (archive\ the zip, extracted\ its contents). We use bin\Win64\soft_oal.dll
   (SHA-256 3963b06e319180700be0bcc0d027336664bb3a4975876b4a5442f10746fab5b4) and its headers include\AL\*.h
   (the types and constants only). Being a separate DLL it can be replaced by any OpenAL Soft build (LGPL 2.1 s. 6).
+  The EAX reverb presets' numbers in port\win32\uweax.c (the Esc menu's "Reverb style: Classic EAX rooms") are
+  from OpenAL Soft's include\AL\efx-presets.h (14 of its presets, copied 2026-12-03).
 - Steam Audio 4.8.1 (Valve Corporation, Apache License 2.0), the C API release
   https://github.com/ValveSoftware/steam-audio/releases/download/v4.8.1/steamaudio_4.8.1.zip,
-  SHA-256 4a0aa5ec1176f38f0b0993a37c2259d9e86f27e22d5e24f83ec4c3cb9a1d5449, in O:\appsnotonc\steam-audio\4.8.1\
+  SHA-256 4a0aa5ec1176f38f0b0993a37c2259d9e86f27e22d5e24f83ec4c3cb9a1d5449, in a folder of its own outside the repository
   (archive\ the zip; extracted\ its lib\windows-x64, include and THIRDPARTY.md). We use
   lib\windows-x64\phonon.dll (SHA-256 ca3dbc01dbc24492717011e80f6a51404ca143ae344ca660971d2c983f1e058d) and
   include\phonon.h. Its third-party notices: steamaudio\THIRDPARTY.md in the release.

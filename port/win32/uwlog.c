@@ -3,6 +3,7 @@
    its escapes taken out, wrapped where the game wraps it (49 letters, at the last space). The game's thread writes,
    the window's thread reads, under a small spin lock. */
 #include <stdatomic.h>
+#include <stdio.h>
 #include <string.h>
 #include "uwlog.h"
 
@@ -66,6 +67,16 @@ void port_scroll_note(const char *s)
         }
         if (curlen < UWLOG_W - 1) cur[curlen++] = c, cur[curlen] = 0;
     }
+    last_ms = GetTickCount64();
+    give();
+}
+
+void uwlog_line(const char *s)
+{
+    if (!s) return;
+    take();
+    snprintf(lines[total % N], UWLOG_W, "%s", s);
+    total++;
     last_ms = GetTickCount64();
     give();
 }

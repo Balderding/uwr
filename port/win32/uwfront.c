@@ -1685,7 +1685,8 @@ static void card_step(int which, int step)
     write_uw_cfg(spec);
     if (plat_home()) port_config_set(plat_home(), "sound-auto", "0");   /* the player has chosen: the port does not */
 }
-enum { DK_NUM, DK_ONOFF, DK_SECONDS, DK_BOUNCES, DK_AUTO };   /* DK_AUTO: 0 Off, 1 On, 2 Automatic */
+enum { DK_NUM, DK_ONOFF, DK_SECONDS, DK_BOUNCES, DK_AUTO, DK_OFFPCT, DK_STYLE };   /* DK_AUTO: 0 Off, 1 On, 2 Automatic;
+                                                                                  DK_OFFPCT: 0 Off, else N%; DK_STYLE: Measured / Classic EAX rooms */
 enum { DN_AUDIO, DN_AC, DN_HIGH, DN_EFX, DN_ALWAYS };   /* positional sound on; Acoustics On or High; High alone; On alone */
 static const struct { const char *key; int dflt, lo, hi, step, kind, need; const char *unit; } SOUND_DIALS[] = {
     /*  0 */ {"acoustics_echo_first", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
@@ -1773,8 +1774,8 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 69 */ {"acoustics_corner_taut", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},   /* (uwacoustic.c uwac_corner_taut; Rays only) */
     /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
        free: a dial with no key is no row, dial_shown) */
-    [70] = {"fx_hear_curve", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real / Physics; uwaudio.c event_distance) */
-    [71] = {"fx_close_louder", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
+    [70] = {"fx_hear_curve", 2, 0, 2, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real / Physics; uwaudio.c event_distance) */
+    [71] = {"fx_close_louder", 0, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Off since 2026-12-03: the exact distance in metres, 1/r) */
     [72] = {"fx_close_by", 3, 0, 9, 1, DK_NUM, DN_HIGH, ""},        /* (dial_text: Off, 1-9) */
     [73] = {"fx_feet_head", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     [74] = {"fx_feet_lower", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
@@ -1804,6 +1805,14 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [86] = {"fx_soft_creature_steps", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
     /* (2026-12-02, the user: "my feet sound different on the same material as the rat": uwaudio.c soft_same) */
     [87] = {"fx_soft_same_set", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    /* (2026-12-02, the user's option 3: docs\superpowers\specs\2026-12-02-eax-reverb-design.md; uwaudio.c ac_room,
+       ac_reverb_apply, uweax.c) */
+    [88] = {"acoustics_eax_high", 0, 0, 200, 10, DK_OFFPCT, DN_HIGH, "%"},
+    [89] = {"acoustics_reverb_style", 0, 0, 1, 1, DK_STYLE, DN_AC, ""},
+    /* (2026-12-03, the user: "Make it determine the room type too": uweax.c uweax_passage; shown with Classic only) */
+    [90] = {"acoustics_eax_shape", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
+    /* (2026-12-03, the user: "lets put debug sound logs into ctrl-l log ingame": uwaudio.c snd_event_line) */
+    [91] = {"fx_sound_log", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1873,6 +1882,8 @@ static int dial_shown(int i)
     if (i == 79 && !(dials_read ? dial_val[69] : SOUND_DIALS[69].dflt)) return 0;   /* (with Corner bend by the edge on only) */
     if ((i == 78 || i == 81) && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
     if (i == 83 && !(dials_read ? dial_val[82] : SOUND_DIALS[82].dflt)) return 0;   /* (with Sound takes its time on only) */
+    if (i >= 5 && i <= 9 && (dials_read ? dial_val[89] : SOUND_DIALS[89].dflt)) return 0;   /* (the ring rows: Measured only) */
+    if (i == 90 && !(dials_read ? dial_val[89] : SOUND_DIALS[89].dflt)) return 0;   /* (with Classic EAX rooms only) */
     if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82 || i == 83) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
@@ -1888,6 +1899,8 @@ static void dial_text(int i, char *out, size_t n)
     case DK_SECONDS: snprintf(out, n, "%d.%02d s", v / 1000, v % 1000 / 10); break;
     case DK_BOUNCES: if (v) snprintf(out, n, "%d", v); else snprintf(out, n, "As Echo detail"); break;
     case DK_AUTO: snprintf(out, n, "%s", v == 2 ? "Automatic" : v ? "On" : "Off"); break;
+    case DK_OFFPCT: if (v) snprintf(out, n, "%d%%", v); else snprintf(out, n, "Off"); break;
+    case DK_STYLE: snprintf(out, n, "%s", v ? "Classic EAX rooms" : "Measured"); break;
     default: snprintf(out, n, "%d%s", v, SOUND_DIALS[i].unit); break;
     }
     if (i == 41) {   /* (2026-12-01: the echoes' measured cost beside their count) */
@@ -2056,7 +2069,7 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HRTF, "Headphone 3D sound", 19, "For headphones: each sound is made for your two ears, so it comes from where it is, ahead, behind, above or below. Automatic: on when Windows sees headphones. The value says whether it is working now. Default On."},
     {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
     {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
-    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Physics: as sound fades in the open, a little quieter than Real at a distance (6 dB each time the distance doubles, against Real's 4.5). Original: the game's own steep fade. Default Real."},
+    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Physics: as sound fades in the open, a little quieter than Real at a distance (6 dB each time the distance doubles, against Real's 4.5). Original: the game's own steep fade. Default Physics (since 2026-12-03). A creature's sound is always as loud as its distance in metres says, from the 1 m it was recorded at."},
     {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound. Default High."},
     {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder. Default High."},
     {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 80%."},
@@ -2112,7 +2125,7 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
     {MO_DIAL + 68, "Always headphones", -1, "On: the sound is made for headphones (the 3D head) even when the device says it is surround speakers, as many headsets do (turn the headset's own virtual surround off in its app, or it changes the sound a second time). On real 5.1 or 7.1 speakers only the front two play: choose Off. Off: the device's own speaker layout, as before. Needs Headphone 3D sound On. Starts the sound again. Default On."},
     {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KU100 head (SADIE II)."},
-    {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder the closer it is (up to 3 times), its echo staying the same, so it sounds right beside you. Not your own sounds. Default On."},
+    {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder still the closer it is (up to 3 times more), its echo staying the same. Not your own sounds. Default Off since 2026-12-03: every creature's sound already follows its exact distance in metres (1 m: as recorded; nearer louder, farther quieter)."},
     {MO_DIAL + 72, "Close-by effect", -1, "A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does: Off, or 1 to 9. Headphones only. Default 3."},
     {MO_DIAL + 45, "Echo direction detail", -1, "Plain: echoes come from 4 broad directions. Fine: 9, so each echo comes more clearly from its wall; about twice the work. Starts the echoes again. Default Fine."},
     {MO_DIAL + 21, "Sound by Steam Audio", -1, "On: Steam Audio shapes each sound for your two ears. Off: OpenAL does. Needs Headphone 3D sound. Default On."},
@@ -2143,6 +2156,10 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 47, "Material table", -1, "Researched: stone, rock, brick, marble, plaster, wood and the rest from published measurements (marble halls ring longer). Earlier: every stone surface rough rock, as until 2026-11-19. Starts the sound again."},
     {MO_DIAL + 19, "Echo buffer", -1, "Blocks of echo (11 ms each) kept ready ahead: 2 to 6. Too few: crackling. More: echoes come later. Default 4."},
     {MO_DIAL + 20, "Echoes straight to the ears", -1, "On: echoes go to your headphones as made. Off: placed again by Headphone 3D sound, duller. Default On."},
+    {MO_DIAL + 88, "EAX reverb on High", -1, "Old-style EAX reverb (as Sound Blaster cards had) under the traced echoes: the room's ring, warm and full. Off: High as before. 100%: as loud as Acoustics On's reverb. Walls muffle it as they muffle the sound. Acoustics High only. Default Off."},
+    {MO_DIAL + 89, "Reverb style", -1, "Measured: the reverb follows what the sound rays measure in the room. Classic EAX rooms: each place gets one of the classic EAX rooms (Cave, Stone room, Castle hall, Chapel, Small water room...) chosen from what the rays measure, as late-90s games sounded. Default Measured."},
+    {MO_DIAL + 91, "Sound lines in the AI log", -1, "On: while the AI log is on (Ctrl+L), each sound you can hear gets a line in the message box: what it is, how far and which way, how loud and how muffled, whether it comes round a corner, and what plays it (Steam Audio, the EAX layer, OpenAL); also each Classic EAX room change. Your own sounds are left out. Also in home\\logs\\uwr.log. Off: the AI's lines only. Default On."},
+    {MO_DIAL + 90, "Classic rooms read the shape", -1, "On: the sound rays also measure the place's shape, so a long narrow corridor gets a corridor's or long passage's sound (a sewer pipe's by water) and a tall hall a bigger room's. Off: rooms are chosen by their size and material alone. Needs Reverb style Classic EAX rooms. Default On."},
     {MO_DIAL + 5, "Ring time", -1, "How long rooms echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
     {MO_DIAL + 6, "Ring time, high notes", -1, "How long high notes echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
     {MO_DIAL + 7, "Ring time, low notes", -1, "How long low notes echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
@@ -3475,6 +3492,7 @@ static void our_action(int a, int down)
         extern volatile int port_ai_log;
         void port_scroll_note(const char *s);
         port_ai_log = !port_ai_log;
+        uwaudio_sound_log(port_ai_log);   /* (2026-12-03: the sound lines too, with the Esc row On) */
         printf("AI: log %s%s\n", port_ai_log ? "on" : "off",
                port_ai_log && !ENHANCED(ENH_SMART_HUNTING) ? " (smart-hunting is off: no decisions to show)" : "");
         fflush(stdout);

@@ -39,6 +39,10 @@ const char *uwaudio_hrtf_name(void);
    sound round a corner comes along the way a person would walk, louder and from the opening; 0: muffled only);
    uwaudio_tune reads them again and applies them at once. */
 #include "uwacoustic.h"
+/* (2026-12-03, the user: "lets put debug sound logs into ctrl-l log ingame") Ctrl+L's log on or off (uwfront.c): each
+   sound heard and each classic EAX room change as a line in the message box and in uwr.log, while the Esc row
+   "Sound lines in the AI log" (fx_sound_log) is On */
+void uwaudio_sound_log(int on);
 void uwaudio_acoustics(const UwaTile *t, int ceil_mat, const UwaDoor *d, int nd);
 void uwaudio_things(const UwaBox *b, int n);   /* the things standing in the level (tables, pillars...) as boxes of a material */
 void uwaudio_tune(const char *datadir);   /* (also fx_footsteps: the footsteps by their floor, 1 unless written 0) */

@@ -42,8 +42,11 @@
 #include <stdlib.h>
 #include <string.h>
 #include <math.h>
+#include <stdarg.h>
 #include "uwaudio.h"
 #include "uwsteam.h"
+#include "uweax.h"   /* (2026-12-02: the classic EAX rooms, Reverb style) */
+#include "uwlog.h"   /* (2026-12-03: the sound lines of Ctrl+L's log, uwlog_line) */
 #include "uwnear.h"   /* (2026-11-29: the distance fall, the sound close by, the feet) */
 #ifndef _WIN32
 #include <dirent.h>   /* (uwaudio_heads) */
@@ -177,7 +180,7 @@ static int hear_range = 6;
    quarter), its velocity by the cube root (the Roland's level goes as the cube); 0 Original, play_effect's line;
    (2026-12-01, the user's rat "too loud") 2 Physics: free field, 1/r, -6 dB a doubling: uwnear_fall to the power 4/3
    (d^-0.75 becomes d^-1; the soft fade to the range kept) */
-static int hear_curve = 1;
+static int hear_curve = 2;   /* (Physics the default since 2026-12-03) */
 /* the footsteps' own level and their echoes' (settings.txt
    fx_step_volume and fx_step_echo, percentages, 80 and 50 unless written): effects 1 and 2 of anyone who steps. The
    echo's share is Acoustics High's (the voice's gain in uwsteam.c); the level scales both. */
@@ -251,6 +254,26 @@ static volatile LONG stand_down;   /* uwaudio_stand_down: the game's device is n
 static int wav_load(const char *path, unsigned *out);
 static float lis[3];               /* the listener (ours) */
 static float lis_yaw;              /* its facing: 0 north, east positive (radians) */
+/* (2026-12-03) the sound lines of Ctrl+L's log: Ctrl+L on (uwaudio_sound_log) and the Esc row fx_sound_log On */
+static volatile int snd_log_ctrl_l, snd_log_row = 1;
+void uwaudio_sound_log(int on) { snd_log_ctrl_l = on != 0; }
+static int snd_log_on(void)
+{
+    static int env = -1;   /* (the checks: UWPORT_SOUND_LOG=1 as if Ctrl+L were on) */
+    if (env < 0) { const char *e = getenv("UWPORT_SOUND_LOG"); env = e && *e == '1'; }
+    return (snd_log_ctrl_l || env) && snd_log_row;
+}
+static void snd_line(const char *fmt, ...) __attribute__((format(printf, 1, 2)));
+static void snd_line(const char *fmt, ...)
+{
+    char b[UWLOG_W];
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(b, sizeof b, fmt, ap);
+    va_end(ap);
+    uwlog_line(b);
+    RLOG_I("audio", "%s", b);
+}
 static float gain = 1.0f;          /* the menu's Sound volume */
 /* our copy brought up to the game's own Roland mix (without it our effects come out far quieter than the game's
    own). A sound at the listener measured against the game's own
@@ -309,7 +332,7 @@ static float gain = 1.0f;          /* the menu's Sound volume */
                                  2026-11-29: a torso, so "below" is heard; no file: Steam Audio's own)
    (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md)
      fx_hear_curve 1             the distance fall: 1 Real (uwnear_fall), 0 Original (play_effect's line)
-     fx_close_louder 1           High: the sound itself (not its echoes) up to 3 x louder inside a tile (not your own)
+     fx_close_louder 0           High: the sound itself (not its echoes) up to 3 x louder inside a tile (not your own)
      fx_close_by 3               High, headphones: the near field under 1 m, 0 off to 9 (Resonance Audio's gain)
      fx_feet_head 1              High, headphones: your own steps through the KEMAR head whatever Head shape says
      fx_feet_lower 1             High, headphones: your own steps -4 dB above 3 kHz (the torso's shadow)
@@ -827,6 +850,8 @@ static int load_dll(const char *bindir)
 #define AL_EAXREVERB_DECAY_LFRATIO 0x0008
 #define AL_EAXREVERB_REFLECTIONS_DELAY 0x000A
 #define AL_EAXREVERB_LATE_REVERB_DELAY 0x000D
+#define AL_EAXREVERB_DECAY_HFLIMIT 0x0017
+#define AC_NEAX 20               /* a classic EAX room's float fields (UweaxPreset, density to rolloff); ids 1-22 less the pans */
 #define AL_FILTER_TYPE 0x8001
 #define AL_FILTER_NULL 0x0000
 #define AL_FILTER_BANDPASS 0x0003
@@ -867,6 +892,15 @@ static struct {
     unsigned char raised[NSRC];      /* 1: its gains were raised by a way round a corner */
     int rate;                        /* the loopback device's frames a second (0: a sound card) */
     LARGE_INTEGER clock;             /* a visible run's last step */
+    /* (2026-12-02, docs\superpowers\plans\2026-12-02-eax-reverb.md) */
+    int eax_level;                   /* acoustics_eax_high: the EFX reverb under Steam Audio on High, percent (0 Off) */
+    int style;                       /* acoustics_reverb_style: 0 Measured, 1 Classic EAX rooms */
+    int shape;                       /* acoustics_eax_shape: Classic reads the room's shape too (passages, tall rooms) */
+    int preset, cand, hflim, hflim_set;   /* the room's classic preset (-1 none yet), the one waiting its hold, its HF limit */
+    float cand_t;                    /* ... how long the waiting one has been the choice, seconds */
+    float pcur[AC_NEAX], ptgt[AC_NEAX], pset[AC_NEAX];   /* the preset's fields: now, wanted, last given to OpenAL */
+    unsigned mute[NSRC];             /* (High's layer) a band-pass at gain 0 a source: the OpenAL copy's direct sound silenced */
+    unsigned char copy_muted[NSRC];  /* ... 1: Steam Audio took this sound; its copy plays only into the reverb's send */
 } AC;
 
 /* settings.txt's key as a number (the last line with it wins), dflt without one */
@@ -1317,30 +1351,108 @@ static int hi_voice(int k, unsigned al, float x, float y, float z, float g, floa
     return 0;
 }
 
+/* the classic preset's fields in UweaxPreset's order, and their EFX ids (index 2, the gain, is ac_eax_gain's) */
+static const int EAX_ID[AC_NEAX] = {0x0001, 0x0002, 0x0003, 0x0004, 0x0005, 0x0006, 0x0007, 0x0008, 0x0009, 0x000A,
+                                    0x000C, 0x000D, 0x000F, 0x0010, 0x0011, 0x0012, 0x0013, 0x0014, 0x0015, 0x0016};
+static void eax_fields(const UweaxPreset *p, float *f)
+{
+    const float v[AC_NEAX] = {p->density, p->diffusion, p->gain, p->gainhf, p->gainlf, p->decay, p->decay_hfratio,
+                              p->decay_lfratio, p->refl_gain, p->refl_delay, p->late_gain, p->late_delay, p->echo_time,
+                              p->echo_depth, p->mod_time, p->mod_depth, p->air_hf, p->hf_ref, p->lf_ref, p->rolloff};
+    memcpy(f, v, sizeof v);
+}
+/* the layer under Steam Audio runs: Acoustics High with EAX reverb on High above Off */
+static int ac_layer(void) { return HI.on && AC.eax_level > 0; }
+/* the reverb effect's own gain: On as before (Reverb strength, raised above 100 % Reverb level); High's layer 0.32
+   (On's at its defaults) at 100 %; Classic scales by its preset's gain against GENERIC's (0.3162) */
+static float ac_eax_gain(void)
+{
+    float base = AC.style == 1 && AC.preset >= 0 ? AC.pcur[2] / 0.3162f : 1.0f;
+    if (ac_layer()) return clampf(0.32f * base * (float)AC.eax_level / 100.0f, 0, 1);
+    return clampf(TU.reverb_gain * base * (AC.wet > 1 ? AC.wet : 1), 0, 1);
+}
+/* every field of the classic preset given to OpenAL (force), else those that moved by more than 1 %; 1: one did */
+static int ac_reverb_full(int force)
+{
+    int changed = 0;
+    for (int i = 0; i < AC_NEAX; i++) {
+        if (i == 2) continue;   /* (the gain: ac_eax_gain) */
+        if (force || fabsf(AC.pcur[i] - AC.pset[i]) > 0.01f * fabsf(AC.pset[i]) + 1e-4f)
+            AC.alEffectf(AC.effect, EAX_ID[i], AC.pcur[i]), AC.pset[i] = AC.pcur[i], changed = 1;
+    }
+    if (force || AC.hflim != AC.hflim_set) AC.alEffecti(AC.effect, AL_EAXREVERB_DECAY_HFLIMIT, AC.hflim), AC.hflim_set = AC.hflim, changed = 1;
+    if (changed && fabsf(AC.pcur[2] - AC.pset[2]) > 1e-4f) AC.alEffectf(AC.effect, AL_EAXREVERB_GAIN, ac_eax_gain()), AC.pset[2] = AC.pcur[2];
+    return changed;
+}
+/* every field of the reverb back to OpenAL's own EAX defaults (Reverb style Classic -> Measured: the five measured
+   fields then set as before) */
+static void ac_reverb_defaults(void)
+{
+    eax_fields(&UWEAX_GENERIC, AC.pset);
+    for (int i = 0; i < AC_NEAX; i++) if (i != 2) AC.alEffectf(AC.effect, EAX_ID[i], AC.pset[i]);
+    AC.alEffecti(AC.effect, AL_EAXREVERB_DECAY_HFLIMIT, 1);
+    AC.hflim = AC.hflim_set = 1;
+    AC.preset = AC.cand = -1, AC.cand_t = 0;
+}
+
 /* the reverb's values and the slot's level given to OpenAL (the slot silent until the first room is known, and at
-   acoustics_wet 0; above 100 % the reverb's own gain is raised, the slot's being 1 at most) */
+   acoustics_wet 0; above 100 % the reverb's own gain is raised, the slot's being 1 at most). (2026-12-02) Classic EAX
+   rooms: the preset's fields instead of the measured five; Acoustics High with the layer: the slot at 1, the effect's
+   gain by EAX reverb on High */
 static void ac_reverb_apply(int force)
 {
     static const int id[5] = {AL_EAXREVERB_DECAY_TIME, AL_EAXREVERB_DECAY_HFRATIO, AL_EAXREVERB_DECAY_LFRATIO, AL_EAXREVERB_REFLECTIONS_DELAY, AL_EAXREVERB_LATE_REVERB_DELAY};
-    int changed = force;
-    for (int i = 0; i < 5; i++)
-        if (force || fabsf(AC.cur[i] - AC.set[i]) > 0.01f * AC.set[i] + 1e-4f) AC.alEffectf(AC.effect, id[i], AC.cur[i]), AC.set[i] = AC.cur[i], changed = 1;
-    if (force) AC.alEffectf(AC.effect, AL_EAXREVERB_GAIN, clampf(TU.reverb_gain * (AC.wet > 1 ? AC.wet : 1), 0, 1));
+    int changed = force, layer = ac_layer();
+    if (AC.style == 1 && AC.preset >= 0) changed |= ac_reverb_full(force);
+    else
+        for (int i = 0; i < 5; i++)
+            if (force || fabsf(AC.cur[i] - AC.set[i]) > 0.01f * AC.set[i] + 1e-4f) AC.alEffectf(AC.effect, id[i], AC.cur[i]), AC.set[i] = AC.cur[i], changed = 1;
+    if (force) AC.alEffectf(AC.effect, AL_EAXREVERB_GAIN, ac_eax_gain());
     /* (at acoustics_wet 0 the reverb is taken off the slot: its level alone leaves a tail already ringing to ring on) */
-    if (changed) AC.alAuxiliaryEffectSloti(AC.slot, AL_EFFECTSLOT_EFFECT, AC.wet > 0 ? (int)AC.effect : 0);
-    if (force) AC.alAuxiliaryEffectSlotf(AC.slot, AL_EFFECTSLOT_GAIN, AC.have_room ? clampf(AC.wet, 0, 1) : 0);
+    if (changed) AC.alAuxiliaryEffectSloti(AC.slot, AL_EFFECTSLOT_EFFECT, layer || AC.wet > 0 ? (int)AC.effect : 0);
+    if (force) AC.alAuxiliaryEffectSlotf(AC.slot, AL_EFFECTSLOT_GAIN, !AC.have_room || (HI.on && !layer) ? 0 : layer ? 1.0f : clampf(AC.wet, 0, 1));
 }
 /* the room round the listener, as the reverb's wanted values */
 static void ac_room(void)
 {
     UwaRoom r;
-    if (HI.on) return;                               /* (Acoustics High: the echoes are Steam Audio's, no EFX reverb) */
+    if (HI.on && AC.eax_level <= 0) return;          /* (Acoustics High: the echoes are Steam Audio's, no EFX reverb unless
+                                                        EAX reverb on High is above Off) */
     if (!uwac_room(lis, &r)) return;                 /* the listener in rock or outside the map: the last values hold */
-    AC.tgt[0] = clampf(r.rt60[1] * TU.decay, 0.1f, 20.0f);
+    AC.tgt[0] = clampf(r.rt60[1] * TU.decay, 0.1f, 20.0f);   /* (kept in Classic too: a switch back to Measured starts from them) */
     AC.tgt[1] = clampf(r.rt60[2] / r.rt60[1] * TU.decay_hf, 0.1f, 2.0f);
     AC.tgt[2] = clampf(r.rt60[0] / r.rt60[1] * TU.decay_lf, 0.1f, 2.0f);
     AC.tgt[3] = clampf(r.first_m / 343.0f * TU.refl_delay, 0, 0.3f);   /* (the first echo: the way to the nearest surfaces) */
     AC.tgt[4] = clampf(2.0f * r.mfp_m / 343.0f * TU.late_delay, 0, 0.1f);
+    if (AC.style == 1) {   /* (2026-12-02) Classic EAX rooms: a named preset, taken once the same choice held 1 s */
+        static const char *CLS[UWEAX_NCLASS] = {"rock", "dressed", "wood", "water"};
+        int cls, id = uweax_choose(&r, &cls, AC.shape), take = 0;
+        if (id == AC.preset) AC.cand = -1, AC.cand_t = 0;
+        else if (AC.preset < 0) take = 1;                    /* (the first room: at once) */
+        else if (id != AC.cand) AC.cand = id, AC.cand_t = 0;
+        else if (AC.cand_t >= 1.0f) take = 1;
+        if (take) {
+            const UweaxPreset *p = uweax_get(id);
+            if (!p) p = &UWEAX_GENERIC;
+            eax_fields(p, AC.ptgt);
+            AC.hflim = p->hf_limit;
+            if (AC.preset < 0) memcpy(AC.pcur, AC.ptgt, sizeof AC.pcur);
+            AC.preset = id, AC.cand = -1, AC.cand_t = 0;
+            RLOG_I("audio", "eax room: %s (rt60 %.2f s, path %.1f m, %s, %.1f x %.1f m, %.1f m high, %.0f%% open)", p->name, r.rt60[1], r.mfp_m,
+                   cls >= 0 ? CLS[cls] : "none", r.long_m, r.wide_m, r.up_m, r.open * 100.0f);
+            if (snd_log_on()) {
+                char b[UWLOG_W];
+                snprintf(b, sizeof b, "snd: room %s (%s, %.0fx%.0f m, ring %.1f s)", p->name, cls >= 0 ? CLS[cls] : "none",
+                         r.long_m, r.wide_m, r.rt60[1]);
+                uwlog_line(b);
+            }
+            if (!AC.have_room) {
+                memcpy(AC.cur, AC.tgt, sizeof AC.cur), AC.have_room = 1;   /* (the measured five valid from the start) */
+                ac_reverb_apply(1);
+            }
+        }
+        return;
+    }
     if (lbfile) {   /* (the checks' window: the room, whenever its decay is another by a twentieth) */
         static float said;
         if (fabsf(AC.tgt[0] - said) > 0.05f * said) {
@@ -1460,8 +1572,8 @@ static void ac_filter_apply(int k)
 {
     /* (the same filter on the sound's way into the room's reverb. Unfiltered, a sound that rock hides would still
        ring in the listener's room at its full strength: its echo louder than itself, from everywhere) */
-    if (AC.occl <= 0) {   /* 0: no filter at all */
-        A.alSourcei(src[k], AL_DIRECT_FILTER, AL_FILTER_NULL);
+    if (AC.occl <= 0) {   /* 0: no filter at all (a muted copy: its direct sound still silenced) */
+        A.alSourcei(src[k], AL_DIRECT_FILTER, AC.copy_muted[k] ? (int)AC.mute[k] : AL_FILTER_NULL);
         A.alSource3i(src[k], AL_AUXILIARY_SEND_FILTER, (int)AC.slot, 0, AL_FILTER_NULL);
         return;
     }
@@ -1479,7 +1591,7 @@ static void ac_filter_apply(int k)
     AC.alFilterf(AC.filter[k], AL_BANDPASS_GAIN, top);
     AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINLF, top > 0 ? clampf(sqrtf(sg[0] / top), 0.001f, 1.0f) : 1.0f);
     AC.alFilterf(AC.filter[k], AL_BANDPASS_GAINHF, top > 0 ? clampf(sqrtf(sg[2] / top), 0.001f, 1.0f) : 1.0f);
-    A.alSourcei(src[k], AL_DIRECT_FILTER, (int)AC.filter[k]);
+    A.alSourcei(src[k], AL_DIRECT_FILTER, AC.copy_muted[k] ? (int)AC.mute[k] : (int)AC.filter[k]);   /* (High's layer: the copy silent) */
     A.alSource3i(src[k], AL_AUXILIARY_SEND_FILTER, (int)AC.slot, 0, (int)AC.filter[k]);
 }
 /* a sound starts on source k: its place kept, its filter from its own first path (never an older sound's) */
@@ -1488,6 +1600,7 @@ static void ac_source_start(int k, float x, float y, float z, int here)
     if (!AC.on) return;
     AC.pos[k][0] = x, AC.pos[k][1] = y, AC.pos[k][2] = z, AC.here[k] = (unsigned char)here, AC.moved[k] = 0;
     AC.rfresh[k] = 1;   /* (4.D(b): no fade at a sound's start) */
+    AC.copy_muted[k] = 0;   /* (High's layer: set again once Steam Audio takes the sound) */
     ac_path(k, AC.gt[k]);
     memcpy(AC.g[k], AC.gt[k], sizeof AC.g[k]);
     ac_filter_apply(k);
@@ -1538,6 +1651,10 @@ static void ac_step(float dt)
     }
     float a = TU.reverb_tc > 1e-3f ? 1.0f - expf(-dt / TU.reverb_tc) : 1.0f, b = TU.filter_tc > 1e-3f ? 1.0f - expf(-dt / TU.filter_tc) : 1.0f;
     for (int i = 0; i < 5; i++) AC.cur[i] += (AC.tgt[i] - AC.cur[i]) * a;
+    if (AC.style == 1 && AC.preset >= 0) {   /* (Classic EAX rooms: every field eased as the five are; the waiting one timed) */
+        for (int i = 0; i < AC_NEAX; i++) AC.pcur[i] += (AC.ptgt[i] - AC.pcur[i]) * a;
+        if (AC.cand >= 0) AC.cand_t += dt;
+    }
     if (AC.have_room) ac_reverb_apply(0);
     for (int k = 0; k < NSRC; k++) {
         if (AC.reach_fade && uwac_reach_fading(&AC.reach[k])) {   /* (4.D(b)) the fade at the reach's edge */
@@ -1653,7 +1770,7 @@ static void tune_read(const char *datadir)
                 if ((names[i][0] == 'K' || names[i][0] == 'k') && (names[i][1] == 'E' || names[i][1] == 'e') && (names[i][2] == 'M' || names[i][2] == 'm'))
                     snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[i]);
             uwnear_feet_path(p);
-            uwnear_set(setting_float(datadir, "fx_close_louder", 1.0f) != 0, (int)clampf(setting_float(datadir, "fx_close_by", 3.0f), 0, 9.0f),
+            uwnear_set(setting_float(datadir, "fx_close_louder", 0.0f) != 0, (int)clampf(setting_float(datadir, "fx_close_by", 3.0f), 0, 9.0f),
                        setting_float(datadir, "fx_feet_head", 1.0f) != 0, setting_float(datadir, "fx_feet_lower", 1.0f) != 0);
         }
     }
@@ -1669,6 +1786,14 @@ static void ac_settings(const char *datadir)
     AC.occl = clampf(setting_float(datadir, "acoustics_occlusion", 100.0f) / 100.0f, 0, 1.0f);
     AC.tile_m = clampf(setting_float(datadir, "acoustics_tile_m", 2.4f), 0.5f, 10.0f);
     AC.detour = setting_float(datadir, "acoustics_detour", 1.0f) != 0;
+    {   /* (2026-12-02) EAX reverb on High, Reverb style */
+        int was = AC.style;
+        AC.eax_level = (int)clampf(setting_float(datadir, "acoustics_eax_high", 0.0f), 0, 200.0f);
+        AC.style = setting_float(datadir, "acoustics_reverb_style", 0.0f) != 0;
+        AC.shape = setting_float(datadir, "acoustics_eax_shape", 1.0f) != 0;
+        if (was == 1 && AC.style == 0 && AC.on) ac_reverb_defaults();
+        if (AC.style == 0) AC.preset = AC.cand = -1, AC.cand_t = 0;
+    }
     uwac_tile_m(AC.tile_m);
     uwst_direct_mode(TU.sdirect, TU.socc && AC.occl > 0, TU.src_m, 16, 8);   /* (Muffling by walls Off: none of Steam Audio's either) */
     {   /* Acoustics High's rays and bounces a run (acoustics_quality 0-3; 1 as it was) */
@@ -1685,6 +1810,7 @@ static int ac_start(const char *datadir)
     int want = e && *e ? atoi(e) : (int)setting_float(datadir, "fx_acoustics", 2);   /* 1 On, 2 High (Steam Audio's reflections) */
     int err;
     AC.on = AC.have_room = 0, AC.acc = 0;
+    AC.preset = AC.cand = -1, AC.cand_t = 0, AC.hflim = AC.hflim_set = 1;   /* (a fresh effect: no classic preset yet) */
     memset(AC.cur, 0, sizeof AC.cur), memset(AC.tgt, 0, sizeof AC.tgt), memset(AC.set, 0, sizeof AC.set), memset(AC.here, 0, sizeof AC.here), memset(AC.moved, 0, sizeof AC.moved);
     if (!want) return 0;
     if (!A.alGetProcAddress || !A.alSource3i || !A.alcIsExtensionPresent(dev, "ALC_EXT_EFX")) {
@@ -1710,6 +1836,7 @@ static int ac_start(const char *datadir)
     AC.alGenAuxiliaryEffectSlots(1, &AC.slot);
     AC.alGenEffects(1, &AC.effect);
     AC.alGenFilters(NSRC, AC.filter);
+    AC.alGenFilters(NSRC, AC.mute);
     AC.alEffecti(AC.effect, AL_EFFECT_TYPE, AL_EFFECT_EAXREVERB);
     if ((err = A.alGetError()) != 0) {
         RLOG_W("audio", "acoustics off (no EFX reverb: OpenAL error 0x%x)", (unsigned)err);
@@ -1719,6 +1846,8 @@ static int ac_start(const char *datadir)
     AC.alAuxiliaryEffectSlotf(AC.slot, AL_EFFECTSLOT_GAIN, 0);
     for (int k = 0; k < NSRC; k++) {
         AC.alFilteri(AC.filter[k], AL_FILTER_TYPE, AL_FILTER_BANDPASS);
+        AC.alFilteri(AC.mute[k], AL_FILTER_TYPE, AL_FILTER_BANDPASS), AC.alFilterf(AC.mute[k], AL_BANDPASS_GAIN, 0);
+        AC.copy_muted[k] = 0;
         A.alSource3i(src[k], AL_AUXILIARY_SEND_FILTER, (int)AC.slot, 0, AL_FILTER_NULL);
         AC.g[k][0] = AC.g[k][1] = AC.g[k][2] = AC.gt[k][0] = AC.gt[k][1] = AC.gt[k][2] = 1.0f;
     }
@@ -1740,6 +1869,7 @@ static void ac_stop(void)   /* (the context current, before the sources go) */
     AC.alDeleteAuxiliaryEffectSlots(1, &AC.slot);
     AC.alDeleteEffects(1, &AC.effect);
     AC.alDeleteFilters(NSRC, AC.filter);
+    AC.alDeleteFilters(NSRC, AC.mute);
     AC.on = 0;
 }
 
@@ -1764,7 +1894,8 @@ void uwaudio_tune(const char *datadir)
         footsteps = setting_get(datadir, "fx_footsteps", 1) != 0;
         if (!fe || !*fe) feet_spread = clampf(setting_float(datadir, "fx_feet_spread", 0.0f) / 100.0f, 0, 8.0f);
         hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
-        hear_curve = setting_get(datadir, "fx_hear_curve", 1);   /* (0 Original, 1 Real, 2 Physics) */
+        hear_curve = setting_get(datadir, "fx_hear_curve", 2);   /* (0 Original, 1 Real, 2 Physics; Physics the default since
+                                                                     2026-12-03, the user: "lets use physics") */
         if (hear_curve < 0 || hear_curve > 2) hear_curve = 1;
         step_vol = clampf(setting_float(datadir, "fx_step_volume", 50.0f) / 100.0f, 0, 2.0f);
         step_echo = clampf(setting_float(datadir, "fx_step_echo", 40.0f) / 100.0f, 0, 2.0f);
@@ -1775,6 +1906,7 @@ void uwaudio_tune(const char *datadir)
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
         soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
+        snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
         for (int i = 0; i < NSRC; i++) A.alSourcef(src[i], AL_MAX_DISTANCE, (float)hear_range);
         if (!AC.on) tune_read(datadir);
@@ -1799,6 +1931,11 @@ void uwaudio_tune(const char *datadir)
     }
     ac_room();
     if (AC.have_room) ac_reverb_apply(1);
+    for (int k = 0; k < NSRC; k++) {   /* (High's layer: a sound that ended leaves no muted copy behind) */
+        int st;
+        A.alGetSourcei(src[k], AL_SOURCE_STATE, &st);
+        if (st != AL_PLAYING) AC.copy_muted[k] = 0;
+    }
     for (int k = 0; k < NSRC; k++) {   /* the muffling's new strength at once */
         ac_path(k, AC.gt[k]);
         memcpy(AC.g[k], AC.gt[k], sizeof AC.g[k]);
@@ -1908,7 +2045,8 @@ static int start(const char *datadir)
         fe = getenv("UWPORT_FX_FEET");   /* percent of the game's own pan */
         feet_spread = clampf((fe && *fe ? (float)atof(fe) : setting_float(datadir, "fx_feet_spread", 0.0f)) / 100.0f, 0, 8.0f);
         hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
-        hear_curve = setting_get(datadir, "fx_hear_curve", 1);   /* (0 Original, 1 Real, 2 Physics) */
+        hear_curve = setting_get(datadir, "fx_hear_curve", 2);   /* (0 Original, 1 Real, 2 Physics; Physics the default since
+                                                                     2026-12-03, the user: "lets use physics") */
         if (hear_curve < 0 || hear_curve > 2) hear_curve = 1;
         step_vol = clampf(setting_float(datadir, "fx_step_volume", 50.0f) / 100.0f, 0, 2.0f);
         step_echo = clampf(setting_float(datadir, "fx_step_echo", 40.0f) / 100.0f, 0, 2.0f);
@@ -1919,6 +2057,7 @@ static int start(const char *datadir)
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
         soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
+        snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
     }
     tune_read(datadir);
@@ -2268,21 +2407,44 @@ static void event_stop(int fx)
    0x28), fixed when the note starts. The Roland's notes fall far faster than their velocity (about its cube), so the
    rendering at the original's velocity is used (*by_vel) and OpenAL adds no fall of its own. Without a velocity (no
    SOUNDS.DAT, vol -1 and no base) OpenAL's line is used instead. 0: the effect is not heard at all. */
-static int event_distance(float x, float z, int base, int *vol, int *by_vel)
+/* (2026-12-03, the user: "things sound close up to me. they should be a little further away", "the real distance of the
+   creature/npc needs to be exact ... it needs to be measured in meters not tiles", "make the sound as far as they really
+   the default and not allow it to change") Real and Physics, always: the distance exact, in metres, in three dimensions
+   (the tiles' size acoustics_tile_m, 2.4 m), and the loudness an exact gain (*dg), no longer the note's velocity (the
+   Roland's renderings by velocity followed the synth's own curve, in whole velocity steps, and the distance went in
+   eighths of a tile): a sound effect is recorded about 1 m from what makes it, so at 1 m it is as recorded, and at r
+   1 m / r (Physics, 6 dB each doubling) or (1 m / r)^0.75 (Real), nearer than 1 m louder (to 25 cm: 4 x at most); both fade softly to nothing over the last
+   quarter of the hearing range, as before. Until 2026-12-03 the level was full anywhere within one tile (2.4 m) and things
+   sounded 2.4 times closer (7.6 dB too loud) at every distance. The rendering is the one at the game's own velocity.
+   Original (the 1992 game's line, by the velocity, in eighths of a tile) is as it was. */
+static int event_distance(float x, float y, float z, int base, int *vol, int *by_vel, float *dg)
 {
     float dx = x - lis[0], dz = z - lis[2];
-    int dist = (int)(sqrtf(dx * dx + dz * dz) * 8.0f);
-    int far8 = hear_range * 8;   /* (6 tiles: the original's 0x30) */
-    if (dist > far8) return 0;
+    *dg = 1.0f;
     if (*vol < 0 && base >= 0) *vol = base;
-    if (*vol >= 0) {
-        *by_vel = 1;
-        if (dist >= 8 && hear_curve == 2) *vol = (int)((float)*vol * cbrtf(powf(uwnear_fall((float)dist / 8.0f, (float)hear_range), 4.0f / 3.0f)) + 0.5f);   /* (Physics: 1/r) */
-        else if (dist >= 8 && hear_curve) *vol = (int)((float)*vol * cbrtf(uwnear_fall((float)dist / 8.0f, (float)hear_range)) + 0.5f);   /* (Real) */
-        else if (dist >= 8) *vol = *vol * (far8 - dist) / (far8 - 8);
-        if (*vol <= 0) return 0;   /* (a note at velocity 0 is no note) */
+    if (hear_curve == 0) {   /* Original: as before */
+        int dist = (int)(sqrtf(dx * dx + dz * dz) * 8.0f), far8 = hear_range * 8;   /* (6 tiles: the original's 0x30) */
+        if (dist > far8) return 0;
+        if (*vol >= 0) {
+            *by_vel = 1;
+            if (dist >= 8) *vol = *vol * (far8 - dist) / (far8 - 8);
+            if (*vol <= 0) return 0;   /* (a note at velocity 0 is no note) */
+        }
+        return 1;
     }
-    return 1;
+    float dy = y - lis[1], d = sqrtf(dx * dx + dy * dy + dz * dz), range = (float)hear_range;   /* (tiles, exact) */
+    if (d >= range) return 0;
+    if (*vol < 0) return 1;              /* (no velocity, no SOUNDS.DAT: OpenAL's own line, as before) */
+    *by_vel = 1;
+    float m = d * (AC.tile_m > 0 ? AC.tile_m : 2.4f), r = 1.0f / (m > 0.25f ? m : 0.25f);   /* (nearer than 1 m louder still, the
+                                                       user: "it should change below one meter too"; at most 4 x, 25 cm:
+                                                       10 cm / 10 x was tried and taken back, the user: "unbearable and
+                                                       kinda unrealistic"; sounds sit at ear height until their feet/head
+                                                       heights are done) */
+    float g = hear_curve == 2 ? r : powf(r, 0.75f), f0 = 0.75f * range;
+    if (d > f0) g *= 0.5f * (1.0f + cosf(3.14159265f * (d - f0) / (range - f0)));   /* (the soft end at the range) */
+    *dg = g;
+    return g > 1e-6f;
 }
 
 /* the loudness of a sound: the RMS of its loudest 30 ms (a step is short: its whole length would count its tail) */
@@ -2632,7 +2794,10 @@ static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int 
         int took = hi_voice(k, use, at[0], at[1], at[2], g, echo);
         if (x < 0 && HI.on) uwst_next_relative(0, 0, 0, 0);
         if (x < 0 && HI.on && HI.voice[k] >= 0) uwst_relative(HI.voice[k], sd, fw, -up);
-        if (took) A.alSourcef(src[k], AL_GAIN, 0);
+        if (took && ac_layer()) {   /* (2026-12-02, EAX reverb on High: the copy feeds the reverb, its own sound silent) */
+            AC.copy_muted[k] = 1;
+            ac_filter_apply(k);
+        } else if (took) A.alSourcef(src[k], AL_GAIN, 0);
     }
 }
 
@@ -2641,6 +2806,42 @@ static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int 
    event's kind, FX_MUTED when the game's effects are off, bits 16-23 play_effect_here's pan plus one (0 none) */
 void uwaudio_event(int kind, float x, float y, float z, int fx, int vol) { uwaudio_event_who(kind, x, y, z, fx, vol, -1, 0); }
 /* (item, small: the critter whose step this is, fxevent.c's; -1, 0 none) */
+/* (2026-12-03) Ctrl+L's sound line for a sound just started on source k at (x, z): what, how far and which way from
+   your facing, its level, the muffling on its way (the middle band; "blocked": nothing gets through), how it comes
+   (round a corner: placed at the opening) and who plays it (Steam Audio, the EAX layer's copy, OpenAL). The same
+   sound from about the same place within half a second is left out (a walk is one line a step otherwise) */
+static void snd_event_line(int k, int fx, float x, float z, float g, int soft)
+{
+    static struct { int fx; float x, z; unsigned long long t; } last[8];
+    static int nlast;
+    unsigned long long now = GetTickCount64();
+    for (int i = 0; i < 8; i++)
+        if (last[i].t && last[i].fx == fx && now - last[i].t < 500 && fabsf(last[i].x - x) < 1.0f && fabsf(last[i].z - z) < 1.0f) {
+            last[i].t = now, last[i].x = x, last[i].z = z;
+            return;
+        }
+    last[nlast].fx = fx, last[nlast].x = x, last[nlast].z = z, last[nlast].t = now, nlast = (nlast + 1) % 8;
+    float dx = x - lis[0], dz = z - lis[2], dist = sqrtf(dx * dx + dz * dz);
+    float fw = dx * sinf(lis_yaw) + dz * cosf(lis_yaw), sd = dx * cosf(lis_yaw) - dz * sinf(lis_yaw);
+    static const char *WAY[8] = {"ahead", "ahead right", "right", "behind right", "behind", "behind left", "left", "ahead left"};
+    int w = ((int)floorf(atan2f(sd, fw) / 0.785398163f + 0.5f) % 8 + 8) % 8;
+    const char *what = fx == 1 || fx == 2 ? (soft ? "soft steps" : "steps") : fx == 0xE ? "small steps" : NULL;
+    char name[16], lvl[24], who[40];
+    if (what) snprintf(name, sizeof name, "%s", what);
+    else snprintf(name, sizeof name, "sound %d", fx);
+    float mid = AC.on ? AC.gt[k][1] : 1.0f, top = AC.on ? fmaxf(AC.gt[k][0], fmaxf(AC.gt[k][1], AC.gt[k][2])) : 1.0f;
+    if (top * g < 1e-3f) snprintf(lvl, sizeof lvl, "blocked");   /* (under -60 dB: nothing to hear) */
+    else snprintf(lvl, sizeof lvl, "%+.0f dB%s", 20.0f * log10f(fmaxf(g * mid, 1e-6f)), mid < 0.5f ? " muffled" : "");
+    int steam = HI.on && HI.voice[k] >= 0;
+    snprintf(who, sizeof who, "%s%s%s", steam ? "steam" : "openal", AC.copy_muted[k] ? "+eax" : "", AC.moved[k] ? ", via opening" : "");
+    snd_line("snd: %s %.1f sq %s, %s, %s", name, dist, WAY[w], lvl, who);
+    if (steam) {   /* (what Steam Audio really mixes of it: uwst_watch's line half a second on) */
+        char lab[40];
+        snprintf(lab, sizeof lab, "%s %.1f sq %s", name, dist, WAY[w]);
+        uwst_watch(HI.voice[k], lab);
+    }
+}
+
 void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int item, int small)
 {
     int k, base = -1, by_vel = 0, pan = (kind >> 16 & 0xFF) - 1;   /* (pan: play_effect_here's, -1 none) */
@@ -2651,7 +2852,8 @@ void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int
     if (kind & FX_MUTED) return;
     if (fx < M.nsounds) base = M.sounds[1 + fx * 5 + 2];
     if (vol > 0x7F) vol = 0x7F;
-    if (x >= 0 && !event_distance(x, z, base, &vol, &by_vel)) return;
+    float dg = 1.0f;   /* (the distance's exact gain, event_distance) */
+    if (x >= 0 && !event_distance(x, y, z, base, &vol, &by_vel, &dg)) return;
     int fmat = -1;
     int plain = step_plain && (fx == 1 || fx == 2) && x < 0;   /* the player's own step, as the rendering is */
     const UwaMaterial *floor = event_floor(fx, x, y, z, plain, &fmat);
@@ -2668,6 +2870,7 @@ void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int
         }
     }
     if (!use) use = event_buffer(fx, vol, base, floor, fmat, &g);
+    g *= dg;   /* (the distance: exact, in metres) */
     if (fx == 1 || fx == 2 || ev_soft) {   /* UWPORT_STEP_LOG=1 (the checks): every footstep, whose, the floor it took, its level */
         static int sl = -1;
         if (sl < 0) { const char *e = getenv("UWPORT_STEP_LOG"); sl = e && *e == '1'; }
@@ -2682,6 +2885,7 @@ void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int
     ac_source_start(k, x, y, z, x < 0);   /* (the acoustics: its own first filter, before it sounds) */
     event_plain_or_echoes(k, fx, x, y, z, pan, plain, use, g, floor);
     A.alSourcePlay(src[k]);
+    if (snd_log_on() && x >= 0) snd_event_line(k, fx, x, z, g, ev_soft);   /* (Ctrl+L: the sound heard, not your own) */
     {   /* (the checks: UWPORT_SRC_LOG=1, each sound as it starts: why it is heard or not) */
         static int sl = -1;
         if (sl < 0) { const char *e = getenv("UWPORT_SRC_LOG"); sl = e && *e == '1'; }

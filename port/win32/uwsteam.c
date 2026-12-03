@@ -37,6 +37,7 @@
 #endif
 #include "phonon.h"
 #include "uwsteam.h"
+#include "uwlog.h"   /* (2026-12-03: uwst_watch's line) */
 #include "uwnear.h"
 #include "rlog.h"
 
@@ -462,6 +463,14 @@ static IPLStaticMesh mesh_make(IPLScene scene, const UwaTile *tiles, int ceil_ma
         return NULL;
     }
     level_mesh(&m, tiles, ceil_mat, doors, nd);
+    {   /* (2026-12-03, the user: sounds behind walls heard after a door shut) a vertex not finite breaks every ray */
+        int bad = 0;
+        for (int i = 0; i < m.nv; i++) bad += !isfinite(m.v[i].x) || !isfinite(m.v[i].y) || !isfinite(m.v[i].z) || fabsf(m.v[i].x) > 1e4f || fabsf(m.v[i].y) > 1e4f || fabsf(m.v[i].z) > 1e4f;
+        int shut = 0;
+        for (int i = 0; doors && i < nd; i++) shut += doors[i].shut != 0;
+        if (bad) RLOG_W("steam", "the level's sound shape: %d of %d vertices not finite or far out", bad, m.nv);
+        RLOG_I("steam", "sound shape: %d vertices, %d triangles, %d doors (%d shut)", m.nv, m.nt, nd, shut);
+    }
     for (int i = 0; i < nm; i++) {
         const UwaMaterial *u = uwacmat_get(i);
         for (int b = 0; b < 3; b++) mats[i].absorption[b] = u->absorb[b], mats[i].transmission[b] = rays_mode ? u->through[b] : u->transmit[b];
@@ -528,7 +537,7 @@ static void scene_build(const UwaTile *tiles, int ceil_mat, const UwaDoor *doors
         if (old_scene) p_iplSceneRelease(&old_scene);
     }
     /* (2026-11-19: what a door's opening costs, the whole level made again; UWR_LOGLEVEL=3) */
-    RLOG_D("steam", "the level's sound shape made again: %d triangles, %.1f ms to make, %.1f ms to put in", tris, t1 - t0, st_ms() - t1);
+    RLOG_I("steam", "the level's sound shape made again: %d triangles, %.1f ms to make, %.1f ms to put in", tris, t1 - t0, st_ms() - t1);
 }
 
 /* --- Steam Audio's pathing: the level's probes and the ways between them, baked in a thread of its own --- */
@@ -1554,6 +1563,33 @@ int uwst_begin(float x, float y, float z, const short *mono, int frames, int rat
     return k;
 }
 /* a voice's sound over (cut, or at its end; under S.lock): the voice free, its echoes ringing out */
+/* (2026-12-03) uwst_watch: each voice's measure. Sums of squares of what this voice put into the stream, per sample
+   and channel: dry (the straight line, after the muffling and the head), path (Steam Audio's paths), echo (its feed
+   into the echoes, after the muffling); ear: the blocks it rang at the listener's place (by_ear) */
+static struct { volatile int on; unsigned gen; char label[48]; double dry, path, echo; long n, ne; int blocks, ear, paths; float tr[3], occ; int occ_ok, tris; } W[UWST_VOICES];
+#define W_BLOCKS ((int)(0.5f * 48000.0f / (float)UWST_FRAME))   /* (half a second at 48 kHz) */
+static float w_db(double e, long n) { return n > 0 && e > 0 ? 10.0f * log10f((float)(e / (double)n)) : -120.0f; }
+static void w_report(int i)
+{
+    char b[UWLOG_W];
+    W[i].on = 0;
+    snprintf(b, sizeof b, "snd= %s: dry %.0f, paths %.0f, echo %.0f dB%s%s", W[i].label, w_db(W[i].dry, W[i].n),
+             w_db(W[i].path, W[i].n), w_db(W[i].echo, W[i].ne), W[i].ear ? " (by you)" : "", W[i].paths ? "" : " (no paths)");
+    uwlog_line(b);
+    RLOG_I("steam", "%s; tr %.3f %.3f %.3f, steam occlusion %.3f (%s), scene %d triangles, %d blocks by ear, %d blocks", b, W[i].tr[0], W[i].tr[1],
+           W[i].tr[2], W[i].occ, W[i].occ_ok ? "its own" : "not yet", W[i].tris, W[i].ear, W[i].blocks);
+}
+void uwst_watch(int voice, const char *label)
+{
+    if (voice < 0 || voice >= UWST_VOICES) return;
+    EnterCriticalSection(&S.lock);
+    memset((void *)&W[voice], 0, sizeof W[voice]);
+    W[voice].gen = S.v[voice].gen;
+    snprintf(W[voice].label, sizeof W[voice].label, "%s", label ? label : "");
+    W[voice].on = 1;
+    LeaveCriticalSection(&S.lock);
+}
+
 static void voice_over(int i)
 {
     Voice *v = &S.v[i];
@@ -2097,6 +2133,15 @@ static int block(int hrtf)
                 for (int k = 0; k < 3; k++) de.transmission[k] = mo.echo[k] < 1e-5f ? 1e-5f : mo.echo[k];   /* (never 0 into the effect) */
                 p_iplDirectEffectApply(e->dfx, &de, &S.ein, &S.in);
             } else memcpy(S.in.data[0], S.ein.data[0], sizeof(float) * UWST_FRAME);
+            {   /* (uwst_watch: the feed this voice gives its echoes) */
+                int wv = e->voice;
+                if (wv >= 0 && wv < UWST_VOICES && W[wv].on && W[wv].gen == e->vgen) {
+                    double s2 = 0;
+                    for (int k = 0; k < UWST_FRAME; k++) s2 += (double)S.in.data[0][k] * S.in.data[0][k];
+                    W[wv].echo += s2, W[wv].ne += UWST_FRAME;
+                    if (by_ear) W[wv].ear++;
+                }
+            }
             if (by_ear) {                        /* (rings by ear: its feed into the listener's own effect, below) */
                 float *a = S.ein_ear.data[0];
                 const float *b = S.in.data[0];
@@ -2197,9 +2242,12 @@ static int block(int hrtf)
             v->pos += UWST_FRAME;
             if (v->pos >= v->frames + (v->dl_c > 0 ? (int)ceilf(v->dl_c) + 4 : 0)) voice_over(i);   /* (step 5: its delayed tail too) */
         }
+        unsigned wgen = v->gen;
         LeaveCriticalSection(&S.lock);
+        if (W[i].on && (state != 1 || W[i].gen != wgen || W[i].blocks >= W_BLOCKS)) w_report(i);   /* (uwst_watch: its half second, or its end) */
         if (state != 1) continue;
         busy++;
+        if (W[i].on) W[i].blocks++;
         if (fresh) p_iplDirectEffectReset(v->dfx), p_iplBinauralEffectReset(v->bfx), p_iplPanningEffectReset(v->nfx), p_iplPathEffectReset(v->pfx);
         if (direct && n > 0) {                       /* the sound itself */
             IPLDirectEffectParams de;
@@ -2247,6 +2295,17 @@ static int block(int hrtf)
             }
             for (int c = 0; c < S.och; c++)
                 for (int k = 0; k < UWST_FRAME; k++) S.dry[c][k] += S.bin.data[c][k] * lvl;
+            if (W[i].on) {   /* (uwst_watch: the straight line's share of the stream) */
+                double s2 = 0;
+                for (int c = 0; c < S.och; c++)
+                    for (int k = 0; k < UWST_FRAME; k++) s2 += (double)(S.bin.data[c][k] * lvl) * (S.bin.data[c][k] * lvl);
+                W[i].dry += s2 / (double)(S.och > 0 ? S.och : 1), W[i].n += UWST_FRAME;
+                if (W[i].blocks == 1) {
+                    for (int k = 0; k < 3; k++) W[i].tr[k] = mo.tr[k];
+                    W[i].occ = mi.occ, W[i].occ_ok = mi.occ_ok, W[i].tris = S.tris;
+                }
+                if (mo.paths) W[i].paths = 1;
+            }
             if (mo.paths) {
                 float share = mo.share * lvl;
                 pp.order = 1, pp.binaural = hrtf ? IPL_TRUE : IPL_FALSE, pp.hrtf = S.hrtf, pp.listener = space_at(lis, yaw), pp.normalizeEQ = IPL_FALSE;
@@ -2258,6 +2317,12 @@ static int block(int hrtf)
                     float g0 = fresh ? share : v->pgain, dg = (share - g0) / UWST_FRAME;
                     for (int c = 0; c < S.och; c++)
                         for (int k = 0; k < UWST_FRAME; k++) S.dry[c][k] += S.pbin.data[c][k] * (g0 + dg * (float)k);
+                    if (W[i].on) {   /* (uwst_watch: the paths' share) */
+                        double s2 = 0;
+                        for (int c = 0; c < S.och; c++)
+                            for (int k = 0; k < UWST_FRAME; k++) { float y = S.pbin.data[c][k] * (g0 + dg * (float)k); s2 += (double)y * y; }
+                        W[i].path += s2 / (double)(S.och > 0 ? S.och : 1);
+                    }
                     v->pgain = share;
                 }
                 {   /* (UWPORT_DIRECT_LOG=1, the checks: each sound's paths share, its first block with paths) */
