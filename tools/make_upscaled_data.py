@@ -5,12 +5,14 @@ The atlas's high-res copy has one scale for every texture (4x for "256", 8x for 
   floors 256 = pick(256-NNN.png) (128, 4x)   floors 512 = 256-NNN.png (256, 8x of 32)
 pick = each 2x2 block's most common colour, a tie the block's top-left (as upscale512.py).
 """
-import os
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import ROOT   # the repository (tools\uwr_paths.py)
 from collections import Counter
 from PIL import Image
 
-SRC = r'O:\uw\uo-new\work\upscaled'
-DST = r'O:\uw\uo-new\data\upscaled'
+SRC = os.path.join(ROOT, 'work', 'upscaled')
+DST = os.path.join(ROOT, 'data', 'upscaled')
 
 
 def pick(im):

@@ -1,6 +1,6 @@
 # display, raw sysex, timbre protection, shutdown with two songs registered
-reg O:/uw/uo-new/game/SOUND/UW04.XMI 0
-reg O:/uw/uo-new/game/SOUND/UW07.XMI 0
+reg game/SOUND/UW04.XMI 0
+reg game/SOUND/UW07.XMI 0
 start 0
 at 100
 display

@@ -1,4 +1,4 @@
-"""make_m2.py (MEASURE harness 2, 2026-11-30): X:/uwr/port/win32/uwsteam.c copied to uwsteam_m2.c here with the
+"""make_m2.py (MEASURE harness 2, 2026-11-30): the game's port/win32/uwsteam.c copied to uwsteam_m2.c here with the
 measurement hooks. The same hooks as make_m.py (they only read numbers, or mute the direct or the paths part of the
 dry mix when the harness asks), plus one more: the direction the game hands to Steam Audio's binaural effect for the
 sound itself (be.direction and be.spatialBlend, the listener's own frame: x right, y up, -z ahead).
@@ -10,7 +10,7 @@ stale copy). It fails loudly when a hook's anchor is gone (then adjust the ancho
 import os, sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
-SRC = sys.argv[1] if len(sys.argv) > 1 else r'X:/uwr/port/win32/uwsteam.c'
+SRC = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..', '..', '..', 'port', 'win32', 'uwsteam.c')   # (from work/steps/measure)
 OUT = sys.argv[2] if len(sys.argv) > 2 else os.path.join(HERE, 'uwsteam_m2.c')
 s = open(SRC, encoding='utf-8', newline='').read()
 NL = '\r\n' if '\r\n' in s else '\n'

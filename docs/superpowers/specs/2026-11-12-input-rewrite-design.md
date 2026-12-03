@@ -76,7 +76,7 @@ and never free while it is. In the original display ` keeps its own toggle as no
 
 Replays: a recording made before this change carries ` keys: the binding stays, so it replays as recorded. A recording
 made after it has no ` keys: the want must be reproduced in a replay. The plan finds how the runtime records input
-(O:\appsnotonc\exhume\runtime, read only) and records the want's changes so a replay applies them at the same game
+(<tools>\exhume\runtime, read only) and records the want's changes so a replay applies them at the same game
 tick; if the runtime offers no way, the change is applied at the game's own key poll from a key byte the runtime
 already records (a code no binding of the game uses), decided in the plan with the evidence.
 

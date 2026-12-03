@@ -8,7 +8,7 @@ tables. Harness 2 sits beside it.
 | file | what it is |
 |---|---|
 | measure2.c | the harness: the scenes, the signals, the renders, the stereo capture, the band filters, the onset, the geometry probe and the CPU scene |
-| make_m2.py | makes uwsteam_m2.c from the game's own X:\uwr\port\win32\uwsteam.c: make_m.py's read-only hooks, plus a hook on the direction handed to the binaural effect (be.direction), plus the FNV-1a hashes of every game source the build uses |
+| make_m2.py | makes uwsteam_m2.c from the game's own port\win32\uwsteam.c: make_m.py's read-only hooks, plus a hook on the direction handed to the binaural effect (be.direction), plus the FNV-1a hashes of every game source the build uses |
 | build2.sh | runs make_m2.py, then clang (the same command as build_merge.sh) to make measure2.exe |
 | run2.py | runs every scene hidden, one process each, one at a time; reads the WAVs (ITD, ILD, early direction); writes results2-LABEL.md / .json / .txt and out2\LABEL\*.wav |
 | rules2.py | the fixed pass/fail rules, read from results2-LABEL.json; exit code 1 on any counted FAIL |
@@ -17,11 +17,11 @@ tables. Harness 2 sits beside it.
 ## Build and run (Git Bash; hidden, no GPU, one run at a time)
 
 ```
-sh X:/uwr/work/steps/measure/build2.sh
-python -I X:/uwr/work/steps/measure/run2.py base                                     # the game as it comes
-MEASURE_CORNER_OFF=1 python -I X:/uwr/work/steps/measure/run2.py base_off --old cornoff
-python -I X:/uwr/work/steps/measure/rules2.py base
-python -I X:/uwr/work/steps/measure/rules2.py NEWLABEL --ref base                    # a later step, rows Off: must equal base
+sh <repo>/work/steps/measure/build2.sh
+python -I <repo>/work/steps/measure/run2.py base                                     # the game as it comes
+MEASURE_CORNER_OFF=1 python -I <repo>/work/steps/measure/run2.py base_off --old cornoff
+python -I <repo>/work/steps/measure/rules2.py base
+python -I <repo>/work/steps/measure/rules2.py NEWLABEL --ref base                    # a later step, rows Off: must equal base
 ```
 
 run2.py sets UWPORT_OFFSCREEN=1 and UWPORT_FX_SIMTHREADS=2 for every run. The other MEASURE_ switches of measure.c

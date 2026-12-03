@@ -29,7 +29,7 @@ History, the proof and the user's choices of settings: NOTES.md, "Laigter normal
 tools\laigter-cli\build.cmd
 ```
 
-It loads `O:\appsnotonc\llvm\env.cmd`, compiles our `src\base.c` and `src\png.c` (the engine's own PNG reader) and
+It loads `<tools>\llvm\env.cmd`, compiles our `src\base.c` and `src\png.c` (the engine's own PNG reader) and
 `src\gr.c`, `audio.c`, `conv.c`, `extract.c` (the engine's extractor, for `--uwr-game`) into `build\laigter-obj\`, and compiles `laigter_cli.cpp` with `clang++ -std=c++17 -O3 -ffp-contract=off`. The flag turns
 off fused multiply-add, so the floating-point math rounds as Laigter's does. The program is linked statically into
 `build\laigter-cli.exe`.
@@ -161,7 +161,7 @@ The three presets:
 ## Proving a change
 
 NOTES.md describes the proof. The real `laigter.exe` 1.14.0 runs headless
-(`O:\appsnotonc\laigter-release\unpacked\laigter-windows\laigter.exe --no-gui -d IN -n -c -o -p [-r P] -l OUT`), and
+(`<tools>\laigter-release\unpacked\laigter-windows\laigter.exe --no-gui -d IN -n -c -o -p [-r P] -l OUT`), and
 `work\laigter\compare.py REF OURS` compares the outputs. The references are in `work\laigter\ref`, `ref_tile` and
 `few_ref`. The recorded result: Qt's grey matched on all 16.7M colours and 65,536 alpha samples, and 17,388 maps
 were pixel-identical. The user wants only a few such checks, not runs over the whole set.

@@ -596,13 +596,16 @@ int uwac_path(const float from[3], const float to[3], float gain[3])
 
 /* a thing's place is its foot: lifted off the floor there and kept under the ceiling, as uwac_path does for its rays
    (a ray to the floor's own plane would graze it) */
-void uwac_lift(float p[3])
+void uwac_lift(float p[3]) { uwac_lift_by(p, 0.3f); }
+/* (2026-12-03, "Sound heights") the same, lifted at least `above` tiles: a creature's step sits at its feet, a tenth
+   of a tile up (as the player's own steps: open air for Steam Audio's rays, uwaudio.c own_place) */
+void uwac_lift_by(float p[3], float above)
 {
     int tx = (int)floorf(p[0]), tz = (int)floorf(p[2]);
     const UwaTile *t = tile_at(tx, tz);
     if (!have_grid || !t || t->type == UWAT_SOLID) return;
     float f = floor_y(t, p[0] - (float)tx, p[2] - (float)tz);
-    if (p[1] < f + 0.3f) p[1] = f + 0.3f;
+    if (p[1] < f + above) p[1] = f + above;
     if (p[1] > CEIL - 0.1f) p[1] = CEIL - 0.1f;
 }
 

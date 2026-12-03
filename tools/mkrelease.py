@@ -3,12 +3,13 @@
 # README PUBLIC_COMMIT (NAME e.g. uwr-preview-2026-12-01; README the release's readme text; PUBLIC_COMMIT the public
 # repository's snapshot commit). Below, the 11-23 script's own description:
 # mkrelease_2026_11_23.py: the second GitHub release (the user, 2026-11-23: "gotta put the next build up there", "or
-# the one you just pushed"): the programs of dist\uwr (built from X:\uwr 81e7ef3, the commit pushed as public f02d571),
+# the one you just pushed"): the programs of dist\uwr (built from uwr 81e7ef3, the commit pushed as public f02d571),
 # for Windows, in the one-folder layout (copied into the player's own game folder, beside UW.EXE). Only named files
 # are copied; nothing of the game's own, no ROMs, no player's files, nothing made from the game's art. Refuses when the
 # target exists, and when anything looks like a game file, a ROM, a model or a picture.
 import os, sys, shutil, zipfile, subprocess
-ROOT = r'X:\uwr'
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import ROOT   # the repository (tools\uwr_paths.py)
 DIST = os.path.join(ROOT, 'dist', 'uwr')
 if len(sys.argv) != 4: sys.exit(__doc__ or 'usage: tools/mkrelease.py NAME README PUBLIC_COMMIT')
 NAME, README, PUBLIC = sys.argv[1], sys.argv[2], sys.argv[3]

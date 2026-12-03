@@ -17,7 +17,8 @@ set PATH=%VULKAN_SDK%\Bin;%PATH%
 rem the shader generator (vulkan-shaders-gen, run only while building) is its own CMake project that does not get
 rem the -D settings below; llama.cpp hands it a toolchain file only when "cross-compiling", which naming the
 rem system (Windows, as it is) turns on
-set VK=-DGGML_VULKAN=ON -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN=O:/uw/uo-new/tools/clang-mingw-host.cmake
+set HOSTTC=%~dp0clang-mingw-host.cmake
+set VK=-DGGML_VULKAN=ON -DCMAKE_SYSTEM_NAME=Windows -DCMAKE_SYSTEM_PROCESSOR=AMD64 -DGGML_VULKAN_SHADERS_GEN_TOOLCHAIN=%HOSTTC:\=/%
 :novk
 cmake --fresh -G Ninja -S external\llama.cpp -B build\llama -DCMAKE_BUILD_TYPE=Release ^
   -DCMAKE_C_COMPILER=clang -DCMAKE_CXX_COMPILER=clang++ -DCMAKE_C_COMPILER_TARGET=x86_64-w64-windows-gnu ^

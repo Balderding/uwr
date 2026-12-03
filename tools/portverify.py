@@ -2,14 +2,15 @@
 recorded session of underworld-exhumed/uw1/tests/replay replayed in our build and compared with the goldens
 recorded in DOS (replay.py verify), or any other replay.py command.
 
-Runs replay.py unchanged, with: the game data from O:\\uw (UW1_DATA; only read); temporary files under
-X:\\tools\\llvm\\tmp; and the data trees replay.py makes from symbolic links (which Windows refuses without
-the privilege) made of copies instead, so nothing the port does can reach O:\\uw.
+Runs replay.py unchanged, with: the game data from game\\ (UW1_DATA; only read); temporary files under
+<tools>\\llvm\\tmp; and the data trees replay.py makes from symbolic links (which Windows refuses without
+the privilege) made of copies instead, so nothing the port does can reach the game data.
 
-    X:\\tools\\sentinel\\uv\\python\\cpython-3.13.17-windows-x86_64-none\\python.exe -I tools\\portverify.py verify all -j 4
+    <python 3.13> -I tools\\portverify.py verify all -j 4
 """
 import os, sys, shutil, runpy
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import ROOT, TOOLS, setting   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 # The user, 2026-11-10: no test runs like this again; underworld-exhumed's code is taken as right. It once
 # filled O: (400 GB). Refuses to run.
@@ -18,7 +19,7 @@ sys.exit("portverify.py: retired at the user's word (2026-11-10): exhumed's code
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXHUME_TOOLS = os.path.join(TOOLS, 'Exhume', 'tools')
 UW1 = os.path.join(HERE, 'underworld-exhumed', 'uw1')
-os.environ.setdefault('UW1_DATA', r'O:\uw')
+os.environ['UW1_DATA'] = setting('UW1_DATA', os.path.join(ROOT, 'game'))
 for k in ('TMP', 'TEMP', 'TMPDIR'):
     os.environ[k] = TOOLS + r'\llvm\tmp'
 

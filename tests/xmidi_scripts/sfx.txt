@@ -1,5 +1,5 @@
 # sound effects: locked channels, UW.MT timbres (bank 1), with a song playing
-reg O:/uw/uo-new/game/SOUND/UW02.XMI 0
+reg game/SOUND/UW02.XMI 0
 start 0
 at 300
 lock

@@ -15,7 +15,7 @@
  * full-screen display: the window stretches the picture, as DXGI's does), the swap chain follows it.
  *
  * UWVK_VALIDATE=1: the Khronos validation layer (its folder in VK_ADD_LAYER_PATH, e.g. the SDK's
- * O:\appsnotonc\vulkan-sdk\1.4.363.1\Bin); its messages to the log, counted, the count at render_shutdown. */
+ * <tools>\vulkan-sdk\1.4.363.1\Bin); its messages to the log, counted, the count at render_shutdown. */
 #include "render.h"
 #include "vk_load.h"
 #include "ngx_vk.h"

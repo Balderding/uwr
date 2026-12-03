@@ -8,7 +8,7 @@
 
 **Architecture:** one event stream from the game to the backend, `port_fx_event(kind, x, y, z, fx, mob)`, fed from the places the original already decides an effect happened (SOUND.C play_effect and play_effect_here, which hunt.c's noise hook already taps; the effect objects ANIMOBJ.C creates; DAMAGE.C's hits; a splash). The renderer DLL (src\uwview.c over src\render.c, D3D12) gets `uwv_fx_event` and three new passes (particles, decals, fog); the backend gets an audio module (port\win32\uwaudio.c) over OpenAL Soft, with Steam Audio as its optional acoustics. Every feature is a setting in data\settings.txt and a row in our Esc menu, off in every proof and replay (the renderer is not driven in replays' checks; the audio module is off unless the setting is on and never in hidden runs).
 
-**Tech Stack:** C (clang, MinGW target), D3D12 compute and pixel shaders (HLSL, compiled as our other shaders are), OpenAL Soft (LGPL 2.1, used as a DLL: soft_oal.dll, no static link), Steam Audio (Apache 2.0, phonon.dll). Both SDKs go under O:\appsnotonc\<name>, never C:; ask the user before downloading either (the project's rule for anything fetched).
+**Tech Stack:** C (clang, MinGW target), D3D12 compute and pixel shaders (HLSL, compiled as our other shaders are), OpenAL Soft (LGPL 2.1, used as a DLL: soft_oal.dll, no static link), Steam Audio (Apache 2.0, phonon.dll). Both SDKs go under <tools>\<name>, never C:; ask the user before downloading either (the project's rule for anything fetched).
 
 **Spec:** the user, 2026-11-12: "OpenAL Soft, Volumetric fog and god rays, Particles, Decals, Water, Steam Audio plan these"; the replaceable-parts review (work\REVIEW-2026-11-12-replaceable.md): presentation may be ours, mechanics never.
 

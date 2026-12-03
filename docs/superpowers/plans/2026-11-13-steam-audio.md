@@ -18,7 +18,7 @@ real impulse response per source, mixed by us into one stereo OpenAL streaming s
 the renderer DLL, which already holds the level (`uwv_level`).
 
 **Tech Stack:** C17 (clang, MinGW target), Steam Audio 4.8.1 C API (Apache 2.0; SDK in
-`O:\appsnotonc\steam-audio\4.8.1\extracted\steamaudio`, DLL already in `dist\UW1\bin\phonon.dll`), OpenAL Soft 1.25.2
+`<tools>\steam-audio\4.8.1\extracted\steamaudio`, DLL already in `dist\UW1\bin\phonon.dll`), OpenAL Soft 1.25.2
 with its EFX extension, Munt for the effects' PCM (unchanged).
 
 **Spec:** `docs\superpowers\plans\2026-11-13-sound-and-acoustics.md`. This plan replaces its Tasks 3, 4, 5 and 6 and
@@ -40,7 +40,7 @@ there, untouched by this plan.
 - phonon.dll is never linked: `LoadLibraryExA` from `bin\`, functions by `GetProcAddress`. Missing DLL, a missing
   function or `iplContextCreate` failing: one line `fx: acoustics off (<why>)`, and the effects play as with
   `fx_acoustics 0`.
-- Nothing on C:. Scratch in `O:\uw\uo-new\work\acoustics`. Never delete; only add. Build through `work\locked.sh`;
+- Nothing on C:. Scratch in `<repo>\work\acoustics`. Never delete; only add. Build through `work\locked.sh`;
   commit by explicit path, one commit a task.
 - Steam Audio works in metres, right-handed, y up, -z ahead: the same frame uwaudio.c already gives OpenAL
   (`x, y, -z`), scaled by `acoustics_tile_m` (settings.txt; default 2.4, **a guess** to be judged by ear: it sets

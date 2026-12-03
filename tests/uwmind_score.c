@@ -12,7 +12,7 @@ typedef int (*ask_fn)(const char *, const char *, const char *, char *, int);
 typedef int (*score_fn)(const char *, int, const char *const *, const char *const *, int *, char *, int);
 typedef void (*free_fn)(void);
 
-/* FORMAT 2 (2026-11-13): O:\appsnotonc\finetune\mind_format.py SYSTEM and its self_test questions, byte for byte */
+/* FORMAT 2 (2026-11-13): the fine-tune folder's mind_format.py SYSTEM and its self_test questions, byte for byte */
 static const char *SYSTEM =
     "You decide what one creature in a dark dungeon does next. You know only what the creature itself saw and "
     "heard. Badly wounded means under a third of its health. Rules; the first that fits wins. 1. Badly wounded, "

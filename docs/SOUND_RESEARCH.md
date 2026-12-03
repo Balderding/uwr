@@ -115,7 +115,7 @@ Scatter reaches only Steam Audio's echoes (the On level's own rays do not use it
 
 | Set | Heads | Licence | Notes |
 |---|---|---|---|
-| SADIE II (University of York) | D1 Neumann KU100, D2 KEMAR dummy heads; 18 people too | **Apache 2.0**; attribution "SADIE Database Copyright 2018 The University of York", The Audio Lab (Armstrong, Thresh, Kearney) | zenodo.org/records/12092466; 48 kHz 256-tap files are 36 MB each; in use (uwr\hrtf, O:\appsnotonc\hrtf\sadie2) |
+| SADIE II (University of York) | D1 Neumann KU100, D2 KEMAR dummy heads; 18 people too | **Apache 2.0**; attribution "SADIE Database Copyright 2018 The University of York", The Audio Lab (Armstrong, Thresh, Kearney) | zenodo.org/records/12092466; 48 kHz 256-tap files are 36 MB each; in use (uwr\hrtf, <tools>\hrtf\sadie2) |
 | HUTUBS (TU Berlin) | 96 people | CC BY 4.0 (cite Brinkmann et al. 2019) | sofacoustics.org; a good next set (real heads) |
 | MIT KEMAR | KEMAR | MIT Media Lab copyright, free use with credit (check the README) | old (1994) |
 | ARI, CIPIC | many people | to be checked at the source (ARI likely CC BY-SA) | not used |

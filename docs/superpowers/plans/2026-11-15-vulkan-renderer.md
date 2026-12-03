@@ -41,10 +41,10 @@ path").
 **Tech stack:**
 
 - C17 with our clang (MinGW target on Windows, the Debian sysroot for Linux).
-- Vulkan 1.3 headers from the Vulkan SDK 1.4.363.1 (O:\appsnotonc\vulkan-sdk). Its validation layer is used for the
+- Vulkan 1.3 headers from the Vulkan SDK 1.4.363.1 (<tools>\vulkan-sdk). Its validation layer is used for the
   checks.
-- DXC v1.9.2609 (O:\appsnotonc\dxc), already ours, for DXIL and SPIR-V.
-- NGX from O:\appsnotonc\dlss-sdk (310.9.16): nvsdk_ngx_s.lib on Windows, libnvsdk_ngx.a on Linux, nvsdk_ngx_vk.h.
+- DXC v1.9.2609 (<tools>\dxc), already ours, for DXIL and SPIR-V.
+- NGX from <tools>\dlss-sdk (310.9.16): nvsdk_ngx_s.lib on Windows, libnvsdk_ngx.a on Linux, nvsdk_ngx_vk.h.
 - **No VMA, no volk.** The renderer makes a few dozen resources, each a dedicated allocation from a memory type chosen
   by flags (about 60 lines); the loader table is ours (vk_load.c). Nothing new is added, so no new licence.
 
@@ -92,7 +92,7 @@ path").
    - fable dlss5 is told the ledger exists. A change to shared HLSL needs no port, since one source serves both; the
      ledger records it as such.
 6. **The usual rules.**
-   - Builds through work\locked.sh; scratch in work\vk; installs and SDKs only under O:\appsnotonc (nothing new
+   - Builds through work\locked.sh; scratch in work\vk; installs and SDKs only under <tools> (nothing new
      planned).
    - Nothing deleted; no agents; commits by explicit path with only our hunks.
    - Every switch an Esc row (the user's standing rule): the Renderer row in M1, and the Vulkan renderer's own
@@ -568,7 +568,7 @@ details in NOTES.md's 2026-11-16 entry. What M7 asked of this side, each:
   1.4, with ray queries), so the renderer started there: the X11 surface, the swap chain (1264x921, 3 images), NGX
   loaded and said "DLSS NOT available" (no NVIDIA: the three NVX / buffer-address extensions not offered), level 1
   built with the same counts as on Windows (16236 triangles, 16090 texture pixels in the cycling colours: the data's
-  paths resolve), 1219 presents, exit 0; the window shot (work: O:\wsl\test\run-vk\window.png) the title screen as on
+  paths resolve), 1219 presents, exit 0; the window shot (work: <wsl>\test\run-vk\window.png) the title screen as on
   Windows. With NOVK=1 (the loader given no driver file): "render: Vulkan without VK_KHR_surface", "the Vulkan
   renderer did not start: the original's picture", the game on through SDL's renderer, exit 0.
 

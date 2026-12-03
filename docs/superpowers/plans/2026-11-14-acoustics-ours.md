@@ -30,7 +30,7 @@ in: `PortFxEvent.vol` reaches `uwaudio_event`). Steam Audio (its Task 6 and
 - Every check is hidden: OpenAL Soft's loopback device into memory or a WAV. Nothing is heard on the machine. The
   user judges by ear in a visible run before `dist\UW1\data\settings.txt` gets `fx_acoustics 1`.
 - No `ALC_EXT_EFX` in the device: one line `fx: acoustics off (no EFX)`, the effects play as with `fx_acoustics 0`.
-- Nothing on C:. Scratch in `O:\uw\uo-new\work\acoustics`. Never delete; only add. Build through `work\locked.sh`;
+- Nothing on C:. Scratch in `<repo>\work\acoustics`. Never delete; only add. Build through `work\locked.sh`;
   commit by explicit path, one commit a task.
 - Distances are tiles in the code; the reverb formulas need metres: `acoustics_tile_m` (settings.txt, default 2.4,
   **a guess** to be judged by ear: it sets how long every room rings).

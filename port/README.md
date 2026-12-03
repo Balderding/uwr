@@ -13,7 +13,7 @@ in the exhumed repo).
 The backend is not built by `build.cmd`. It is built by `tools\portwin32.py` (see its docstring):
 
 ```
-O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe -I tools\portwin32.py [--debug|--release ...]
+<python 3.13> -I tools\portwin32.py [--debug|--release ...]
 ```
 
 (`work\locked.sh` wraps a build in the shared build lock when several sessions or agents work at once.)

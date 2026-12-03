@@ -230,6 +230,34 @@ static int soft_on = 1;
    your own feet play on that floor (the floor's row: Stone steps, Marble steps, ...), every take of it, still at
    SOFT_GAIN and the lighter pitch. Off: the softest set of SOFT_SETS, as 2026-12-01. */
 static int soft_same = 1;
+/* (2026-12-03, the user: creatures sounded "too close", "on top of me"; sounds must be "where they really are in the
+   world") fx_sound_heights, the Esc menu's "Sound heights" (on unless written 0): a creature's walking step sits at its
+   feet (its own height in the level, fxevent.c's place 1), any other sound it makes (its death cry, its miss, a blow
+   on it) at its head (its height + COMOBJ.DAT's, place 2); the ears stay at the player's eye. Until now every placed
+   sound sat at the ears' height, so a step beside you counted as about 0.3 m away. A sound at the head is never
+   nearer than 0.5 m for its loudness (VOICE_NEAR_M; the 25 cm floor stays for the rest). Off: every sound at ear
+   height and the 25 cm floor, as before. Not in Original (Distance fall): that is the 1992 game's line. */
+static int heights_on = 1;
+#define VOICE_NEAR_M 0.5f
+/* (2026-12-03, the user: "The creatures sound and foot steps shouldn't be louder than the players ... unless it is a
+   huge creature like a golem") fx_creature_size, the Esc menu's "Creature size loudness" (on unless written 0): a
+   creature's steps and its own sounds scaled by its COMOBJ.DAT mass (size_gain): the sound of a step goes with the
+   energy of the foot's impact, which at a walking pace goes with the mass, and a sound's amplitude with the square
+   root of its energy, so the gain is sqrt(mass / M). Every human-sized creature (40 to 100 stones: the player's 61,
+   the humans', the mountain folk's, the trolls' lighter kin) is exactly 1, as loud as a person's step; lighter
+   sqrt(m / 40), heavier sqrt(m / 100), clamped to 0.25..2 (-12..+6 dB): a giant rat (4 stones) 0.32 (-10 dB), a
+   goblin (30) 0.87, a troll (130) 1.14, a dragon (200) 1.41, a golem (400) 2 (+6 dB). A spirit with no weight (under
+   a stone: the ghosts and wisps) 1: it has no body to scale. The blows landing on a creature (effects 3, 4, 7, 8) are
+   the weapon's sound and are left as they are. A small creature's soft step takes this gain in place of SOFT_GAIN.
+   Off: as before. Not in Original. */
+static int size_on = 1;
+static float size_gain(int mass)
+{
+    float m = (float)mass / 10.0f, s;
+    if (mass < 10) return 1.0f;
+    s = m < 40.0f ? sqrtf(m / 40.0f) : m > 100.0f ? sqrtf(m / 100.0f) : 1.0f;
+    return s < 0.25f ? 0.25f : s > 2.0f ? 2.0f : s;
+}
 #define SOFT_GAIN 0.5f
 static const float soft_pitch[REC_JIT] = {1.08f, 1.12f, 1.16f};
 static const struct { const char *preset; int set; unsigned takes; } SOFT_SETS[] = {   /* set: REC_SETS' dir index; takes: bit n take n + 1, 0 all */
@@ -238,6 +266,9 @@ static const struct { const char *preset; int set; unsigned takes; } SOFT_SETS[]
 #define SOFT_NSETS ((int)(sizeof SOFT_SETS / sizeof SOFT_SETS[0]))
 static RecSet soft[STEP_PRESETS][REC_NSETS + 1];   /* [fmat][set]: a floor's set at the soft pitch; [REC_NSETS] SOFT_SETS' own */
 static unsigned soft_seed = 0x2545F491u;
+static int ev_feet;   /* the event being played sits at a creature's feet (Sound heights: uwaudio_event_from) */
+static int ev_place;  /* ... where it was placed (1 feet, 2 head, 0 at ear height), for the sound line */
+static float ev_dy, ev_sg = 1.0f;   /* ... its height against the ears (tiles) and its size's gain, for the sound line */
 static int ev_soft;   /* the event being played is a soft step (uwaudio_event_who): it gets a footstep's level and echo */
 static int rec_choice[REC_NROWS] = {1, 1, 1, 1, 1, 2};   /* (the straw bed: Kenney (carpet), the user's, since 2026-12-01) */
 int uwaudio_step_rows(void) { return REC_NROWS; }
@@ -1906,6 +1937,8 @@ void uwaudio_tune(const char *datadir)
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
         soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
+        heights_on = setting_get(datadir, "fx_sound_heights", 1) != 0;   /* (2026-12-03: Sound heights) */
+        size_on = setting_get(datadir, "fx_creature_size", 1) != 0;   /* (2026-12-03: Creature size loudness) */
         snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
         for (int i = 0; i < NSRC; i++) A.alSourcef(src[i], AL_MAX_DISTANCE, (float)hear_range);
@@ -2057,6 +2090,8 @@ static int start(const char *datadir)
         rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
         soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
         soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
+        heights_on = setting_get(datadir, "fx_sound_heights", 1) != 0;   /* (2026-12-03: Sound heights) */
+        size_on = setting_get(datadir, "fx_creature_size", 1) != 0;   /* (2026-12-03: Creature size loudness) */
         snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
         for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
     }
@@ -2417,7 +2452,9 @@ static void event_stop(int fx)
    quarter of the hearing range, as before. Until 2026-12-03 the level was full anywhere within one tile (2.4 m) and things
    sounded 2.4 times closer (7.6 dB too loud) at every distance. The rendering is the one at the game's own velocity.
    Original (the 1992 game's line, by the velocity, in eighths of a tile) is as it was. */
-static int event_distance(float x, float y, float z, int base, int *vol, int *by_vel, float *dg)
+/* (near_m: the nearest a sound counts for its loudness, 0.25 m; a creature's voice at its head VOICE_NEAR_M, "Sound
+   heights") */
+static int event_distance(float x, float y, float z, int base, int *vol, int *by_vel, float *dg, float near_m)
 {
     float dx = x - lis[0], dz = z - lis[2];
     *dg = 1.0f;
@@ -2436,11 +2473,11 @@ static int event_distance(float x, float y, float z, int base, int *vol, int *by
     if (d >= range) return 0;
     if (*vol < 0) return 1;              /* (no velocity, no SOUNDS.DAT: OpenAL's own line, as before) */
     *by_vel = 1;
-    float m = d * (AC.tile_m > 0 ? AC.tile_m : 2.4f), r = 1.0f / (m > 0.25f ? m : 0.25f);   /* (nearer than 1 m louder still, the
+    float m = d * (AC.tile_m > 0 ? AC.tile_m : 2.4f), r = 1.0f / (m > near_m ? m : near_m);   /* (nearer than 1 m louder still, the
                                                        user: "it should change below one meter too"; at most 4 x, 25 cm:
                                                        10 cm / 10 x was tried and taken back, the user: "unbearable and
-                                                       kinda unrealistic"; sounds sit at ear height until their feet/head
-                                                       heights are done) */
+                                                       kinda unrealistic"; with Sound heights a creature's step is at its
+                                                       feet and its voice at its head, never nearer than 0.5 m: 2 x) */
     float g = hear_curve == 2 ? r : powf(r, 0.75f), f0 = 0.75f * range;
     if (d > f0) g *= 0.5f * (1.0f + cosf(3.14159265f * (d - f0) / (range - f0)));   /* (the soft end at the range) */
     *dg = g;
@@ -2788,7 +2825,8 @@ static void event_plain_or_echoes(int k, int fx, float x, float y, float z, int 
             own_place(fx, pan, &sd, &up, &fw);
             at[0] = lis[0] + cosf(lis_yaw) * sd + sinf(lis_yaw) * fw, at[1] = lis[1] + up;
             at[2] = lis[2] - sinf(lis_yaw) * sd + cosf(lis_yaw) * fw;
-        } else uwac_lift(at);
+        } else if (ev_feet) uwac_lift_by(at, 0.1f);   /* (Sound heights: a creature's step at its feet, a tenth of a tile up) */
+        else uwac_lift(at);
         float echo = fx == 1 || fx == 2 || ev_soft ? step_echo * (soft_echo ? uwacmat_step_echo(floor) : 1.0f) : 1.0f;
         if (x < 0 && HI.on) uwst_next_relative(1, sd, fw, -up);   /* (fixed to the head from its first block) */
         int took = hi_voice(k, use, at[0], at[1], at[2], g, echo);
@@ -2834,7 +2872,10 @@ static void snd_event_line(int k, int fx, float x, float z, float g, int soft)
     else snprintf(lvl, sizeof lvl, "%+.0f dB%s", 20.0f * log10f(fmaxf(g * mid, 1e-6f)), mid < 0.5f ? " muffled" : "");
     int steam = HI.on && HI.voice[k] >= 0;
     snprintf(who, sizeof who, "%s%s%s", steam ? "steam" : "openal", AC.copy_muted[k] ? "+eax" : "", AC.moved[k] ? ", via opening" : "");
-    snd_line("snd: %s %.1f sq %s, %s, %s", name, dist, WAY[w], lvl, who);
+    char at[48] = "";   /* (Sound heights, Creature size loudness: where on the creature, its size's gain) */
+    if (ev_place) snprintf(at, sizeof at, ", %s %+.1f m", ev_place == 1 ? "feet" : "head", ev_dy * (AC.tile_m > 0 ? AC.tile_m : 2.4f));
+    if (ev_sg != 1.0f) snprintf(at + strlen(at), sizeof at - strlen(at), ", size %+.0f dB", 20.0f * log10f(ev_sg));
+    snd_line("snd: %s %.1f sq %s, %s, %s%s", name, dist, WAY[w], lvl, who, at);
     if (steam) {   /* (what Steam Audio really mixes of it: uwst_watch's line half a second on) */
         char lab[40];
         snprintf(lab, sizeof lab, "%s %.1f sq %s", name, dist, WAY[w]);
@@ -2844,6 +2885,10 @@ static void snd_event_line(int k, int fx, float x, float z, float g, int soft)
 
 void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int item, int small)
 {
+    uwaudio_event_from(kind, x, y, z, fx, vol, item, small, 0, -1.0f, -1);
+}
+void uwaudio_event_from(int kind, float x, float y, float z, int fx, int vol, int item, int small, int place, float py, int mass)
+{
     int k, base = -1, by_vel = 0, pan = (kind >> 16 & 0xFF) - 1;   /* (pan: play_effect_here's, -1 none) */
     unsigned use;
     float g = 1.0f;
@@ -2852,8 +2897,17 @@ void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int
     if (kind & FX_MUTED) return;
     if (fx < M.nsounds) base = M.sounds[1 + fx * 5 + 2];
     if (vol > 0x7F) vol = 0x7F;
-    float dg = 1.0f;   /* (the distance's exact gain, event_distance) */
-    if (x >= 0 && !event_distance(x, y, z, base, &vol, &by_vel, &dg)) return;
+    float dg = 1.0f, near_m = 0.25f, sg = 1.0f;   /* (the distance's exact gain, event_distance; the creature's size's) */
+    ev_feet = ev_place = 0;
+    if (x >= 0 && hear_curve != 0) {   /* (a creature's sound: Sound heights, Creature size loudness; never in Original) */
+        if (heights_on && place && py >= 0) {
+            y = py, ev_feet = place == 1, ev_place = place;
+            if (place == 2) near_m = VOICE_NEAR_M;
+        }
+        if (size_on && mass >= 0 && place && !(place == 2 && (fx == 3 || fx == 4 || fx == 7 || fx == 8))) sg = size_gain(mass);
+    }
+    ev_dy = y - lis[1], ev_sg = sg;
+    if (x >= 0 && !event_distance(x, y, z, base, &vol, &by_vel, &dg, near_m)) return;
     int fmat = -1;
     int plain = step_plain && (fx == 1 || fx == 2) && x < 0;   /* the player's own step, as the rendering is */
     const UwaMaterial *floor = event_floor(fx, x, y, z, plain, &fmat);
@@ -2871,6 +2925,7 @@ void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int
     }
     if (!use) use = event_buffer(fx, vol, base, floor, fmat, &g);
     g *= dg;   /* (the distance: exact, in metres) */
+    if (sg != 1.0f) g *= ev_soft ? sg / SOFT_GAIN : sg;   /* (Creature size loudness: its size's gain, a soft step's in place of SOFT_GAIN) */
     if (fx == 1 || fx == 2 || ev_soft) {   /* UWPORT_STEP_LOG=1 (the checks): every footstep, whose, the floor it took, its level */
         static int sl = -1;
         if (sl < 0) { const char *e = getenv("UWPORT_STEP_LOG"); sl = e && *e == '1'; }

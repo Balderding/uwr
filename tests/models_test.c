@@ -11,7 +11,7 @@
 static Vertex verts[60000];
 
 int main(int argc, char **argv) {
-    const char *game = argc > 1 ? argv[1] : "O:\\uw\\uo-new\\dist\\UW1\\game";
+    const char *game = argc > 1 ? argv[1] : "game";
     int failed = 0, total = 0;
     arena_init(64u << 20);
     if (!models_load(game)) { printf("models_test: no models\n"); return 1; }

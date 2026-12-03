@@ -1,14 +1,14 @@
 # Linux builds from this Windows machine
 
-Both builds cross-compile with our clang (O:\appsnotonc\llvm\23.1.4, with lld) against a Debian sysroot on O:. No WSL
+Both builds cross-compile with our clang (<tools>\llvm\23.1.4, with lld) against a Debian sysroot on O:. No WSL
 and no admin rights are needed, and nothing is installed. The programs are Linux ELF files: they cannot be run on
 Windows.
 
 ## 1. The sysroot (once)
 
-    O:\appsnotonc\sentinel\uv\python\cpython-3.13-windows-x86_64-none\python.exe -I tools\linux_sysroot.py
+    <python 3.13> -I tools\linux_sysroot.py
 
-This writes O:\appsnotonc\linux-sysroot (about 110 MB, plus 25 MB of .debs in debs\):
+This writes <tools>\linux-sysroot (about 110 MB, plus 25 MB of .debs in debs\):
 
 - The packages come from Debian 13 "trixie" amd64 on deb.debian.org (https): libc6, libc6-dev, linux-libc-dev,
   libgcc-s1, libgcc-14-dev, libstdc++6, libstdc++-14-dev, libsdl3-0 and libsdl3-dev.
@@ -31,7 +31,7 @@ Debian 13's main has no Munt (mt32emu), so the Linux programs have no MT-32 for 
 
 ## 2. A program by hand
 
-    clang --target=x86_64-linux-gnu --sysroot=O:/appsnotonc/linux-sysroot -fuse-ld=lld -O2 -o hello hello.c -lSDL3
+    clang --target=x86_64-linux-gnu --sysroot=<tools>/linux-sysroot -fuse-ld=lld -O2 -o hello hello.c -lSDL3
 
 work\linux\hello.c is the first proof. It is ELF64 x86-64 PIE, needs libSDL3.so.0 and libc.so.6, uses the
 interpreter /lib64/ld-linux-x86-64.so.2, and needs at most GLIBC_2.34.
@@ -73,7 +73,7 @@ then the bare name, which finds a library beside the program and then the system
 
 portlinux.py runs Exhume's tools\portbuild.py unchanged:
 
-- Every clang call gets `--target=x86_64-linux-gnu --sysroot=O:/appsnotonc/linux-sysroot`.
+- Every clang call gets `--target=x86_64-linux-gnu --sysroot=<tools>/linux-sysroot`.
 - A link also gets `-fuse-ld=lld`. uw-new's link adds `-Wl,--wrap=cFBtoScreen -Wl,--wrap=get_eye -Wl,-rpath,$ORIGIN
   -lm`, and its compiles add `-DUWPORT_GAMEVIEW`, as on Windows.
 - pkg-config "sdl3" is answered with `-lSDL3`. The sysroot's usr\include is searched anyway.

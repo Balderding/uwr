@@ -76,7 +76,7 @@ route 2 is next.
 
 ## The answers, with their evidence
 
-vkd3d-proton v3.1 (2026-10-28) is cloned with its submodules at O:\appsnotonc\vkd3d-proton: Vulkan-Headers,
+vkd3d-proton v3.1 (2026-10-28) is cloned with its submodules at <tools>\vkd3d-proton: Vulkan-Headers,
 SPIRV-Headers, dxil-spirv. File:line references are to that tree, unless they name ours.
 
 ### 1. A native build: what it makes, what it needs, where to build it
@@ -102,7 +102,7 @@ SPIRV-Headers, dxil-spirv. File:line references are to that tree, unless they na
 
 **Where to build it:** every tool is already on this machine.
 
-- widl.exe 11.5 and ninja.exe are in O:\appsnotonc\gcc\mingw64\bin; glslang.exe is in the Vulkan SDK; Meson comes
+- widl.exe 11.5 and ninja.exe are in <tools>\gcc\mingw64\bin; glslang.exe is in the Vulkan SDK; Meson comes
   through uv.
 - Our clang and the Debian sysroot build Linux C and C++. Munt was built this way in step 7; libstdc++'s headers have
   to be named by hand.
@@ -167,7 +167,7 @@ SPIRV-Headers, dxil-spirv. File:line references are to that tree, unless they na
 
 ### 6. NVIDIA DLSS on Linux
 
-**The libraries are here:** O:\appsnotonc\dlss-sdk has `lib\Linux_x86_64\libnvsdk_ngx.a`, plus
+**The libraries are here:** <tools>\dlss-sdk has `lib\Linux_x86_64\libnvsdk_ngx.a`, plus
 `rel\libnvidia-ngx-dlss.so.310.9.16` (Super Resolution) and `libnvidia-ngx-dlssd.so.310.9.16` (Ray Reconstruction).
 On Linux NGX has a Vulkan API only. Our ngx.c calls its D3D12 API: NVSDK_NGX_D3D12_Init_Ext, GetCapabilityParameters,
 AllocateParameters, CreateFeature, EvaluateFeature, ReleaseFeature, DestroyParameters and Shutdown1, eight functions,
@@ -239,7 +239,7 @@ st_load_font_dir already loads .ttf files from a folder, so on Linux that folder
 - llama.cpp b12131 is in external\llama.cpp (224 MB of source). Our Windows build (tools\buildllama.cmd) uses CMake +
   Ninja, with CPU variants and a Vulkan backend; llm\bin is about 76 MB.
 - **For Linux:** the same CMake with our clang, the sysroot and a toolchain file. A cmake.exe is in
-  O:\appsnotonc\gcc\mingw64\bin.
+  <tools>\gcc\mingw64\bin.
 - **Backends:**
   - Vulkan works on NVIDIA Linux; its shader generator needs glslc, which the Vulkan SDK on this machine has;
   - CPU works everywhere;

@@ -106,7 +106,7 @@ int main(int argc, char **argv)
     }
     for (int i = 0; i < RATE / 2; i++) tone[i] = (short)(12000.0 * sin(6.2831853 * 440.0 * i / RATE));
 
-    int none = uwst_init("X:\\none", RATE), ok = uwst_init(argv[1], RATE);
+    int none = uwst_init("no-such-folder", RATE), ok = uwst_init(argv[1], RATE);
     snprintf(why, sizeof why, "a folder without it %d, the real one %d, on %d", none, ok, uwst_on());
     check("load", none == 0 && ok == 1 && uwst_on() == 1, why);
     if (!ok) return fails;

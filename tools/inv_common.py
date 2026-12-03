@@ -9,7 +9,9 @@ It wraps coreproof.Pair and adds:
     sides), and every global both sides have (raw bytes, up to 0x100 each, minus the pointer variables).
 """
 import os
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 import random
 import struct
 import subprocess

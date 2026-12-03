@@ -11,8 +11,8 @@ stations so checks need no teleport. Built into his solution so it can be shared
 3. MCP inside the Avalonia app (live window): touches his files, needs the window. Dropped.
 
 ## Decided
-- Console program, stdio, net10.0, packages in `O:\appsnotonc\dotnet10\home\.nuget\packages`.
-- `--only <folder>`: `open` refuses any other folder. Our folder: `O:\uw\uo-new\work\testlevel\game`, a copy
+- Console program, stdio, net10.0, packages in `<tools>\dotnet10\home\.nuget\packages`.
+- `--only <folder>`: `open` refuses any other folder. Our folder: `<repo>\work\testlevel\game`, a copy
   of the original UW1 files.
 - His files: only the `.sln` gets the two new projects.
 - Slices: (1) open, level_map, tile_get, tile_set, fill, check, save + tests; (2) objects, trap_recipe,

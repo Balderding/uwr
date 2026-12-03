@@ -42,6 +42,7 @@ void uwac_frames(int on);     /* 1 (as it comes): a door's frame stands for a ra
 void uwac_things(const UwaBox *b, int n);
 void uwac_things_on(int on);
 void uwac_lift(float p[3]);   /* a thing's foot lifted 0.3 tile off its floor, kept under the ceiling */
+void uwac_lift_by(float p[3], float above);   /* the same, at least `above` tiles off its floor */
 
 /* a ray from o along dir (any length but 0), max tiles long: 1 and *hit when it hits, 0 when nothing within max, -1
    when o is not in open air (in rock, under the floor, above the ceiling, outside the map). It hits the floor, the

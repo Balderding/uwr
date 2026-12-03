@@ -27,7 +27,8 @@ Staged (lower-case names, as every name in the folder):
 Library names are the ones the program and the system ask for (libSDL3.so.0, libphonon.so): the dynamic loader
 matches them exactly, so they keep their case."""
 import os, sys, shutil
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 ELF = os.path.join(HERE, 'underworld-exhumed', 'uw1', 'build', 'port-linux', 'uw1port')

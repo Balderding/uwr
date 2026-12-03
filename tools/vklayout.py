@@ -16,7 +16,8 @@ side: DXC -spirv with the build's flags, spirv-dis, the OpMemberDecorate ... Off
     python -I tools\vklayout.py      (run by tools\buildview.cmd, clang on the PATH; exit 1 and the differences when not alike)
 """
 import os, re, subprocess, sys
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 DXC = TOOLS + r'\dxc\v1.9.2609\bin\x64\dxc.exe'

@@ -5,7 +5,8 @@ switches as tools\laigter-cli\build.cmd; libstdc++ and libgcc are linked in, so 
     <python> -I tools\build_laigter_linux.py
 """
 import os, sys, subprocess
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 LLVM_BIN = TOOLS + r'\llvm\23.1.4\bin'

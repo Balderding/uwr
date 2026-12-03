@@ -8,7 +8,7 @@
 
 **Tech Stack:** as slice 1; Avalonia 12 (the app's).
 
-**Spec:** `O:\uw\uo-new\docs\superpowers\specs\2026-11-18-editor-mcp-watch-design.md`
+**Spec:** `<repo>\docs\superpowers\specs\2026-11-18-editor-mcp-watch-design.md`
 
 ## Global Constraints
 - As slice 1 (env, O: only, no deletes, name scan, no push). Karl's files: only `MainWindow.axaml` (one MenuItem), `UwEditor.App.csproj` (one ProjectReference), `.sln`.

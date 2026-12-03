@@ -1,8 +1,9 @@
 #!/bin/sh
 # (2026-12-01, Echoes wait for the sound) one at a time, hidden: s6 (all on: scenes, glide dry + echo, cpu), s6_off (the
 # new row alone Off: must equal s6pre), s6_ce (Corner echoes Off: rule 15's reference), then the rules
-cd X:/uwr/work/steps/measure
-PY=X:/tools/python315/python.exe
+R=$(git -C "$(dirname "$0")" rev-parse --show-toplevel)   # the repository
+cd "$R/work/steps/measure"
+PY=${UWR_PYTHON:-${UWR_TOOLS:-$R/../tools}/python315/python.exe}
 S=0,1,2,3,4,5,6,7,8,9,10,11,12
 sh build2.sh > build2-s6.log 2>&1; echo "build $?"
 $PY -I run2.py s6 --only $S,glide,cpu > run2-s6.log 2>&1; echo "s6 $?"

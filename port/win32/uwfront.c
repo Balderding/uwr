@@ -1813,6 +1813,10 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [90] = {"acoustics_eax_shape", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
     /* (2026-12-03, the user: "lets put debug sound logs into ctrl-l log ingame": uwaudio.c snd_event_line) */
     [91] = {"fx_sound_log", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    /* (2026-12-03, the user: creatures "too close", "on top of me"; "shouldn't be louder than the players ... unless it
+       is a huge creature like a golem": uwaudio.c heights_on, size_on; fxevent.c fx_critter_place) */
+    [92] = {"fx_sound_heights", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    [93] = {"fx_creature_size", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -2070,6 +2074,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
     {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
     {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Physics: as sound fades in the open, a little quieter than Real at a distance (6 dB each time the distance doubles, against Real's 4.5). Original: the game's own steep fade. Default Physics (since 2026-12-03). A creature's sound is always as loud as its distance in metres says, from the 1 m it was recorded at."},
+    {MO_DIAL + 92, "Sound heights", -1, "On: a creature's footsteps come from its feet and its cries and blows from its head, so a step beside you sounds from the floor, below you, and as far as it really is. A creature's voice never counts as nearer than half a metre. Off: every sound at the height of your ears, as before. Not with Distance fall Original. Default On."},
+    {MO_DIAL + 93, "Creature size loudness", -1, "On: a creature is as loud as its size: anyone of a person's size exactly as loud as a person's steps, a rat much quieter (-10 dB), a troll a little louder, a golem twice as loud (+6 dB). Off: every creature as loud as a person, as before. Not with Distance fall Original. Default On."},
     {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound. Default High."},
     {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder. Default High."},
     {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 80%."},
@@ -4661,7 +4667,7 @@ static void fx_pump1(void)
         const PortFxEvent *e = &ev[i];
         float x = e->x < 0 ? -1.0f : (e->x + 0.5f) / 8.0f, z = e->y < 0 ? -1.0f : (e->y + 0.5f) / 8.0f;
         float y = e->z < 0 ? ey : e->z / 32.0f;
-        uwaudio_event_who(e->kind, x, y, z, e->fx, e->vol, e->item, e->small);   /* (who: a critter's step) */
+        uwaudio_event_from(e->kind, x, y, z, e->fx, e->vol, e->item, e->small, e->place, e->sz < 0 ? -1.0f : e->sz / 32.0f, e->mass);   /* (who: a critter's step; a creature's feet or head and mass: Sound heights, Creature size loudness) */
         if (V.fx_event && !V.failed) V.fx_event(e->kind, e->x < 0 ? ex : x, y, e->x < 0 ? ez : z, e->fx, e->mob);
     }
     fxp_t[2] = fxp_ms();

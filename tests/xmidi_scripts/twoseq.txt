@@ -1,6 +1,6 @@
 # two sequences, release while playing, restart
-reg O:/uw/uo-new/game/SOUND/UW02.XMI 0
-reg O:/uw/uo-new/game/SOUND/UW06.XMI 0
+reg game/SOUND/UW02.XMI 0
+reg game/SOUND/UW06.XMI 0
 start 0
 start 1
 at 900

@@ -5,7 +5,7 @@ resonances of a throat and mouth (formants, which may move during the call), wit
 bubbles and rumble where the creature has no voice. numpy only; mono, 16 bit, 32000 Hz (the game's effects' rate).
 Kept as a tool at the user's word ("it's ok"); its sounds are not in the game.
 
-    O:\appsnotonc\finetune\python\python.exe -I tools\creature_calls_synth.py
+    <the fine-tune folder>\python\python.exe -I tools\creature_calls_synth.py
         -> work\creature-calls\wav2\<creature>-<n>.wav, all-creature-calls-2.wav, index-2.txt
 
 Three takes a creature: the same recipe with a different random seed, pitch and length, as an animal never calls the
