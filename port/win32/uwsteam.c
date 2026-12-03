@@ -483,17 +483,50 @@ static void scene_build(const UwaTile *tiles, int ceil_mat, const UwaDoor *doors
 {
     int tris = 0;
     double t0 = st_ms(), t1;
-    IPLStaticMesh fresh = mesh_make(S.scene, tiles, ceil_mat, doors, nd, &tris);
-    if (!fresh) return;
-    t1 = st_ms();
-    EnterCriticalSection(&S.scene_lock);             /* (never under a direct run: block()) */
-    if (S.mesh) p_iplStaticMeshRemove(S.mesh, S.scene), p_iplStaticMeshRelease(&S.mesh);
-    S.mesh = fresh;
-    p_iplStaticMeshAdd(S.mesh, S.scene);
-    p_iplSceneCommit(S.scene);
-    p_iplSimulatorCommit(S.dsim);
-    S.tris = tris;
-    LeaveCriticalSection(&S.scene_lock);
+    /* (2026-12-03, the user: after a door's second change every sound in range was heard through the walls) with
+       Embree (Fast echo rays) a mesh swapped in the same scene stops being traced after two or three swaps: the commit
+       took under a millisecond and Steam Audio's occlusion read 1.000 for steps behind rock (work\ratdbg\scene_swaps.py:
+       34 of 44 steps through the walls; Steam Audio's own tracer 0 of 50). So each rebuild is a scene of its own,
+       given to both simulators, and the old scene and mesh let go after. UWPORT_SCENE_OLDSWAP=1 (the checks): the
+       swap in the one scene, as before, to see it fail */
+    static int old_order = -1;
+    if (old_order < 0) { const char *e = getenv("UWPORT_SCENE_OLDSWAP"); old_order = e && *e == '1'; }
+    if (old_order) {
+        IPLStaticMesh fresh = mesh_make(S.scene, tiles, ceil_mat, doors, nd, &tris);
+        if (!fresh) return;
+        t1 = st_ms();
+        EnterCriticalSection(&S.scene_lock);         /* (never under a direct run: block()) */
+        if (S.mesh) p_iplStaticMeshRemove(S.mesh, S.scene), p_iplStaticMeshRelease(&S.mesh);
+        S.mesh = fresh;
+        p_iplStaticMeshAdd(S.mesh, S.scene);
+        p_iplSceneCommit(S.scene);
+        p_iplSimulatorCommit(S.dsim);
+        S.tris = tris;
+        LeaveCriticalSection(&S.scene_lock);
+    } else {
+        IPLSceneSettings ss;
+        IPLScene scene = NULL, old_scene;
+        IPLStaticMesh fresh, old_mesh;
+        memset(&ss, 0, sizeof ss);
+        ss.type = st_scene_type, ss.embreeDevice = st_embree;   /* (as the first scene, uwst_init) */
+        if (p_iplSceneCreate(S.ctx, &ss, &scene) != IPL_STATUS_SUCCESS || !scene) {
+            RLOG_E("steam", "the level's sound shape: no new scene (the old one kept)");
+            return;
+        }
+        if (!(fresh = mesh_make(scene, tiles, ceil_mat, doors, nd, &tris))) { p_iplSceneRelease(&scene); return; }
+        p_iplStaticMeshAdd(fresh, scene);
+        p_iplSceneCommit(scene);                     /* (built here, off the lock) */
+        t1 = st_ms();
+        EnterCriticalSection(&S.scene_lock);         /* (never under a direct run: block()) */
+        old_scene = S.scene, old_mesh = S.mesh;
+        S.scene = scene, S.mesh = fresh;
+        p_iplSimulatorSetScene(S.dsim, S.scene), p_iplSimulatorCommit(S.dsim);
+        p_iplSimulatorSetScene(S.sim, S.scene), p_iplSimulatorCommit(S.sim);
+        S.tris = tris;
+        LeaveCriticalSection(&S.scene_lock);
+        if (old_mesh) p_iplStaticMeshRemove(old_mesh, old_scene), p_iplStaticMeshRelease(&old_mesh);
+        if (old_scene) p_iplSceneRelease(&old_scene);
+    }
     /* (2026-11-19: what a door's opening costs, the whole level made again; UWR_LOGLEVEL=3) */
     RLOG_D("steam", "the level's sound shape made again: %d triangles, %.1f ms to make, %.1f ms to put in", tris, t1 - t0, st_ms() - t1);
 }
@@ -1553,6 +1586,17 @@ void uwst_simulate(void)
     int live[UWST_ECHOES], dirty, nd, ceil_mat, any = 0, ear = (int)T.ear, stale;
     if (!S.on) return;
     EnterCriticalSection(&S.lock);
+    {   /* (the checks: UWPORT_SCENE_SWAP_MS=N, the level's sound shape made again every N ms of the run, as a door's
+           change makes it, with the tiles and doors as they are; work\ratdbg\scene_swaps.py) */
+        static int swap_ms = -1;
+        static unsigned long long swap_at;
+        if (swap_ms < 0) { const char *e = getenv("UWPORT_SCENE_SWAP_MS"); swap_ms = e && *e ? atoi(e) : 0; }
+        if (swap_ms > 0 && S.have_tiles && S.tris) {
+            unsigned long long now = GetTickCount64();
+            if (!swap_at) swap_at = now + (unsigned long long)swap_ms;
+            else if (now >= swap_at) S.level_dirty = 1, swap_at = now + (unsigned long long)swap_ms;
+        }
+    }
     dirty = S.level_dirty, S.level_dirty = 0, nd = S.ndoors, ceil_mat = S.ceil_mat;
     if (dirty) memcpy(tiles, S.tiles, sizeof tiles), memcpy(doors, S.doors, sizeof doors);
     memcpy(lis, S.lis, sizeof lis), yaw = S.yaw;
