@@ -1,6 +1,6 @@
 @echo off
 rem the ported routines against UW.EXE's own (run in an emulator): tools\verify.py
-set UV_CACHE_DIR=O:\appsnotonc\sentinel\uv\cache
+call "%~dp0uwr_env.cmd"
 uv run --no-project --with unicorn==2.0.1.post1 --with capstone python -I "%~dp0verify.py" "%~dp0..\game" "%~dp0..\build\rtest.exe" 1000
 if errorlevel 1 exit /b 1
 rem the sound effects (seg 1bd8) and the music choice (seg 1bd8)

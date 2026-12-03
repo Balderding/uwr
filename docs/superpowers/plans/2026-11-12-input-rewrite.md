@@ -6,20 +6,20 @@
 
 **Architecture:** A pure-C module port\win32\uwinput.c (no Win32 calls; unit-tested) decides the owner of each event from one state (the game's screen, our overlays, focus); plat_win32.c only turns window messages into its events and keeps the handlers it calls. Mouse-look's wanted state is published by the window thread and applied on the game's thread at its own key read (keyqueue.c's key(), which recordings record), so it replays exactly.
 
-**Tech Stack:** C17, LLVM clang 23.1.4 (MinGW target, O:\appsnotonc\llvm), Win32; Python 3.13 (O:\appsnotonc\sentinel\uv\python\cpython-3.13-windows-x86_64-none\python.exe) for the checks.
+**Tech Stack:** C17, LLVM clang 23.1.4 (MinGW target, <tools>\llvm), Win32; Python 3.13 (<python 3.13>) for the checks.
 
 **Spec:** docs\superpowers\specs\2026-11-12-input-rewrite-design.md
 
 ## Global Constraints
 
-- Mechanics exact: no change to the game's rules; every replay and proof byte-identical: `bash work/locked.sh cmd //c "O:\\uw\\uo-new\\run-tests.cmd"` ends "all tests passed" at every commit (CLAUDE.md rule 3).
+- Mechanics exact: no change to the game's rules; every replay and proof byte-identical: `bash work/locked.sh cmd //c "<repo>\\run-tests.cmd"` ends "all tests passed" at every commit (CLAUDE.md rule 3).
 - Every build and run-tests go through the lock `bash /o/uw/uo-new/work/locked.sh <cmd>`. Port build: `bash work/locked.sh <python> -I tools/portwin32.py` (copies port\win32\* into underworld-exhumed\uw1\src\port\platform\win32 and builds underworld-exhumed\uw1\build\port\uw1port.exe).
 - Controls exactly as today's our_keys and world_click (port\win32\plat_win32.c at b9ba607): no key or click changes meaning.
 - No ` (0x29) key is ever sent by our code.
 - Hidden runs: UWPORT_OFFSCREEN=1, UWPORT_LLM=0, a copy of work\in2-4 as home with `settings-at-start=0` appended. Visible runs are allowed for this work only and never while `tasklist` shows uw-new.exe.
 - Never delete files without asking; commit by explicit path; commit messages quote the check's verdict and end with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 - Original game code (underworld-exhumed\uw1\src outside port\) changes only where named here, inside `#ifndef __TURBOC__` port-only blocks.
-- Do not change O:\appsnotonc\exhume (the runtime) or any verifier.
+- Do not change <tools>\exhume (the runtime) or any verifier.
 
 ## Review Focus
 

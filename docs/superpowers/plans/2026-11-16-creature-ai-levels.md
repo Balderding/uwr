@@ -11,7 +11,7 @@ a language model.
 plain facts into the same answer codes the model gives today; hunt.c calls it where it now rolls a die or asks the
 model. A second new file, pack.c, holds the Monstrous group behaviours as sub-modes of goals 13 to 15.
 
-**Tech Stack:** C17, clang (O:\appsnotonc\llvm), Exhume's portbuild through tools\portwin32.py, the Win32 backend.
+**Tech Stack:** C17, clang (<tools>\llvm), Exhume's portbuild through tools\portwin32.py, the Win32 backend.
 
 **Spec:** docs\superpowers\specs\2026-11-16-creature-ai-levels-design.md
 
@@ -31,8 +31,8 @@ model. A second new file, pack.c, holds the Monstrous group behaviours as sub-mo
 - Build: `bash work/locked.sh <python> -I tools/portwin32.py` (python: work\venv\Scripts\python.exe). Never build
   while the user's game is running. Pack: `python -I tools\makedist.py` (game closed).
 - Proof per task: the build ends without error and dist\UW1\uwr.exe starts to the menu in a hidden run. Then the
-  reply ends with only the run command: `O:\uw\uo-new\dist\UW1\uwr.exe`
-- Scratch files go in O:\uw\uo-new\work. Nothing on C:. Nothing deleted.
+  reply ends with only the run command: `<repo>\dist\UW1\uwr.exe`
+- Scratch files go in <repo>\work. Nothing on C:. Nothing deleted.
 - Text shown to the player is never red.
 
 ## Review Focus
@@ -112,7 +112,7 @@ int cun_lost(const struct cun_facts *f, int *rule);     /* kind 1: HUNT, AMBUSH,
 int cun_sensed(const struct cun_facts *f, int *rule);   /* kind 2: ATTACK, INVESTIGATE, AMBUSH, RALLY or BACK */
 ```
 
-- [ ] Rules 1 to 7 of O:\appsnotonc\finetune\data\SYSTEM.txt, first match wins, never returning a code not in
+- [ ] Rules 1 to 7 of <the fine-tune folder>\data\SYSTEM.txt, first match wins, never returning a code not in
   `offered`. Pinned values: badly wounded = hp * 3 < avghit; dim-witted = wits < 5; average wits = wits >= 10;
   cold trail = secs >= 300 or dist > 10; prey = look >= 2; ambush clause distances: adventurer 6 squares or more
   away; the light clause only when dist > plight (the spec's ruling); kin fighting count as beside it.
@@ -149,7 +149,7 @@ int cun_sensed(const struct cun_facts *f, int *rule);   /* kind 2: ATTACK, INVES
 ```c
 enum { FR_NONE, FR_GREET, FR_FOLLOW, FR_HOME, FR_WARN };     /* moved from hunt.c, values unchanged */
 int cun_friend(int wits, int dist, int goal, int sees_foe, int named, int *rule);   /* rule 9; FR_NONE = ignore */
-/* the hunter's plan: tools\hunter_policy.py of O:\appsnotonc\finetune ported as it stands */
+/* the hunter's plan: tools\hunter_policy.py of <the fine-tune folder> ported as it stands */
 struct cun_hunt { int wits, wounded, swims, kin, look, last_secs, last_dist, has_last,
                   light_secs, blocked, lost_before; unsigned allowed; const unsigned char *steps; int nsteps; };
 int cun_plan_step(const struct cun_hunt *h);                 /* the step's code as hunter.c numbers them */
@@ -235,7 +235,7 @@ int  pack_call(unsigned char fx, unsigned char fy); /* the creature being run ca
 - [ ] NOTES.md: the setting, the files, any new hook. LLM_NPC_AI.md: a "Rules decide" section pointing at the
   spec. makedist's readme sentence for the Creature AI row.
 - [ ] makedist (game closed); hidden launch of dist\UW1\uwr.exe.
-- [ ] Record in O:\appsnotonc\finetune\HANDOFF-2026-11-16.md that the fine-tune is set aside for coded rules,
+- [ ] Record in <the fine-tune folder>\HANDOFF-2026-11-16.md that the fine-tune is set aside for coded rules,
   with label_api.py and the gold check's result.
 
 ## Not in this plan

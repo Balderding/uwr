@@ -11,7 +11,7 @@ the same inputs and every result, outside call and piece of state matches. The p
 
 Conventions used by nearly every script:
 
-- Run Python with `-I` (isolated mode), from the uo-new root (`O:\uw\uo-new`) unless the usage line says otherwise.
+- Run Python with `-I` (isolated mode), from the uo-new root (`<repo>`) unless the usage line says otherwise.
 - Scripts that need Unicorn or Capstone are run through uv with the package pinned on the command line:
   `uv run --no-project --with unicorn==2.0.1.post1 python -I tools\X.py ...` or `... --with capstone ...`.
 - `game\` is the md5-checked copy of the original UW1 (UW.EXE 547248 bytes, MD5 8afc3c29ef5667a3ab6667e8cbc8d63a).
@@ -91,11 +91,11 @@ case names on the command line (all cases when none) and exits with the number o
 | `core.py` | Builds the rules core: underworld-exhumed's byte-matched C (`uw1\src`: motion, combat, critter, obj, event, inv, conv, map, game, plus listed sys helpers) compiled unchanged with clang through Exhume's portability headers -> `build\core\core.a`. Sources and headers are copied to `build\core\src` / `build\core\inc` with Turbo C's plain `unsigned` made `uint16`. Links `src\core_glue.c` and the other glue files; for every name still missing it writes stubs into `build\gen\core_stubs.c` (function stubs log their name and return 0; data stubs are zeroed blocks; function vs data decided from clang's AST), plus `core_tab.c`, `core_stubs.txt`, `core_sinks.txt`. `CORE_INSTR=1` builds an instrumented copy into `build\core_instr` for `coreproof`'s trace. | `uv run --no-project python -I tools/core.py` |
 | `buildview.cmd` | Compiles the HLSL shaders with dxc into `build\gen\*.h`, then builds our D3D12 renderer `build\uwview.dll` (`src\uwview.c` over `src\render.c` and the shared engine sources), the DLSS 5 bridge `build\uw_nvngx_port.dll` (`src\nrbridge.c`), and `build\uwtour.exe` (the renderer with no game, every level and item pictures, `tests\uwtour.c`). Run by `tools\portwin32.py`. | `tools\buildview.cmd` |
 | `buildmunt.cmd` | Builds Munt's libmt32emu (`external\mt32emu`, LGPL 2.1+) into `build\munt\mt32emu.dll` and `build\munt\libmt32emu.dll.a`, with `build\munt\include\mt32emu` as a junction to the source. Skips the build when both files exist. Run by `tools\portwin32.py`. | `tools\buildmunt.cmd` |
-| `buildllama.cmd` | Builds llama.cpp (`external\llama.cpp`) out of source into `build\llama` with clang for the MinGW target: the core as DLLs and every CPU variant as its own DLL (ggml picks the best one at start). `vulkan` adds the Vulkan backend (needs the Vulkan SDK in `O:\appsnotonc\vulkan-sdk`). Uses `cmake --fresh`. | `tools\buildllama.cmd [vulkan]` |
+| `buildllama.cmd` | Builds llama.cpp (`external\llama.cpp`) out of source into `build\llama` with clang for the MinGW target: the core as DLLs and every CPU variant as its own DLL (ggml picks the best one at start). `vulkan` adds the Vulkan backend (needs the Vulkan SDK in `<tools>\vulkan-sdk`). Uses `cmake --fresh`. | `tools\buildllama.cmd [vulkan]` |
 | `clang-mingw-host.cmake` | CMake toolchain file for llama.cpp's `vulkan-shaders-gen` helper (built and run only during the build), so it is also built with clang for the MinGW target. Used by `buildllama.cmd vulkan`. | (not run directly) |
 | `buildmind.cmd` | Against `build\llama` (run `buildllama.cmd` first): builds `build\llama\bin\uwmind_bench.exe` (`tests\uwmind_bench.c`), `uwmind.dll` (`src\uwmind.c`, the model runner the game loads, `port\win32\uwmindhost.c`), and `uwmind_score.exe` (`tests\uwmind_score.c`, times uwmind.dll as the game uses it). | `tools\buildmind.cmd` |
 | `buildtokcheck.cmd` | Builds `build\llama\bin\uwmind_tokcheck.exe` (`tests\uwmind_tokcheck.c`: uwmind.c's choice-token check) and runs it on llama.cpp's vocabulary-only files: the SentencePiece ones must fail (0), the GPT-2-style ones pass (1). | `tools\buildtokcheck.cmd` |
-| `makedist.py` | Assembles `dist\UW1`, the self-contained game folder: uw-new.exe, uw-original.exe, uwview.dll, uw_nvngx.dll, mt32emu.dll + roms\, dlss\, bin\ (OpenAL Soft, Steam Audio), game\, Play.cmd / UW-New.cmd / UW-Original.cmd. Copies only named files and folders, checks the total size before writing (a whole-tree copy once filled O:), leaves identical files alone, never deletes. | `O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe -I tools\makedist.py` |
+| `makedist.py` | Assembles `dist\UW1`, the self-contained game folder: uw-new.exe, uw-original.exe, uwview.dll, uw_nvngx.dll, mt32emu.dll + roms\, dlss\, bin\ (OpenAL Soft, Steam Audio), game\, Play.cmd / UW-New.cmd / UW-Original.cmd. Copies only named files and folders, checks the total size before writing (a whole-tree copy once filled O:), leaves identical files alone, never deletes. | `<python 3.13> -I tools\makedist.py` |
 | `makerelease.py` | Packs `dist\UW1` into `release\UW1-<date>` (a folder) and `release\UW1-<date>.zip`, including game\, renderer, DLSS, roms\, llm\ and home\ with this PC's paths removed from the settings; leaves out logs\, videos\, home\recordings\. Refuses if the folder or zip already exists; writes a VERSION.txt. | `python -I tools\makerelease.py [NAME]` |
 
 ## 6. One-off source patch scripts (`*_patch.py`)
@@ -142,7 +142,7 @@ most keep the file's line ends (CRLF or LF). They are not meant to be run again.
 ## How to run the main ones
 
 ```
-cd /d O:\uw\uo-new
+cd /d <repo>
 rem the code map, then the routine checklist (after a routine is proved and listed in re\proved.txt)
 uv run --no-project --with capstone python -I tools/exe_map.py game/UW.EXE data/strings re/uw_map.txt
 uv run --no-project --with capstone python -I tools/checklist.py game/UW.EXE re/uw_map.txt re/routines_status.txt src ROUTINES.md
@@ -158,7 +158,7 @@ uv run --no-project --with capstone python -I tools/dis16.py game/UW.EXE 2acbd 4
 uv run --no-project --with capstone python -I tools/callsites.py game/UW.EXE 35bd 011e
 
 rem the distributable folder
-O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe -I tools\makedist.py
+<python 3.13> -I tools\makedist.py
 ```
 
 Off-screen checks: `python -I tools\inputcheck.py` (or `deathcheck`, `followcheck`, `fxcheck`, `huntercheck`,

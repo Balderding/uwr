@@ -183,7 +183,7 @@ line ~40 lists the arguments).
 | `sfx.txt` | Sound effects: locked channels and UW.MT timbres (bank 1) with a song playing. |
 | `twoseq.txt` | Two sequences, release while playing, restart. |
 
-The scripts name the XMI files by absolute path (`O:/uw/uo-new/game/SOUND/...`).
+The scripts name the XMI files relative to the repository root (`game/SOUND/...`), where tests\xmidi_test.cmd runs them.
 
 ### midicheck.c, midicheck.cmd - can Windows' MIDI output open?
 
@@ -247,7 +247,7 @@ uwmind_tokcheck VOCAB.gguf expect(0|1) ...     (exit code: the mismatches)
 These three are for **our own C engine** (`src\`, `build\uw.exe`). The game as played now, underworld-exhumed's port
 on our backend, is built by `tools\portwin32.py` instead (see `port\README.md`).
 
-- **`build.cmd [debug|new]`**: loads `O:\appsnotonc\llvm\env.cmd`, then:
+- **`build.cmd [debug|new]`**: loads `<tools>\llvm\env.cmd`, then:
   - compiles the HLSL shaders with DXC into `build\gen\*.h`;
   - builds `build\mt32emu.dll` once, through `external\mt32emu\build-mt32emu.cmd`;
   - builds the test programs `rtest.exe`, `hunternav_test.exe`, `models_test.exe` (and runs it), `hunterfile_test.exe`,

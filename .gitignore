@@ -17,4 +17,5 @@ release/
 exhumed-original/
 tools/sprite3d/out/
 tools/sprite3d/gui/*.res
+uwr.local
 HANDOFF*.md

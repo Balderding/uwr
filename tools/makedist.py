@@ -1,6 +1,6 @@
 r"""makedist.py: the game as one folder that runs anywhere (another PC, a laptop): dist\UW1 under uo-new.
 
-    O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe -I tools\makedist.py
+    <python 3.13> -I tools\makedist.py
 
 What goes in, and nothing else:
   uwr.exe                the game with all our changes (underworld-exhumed, branch uw-new: tools\portwin32.py)
@@ -30,7 +30,8 @@ readme-linux.txt) are placed beside the Windows ones when they are staged; game\
 Refused while a program of the folder runs.
 """
 import os, sys, shutil, subprocess
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 KEEP_CASE = {'libSDL3.so.0'}   # (a name the dynamic loader matches exactly)
 

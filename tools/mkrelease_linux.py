@@ -6,8 +6,8 @@
 # file, a ROM, a model or a picture. The zip keeps the programs' "may run" mark (uwr-linux, uwr.sh, laigter-cli).
 # Usage: python -I tools/mkrelease_linux.py NAME README PUBLIC_COMMIT   (NAME e.g. uwr-preview-2026-11-29-linux)
 import os, sys, shutil, zipfile, subprocess
-ROOT = r'X:\uwr'
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import ROOT, TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 DIST = os.path.join(ROOT, 'dist', 'uwr')
 if len(sys.argv) != 4: sys.exit('usage: tools/mkrelease_linux.py NAME README PUBLIC_COMMIT')
 NAME, README, PUBLIC = sys.argv[1], sys.argv[2], sys.argv[3]

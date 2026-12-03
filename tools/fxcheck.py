@@ -29,7 +29,8 @@
 #               epoch moved by the level change; and the game's own line for each ("fx: acoustics: grid epoch ...")
 # Usage: python -I tools\fxcheck.py [materials|grid|audio|particles|decals|water|fog|acoustics ...]. Exit code: the failures.
 import os, sys, shutil, subprocess, struct, zlib, re
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # (2026-11-30) the program this session built: UWR_AREA=NAME is portwin32.py's build/port-NAME (every session builds

@@ -6,7 +6,8 @@ tools\portlinux.py answers pkg-config "mt32emu" with these; tools\makelinuxdist.
 
     <python> -I tools\buildmunt_linux.py"""
 import os, subprocess, sys
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 SRC = os.path.join(HERE, 'external', 'mt32emu')

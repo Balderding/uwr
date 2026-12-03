@@ -6,7 +6,7 @@ time, analyses the stereo WAVs (ITD by GCC-PHAT, ILD, the early part's direction
   results2-<label>.txt   measure2.exe's raw lines
   out2\\<label>\\*.wav    the stereo captures (float, 48 kHz)
 
-  python -I X:/uwr/work/steps/measure/run2.py LABEL [--old OLDLABEL] [--only SCENE,...]
+  python -I work/steps/measure/run2.py LABEL [--old OLDLABEL] [--only SCENE,...]
      --old: an old harness's results-<OLDLABEL>.json (measure.c, run.py) to compare the five old scenes with
             (cornon3 as it comes; give "none" to skip)
      --only: scene numbers, "cpu", (step 4) "sweep", (step 4.D(b)) "reach" and (step 5) "glide", comma separated

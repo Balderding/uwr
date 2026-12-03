@@ -4,13 +4,13 @@ Everything for this project lives in this folder, so it can be moved anywhere as
 
 | Folder | What |
 |---|---|
-| game\ | exact copy of the user's original files (O:\uw, 297 files, md5-checked 2026-11-07). Never modified. |
+| game\ | exact copy of the user's original files (<the game folder>, 297 files, md5-checked 2026-11-07). Never modified. |
 | tools\ | Python reference decoders (`python -I tools\assets.py check` / `export`). Paths are relative. |
 | extracted\ | PNGs etc. written by the Python tools, for checking by eye. |
 | (later) src\, build\, data\ | the C engine, its build output, and the loose files it reads. |
 
 ## Rules agreed with the user
-- No DOSBox. Rebuild in plain C with LLVM clang (O:\appsnotonc\llvm).
+- No DOSBox. Rebuild in plain C with LLVM clang (<tools>\llvm).
 - Everything goes in uo-new. Anything needed from the original is copied into uo-new\game.
 - **The engine reads no archives.** Everything it uses is a loose extracted file (pictures, sounds, music, levels, text).
   **If an extracted file is missing, the engine extracts it itself** from the original files in game\
@@ -45,7 +45,7 @@ data follows the load image (probably Borland VROOMM overlays; unconfirmed).
 
 ## Engine (src\, built by build.cmd with clang into build\)
 - `play.cmd` (or build\uw.exe) plays. `run-tests.cmd` builds, runs build\check.exe, draws pictures with no window
-  into build\shots. Exes run from this folder (Defender ASR exclusion for O:\uw\uo-new added by the user 2026-11-07).
+  into build\shots. Exes run from this folder (Defender ASR exclusion for <repo> added by the user 2026-11-07).
 - **data\** holds every file the engine reads (loose, no archives). Missing files are written on start by
   src\extract.c from game\ (only missing ones: edited files are never overwritten). check.exe proves the C
   extractor = tools\loose.py byte for byte, level texts read back to LEV.ARK exactly, PNGs read back to the
@@ -64,8 +64,8 @@ data follows the load image (probably Borland VROOMM overlays; unconfirmed).
   Level 9 (the Void) centre: floor F32 #26 and wall W64 #64 are pure black in the original (correct, not a bug).
 
 ## DLSS and DLSS 5 (2026-11-07)
-- dlss\ holds nvngx_dlss.dll (from the DLSS SDK, O:\appsnotonc\dlss-sdk), nvngx_dlssnr.dll (the user's DLSS 5 neural
-  DLL from O:\appsnotonc\DLSS 5 MANAGER\mod files\dlss 5; md5-checked copies), the SDK headers (dlss\include) and
+- dlss\ holds nvngx_dlss.dll (from the DLSS SDK, <tools>\dlss-sdk), nvngx_dlssnr.dll (the user's DLSS 5 neural
+  DLL from <tools>\DLSS 5 MANAGER\mod files\dlss 5; md5-checked copies), the SDK headers (dlss\include) and
   its licence. Not in git (the DLLs are 225 MB).
 - src\ngx.c + src\nrbridge.c from shock-engine (NGX from plain C; the neural DLL only accepts a caller whose path
   contains "nvngx.dll", so its calls go through build\uw_nvngx.dll, built with -fno-optimize-sibling-calls).
@@ -100,7 +100,7 @@ data follows the load image (probably Borland VROOMM overlays; unconfirmed).
   height per tile; blocked by rock, a diagonal's solid half, a floor above the ray, the ceiling): exact for the
   level's walls/floors/steps (slopes by their formula). Works with d3dcompiler (SM 5).
 - **DONE 2026-11-07 (user allowed DXC):** shaders are files in src\shaders compiled by DXC v1.9.2609
-  (O:\appsnotonc\dxc, build-time only) into build\gen headers. Hardware ray tracing (DXR 1.1 inline RayQuery):
+  (<tools>\dxc, build-time only) into build\gen headers. Hardware ray tracing (DXR 1.1 inline RayQuery):
   BLAS of the level + TLAS; scene PS (ps_6_5 -D RT) shoots a shadow ray per light at a random point of the light
   (size 0.06: soft edges once DLSS gathers frames). Probe grid (probes.hlsl, cs_6_5): one column per tile, 6 layers
   from 0.35 above the floor every 0.7 (diagonal tiles: the middle of the open half), 6-direction light each, 32
@@ -241,8 +241,8 @@ data follows the load image (probably Borland VROOMM overlays; unconfirmed).
 - build.cmd new -> build\uw_new.exe when uw.exe is running (the user plays while we work; never kill it).
 - (Old note) **Waiting (DXC):** hardware ray tracing (DXR inline RayQuery, SM 6.5) for objects/creatures casting shadows and
   bounced light (probe grid at tile centres, 4 heights, 32 rays each a frame, blended over time). Needs DXC:
-  v1.9.2609 (29 Sep 2026) downloaded to O:\appsnotonc\dxc\download (sha256 ad31b1fc... = GitHub's digest) and
-  unpacked to O:\appsnotonc\dxc\v1.9.2609, NOT yet run: running it was refused by the permission check (code
+  v1.9.2609 (29 Sep 2026) downloaded to <tools>\dxc\download (sha256 ad31b1fc... = GitHub's digest) and
+  unpacked to <tools>\dxc\v1.9.2609, NOT yet run: running it was refused by the permission check (code
   downloaded from outside); the user decides.
 
 ## Sound: where it stands (2026-11-08, end of the session)
@@ -774,7 +774,7 @@ The latest handoff (HANDOFF-2026-11-14-screens-sound.md and any newer) is the de
 - tools\laigter-cli: Laigter 1.14.0's normal/specular/occlusion/parallax maker as a command-line program with no Qt
   (C++, CImg, our png.c reader); build: tools\laigter-cli\build.cmd -> build\laigter-cli.exe. Same options as
   Laigter's --no-gui (-d -n -c -o -p -r -l, suffixes, --check-changes) plus --tile, --flat-zero-x, -j.
-- Proved against the real laigter.exe 1.14.0 (O:\appsnotonc\laigter-release): Qt's grey = qGray(unpremultiplied)
+- Proved against the real laigter.exe 1.14.0 (<tools>\laigter-release): Qt's grey = qGray(unpremultiplied)
   matched on all 16.7M colours + 65,536 alpha samples; 17,388 maps (all walls, floors, sprites, 4 map kinds) and
   2 presets touching every setting: all pixel-identical. Pictures under 3 px across are skipped (Laigter reads past them).
 - tools\laigter-cli\make-normals.cmd -> data\laigter\{walls,floors,sprites\...}\NAME_n.png (4,347 maps; UI left out,
@@ -810,10 +810,10 @@ The latest handoff (HANDOFF-2026-11-14-screens-sound.md and any newer) is the de
   `build\laigter-cli.exe -q -n [--tile] -r X.preset -d data\textures\walls -l work\laigter\try\walls`, and show the
   user a sheet before replacing anything (work\laigter\sheet.py items, sheet_tex3.py/sheet_tex5.py walls+floors).
 - Proof tools if laigter_cli.cpp is ever changed: the real Laigter runs headless:
-  `O:\appsnotonc\laigter-release\unpacked\laigter-windows\laigter.exe --no-gui -d IN -n -c -o -p [-r P] -l OUT`;
+  `<tools>\laigter-release\unpacked\laigter-windows\laigter.exe --no-gui -d IN -n -c -o -p [-r P] -l OUT`;
   compare with `work\laigter\compare.py REF OURS` (references kept in work\laigter\ref, ref_tile, few_ref; inputs
   in, few). The user wants only a few checks, not whole-set runs.
-- Laigter source (read only, GPL v3): O:\appsnotonc\laigter (HEAD) with tag 1.14.0 fetched; we ported 1.14.0's math
+- Laigter source (read only, GPL v3): <tools>\laigter (HEAD) with tag 1.14.0 fetched; we ported 1.14.0's math
   (newer HEAD only adds speed-ups plus an `if (nr)` flat-pixel check, which is our --flat-zero-x).
 - Separate idea, not built: LLM-driven creatures, see LLM_NPC_AI.md.
 - (2026-11-13, since built) Level hunters: LLM_NPC_AI.md "Hunters" (routes by the original walker's terrain rule:
@@ -826,7 +826,7 @@ The game is now underworld-exhumed's whole UW1 port (the original's code, all of
 own Win32 backend, with our D3D12 renderer drawing the 3D view. The rules core bridge in src\core_*.c (cw_*) is no
 longer used by it.
 
-- Build: `O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe -I tools\portwin32.py`
+- Build: `<python 3.13> -I tools\portwin32.py`
   (runs Exhume's portbuild.py unchanged; backend `port\win32\` copied in; tools\buildview.cmd builds uwview.dll,
   the DLSS 5 bridge and uwtour.exe). Program: underworld-exhumed\uw1\build\port\uw1port.exe.
 - `tools\makedist.py`: dist\UW1, one folder for any PC (the program, renderer, DLSS, game\, the user's
@@ -1152,7 +1152,7 @@ The user (from the player's guide): "you can drown, why isn't this working" and 
 
 ## FORMAT 2: the creature questions (2026-11-14)
 The user (through the fine-tune session): the fine-tuned LFM2.5-350M-UW (dist\UW1\llm\models) was trained on FORMAT 2.
-- SYSTEM (port\win32\uwmindhost.c): the nine-rule text, generated from O:\appsnotonc\finetune\mind_format.py
+- SYSTEM (port\win32\uwmindhost.c): the nine-rule text, generated from <the fine-tune folder>\mind_format.py
   (work\format2_system.py). Every model gets it; its effect on the stock models is not measured.
 - hunt.c: player_words after the "where" sentence: kind 4 (sees) "The adventurer looks <look>, <weapon>, <light>.",
   kind 1 (lost sight) "When you last saw them the adventurer looked ..."; look from player health / maxhealth
@@ -1206,7 +1206,7 @@ The user (through the fine-tune session): the fine-tuned LFM2.5-350M-UW (dist\UW
 ## Creature AI: rules v4 (2026-11-14)
 - The fine-tune session ("second uwr", for the user): rule 8 of SYSTEM rewritten to what its tools\hunter_policy.py
   labels (model r5: LFM2.5-350M-UW-r5-Q8_0.gguf / -r5-f16.gguf, 294/311 held out, 50/50 gold). uwmindhost.c SYSTEM and
-  tests\uwmind_score.c's copy made from O:\appsnotonc\finetune\data\SYSTEM.txt (work\eyes\system_v4.py: the joined
+  tests\uwmind_score.c's copy made from <the fine-tune folder>\data\SYSTEM.txt (work\eyes\system_v4.py: the joined
   literal equals the file, 3590 characters); tools\mind_format.py = the fine-tune folder's again. The questions are
   unchanged. The stock models get the new rule 8 too.
 - Found with it: uwmind.c's cached_system was 2048 bytes, the FORMAT 2 text 3058 (now 3590): the copy was cut, the
@@ -1353,7 +1353,7 @@ not rewritten; work\split\mk.py regenerates the split from the original by line 
 ## 2026-11-15: an SDL3 backend beside the Win32 one (the Linux / SDL plan, step 3)
 
 - SDL3 3.4.18 (2026-10-02; 3.4.20 was under two weeks old), the official devel-mingw archive, unpacked at
-  O:\appsnotonc\sdl3\SDL3-3.4.18 (x86_64-w64-mingw32: include\SDL3, lib\libSDL3.dll.a, bin\SDL3.dll).
+  <tools>\sdl3\SDL3-3.4.18 (x86_64-w64-mingw32: include\SDL3, lib\libSDL3.dll.a, bin\SDL3.dll).
 - port\sdl3\plat_sdl3.c (778 lines), made from Exhume's runtime/port/platform/sdl3/plat_sdl3.c (its key table, threads,
   audio stream, folder picker, display scale, icon and dialogs as they are there). Its input and picture go through
   our front end as plat_win32.c's do: SDL events become uwf_* events in plat_win32.c's order (uwf_tick_begin,
@@ -1378,7 +1378,7 @@ not rewritten; work\split\mk.py regenerates the split from the original by line 
 
 ## 2026-11-15: a Linux cross-build from this Windows machine (the Linux / SDL plan, step 4)
 
-- Our clang 23.1.4 has the x86-64 Linux target and lld. The sysroot, O:\appsnotonc\linux-sysroot, is made by
+- Our clang 23.1.4 has the x86-64 Linux target and lld. The sysroot, <tools>\linux-sysroot, is made by
   tools\linux_sysroot.py from Debian 13 trixie's own .debs:
   - the packages: libc6, libc6-dev, linux-libc-dev, libgcc-s1, libgcc-14-dev, libstdc++6, libstdc++-14-dev, libsdl3-0
     and libsdl3-dev;
@@ -1509,7 +1509,7 @@ Three renderer changes from today that the Vulkan renderer must carry (commits 6
 - The switch: UWPORT_RENDERER=vulkan, or uw1port.cfg `renderer=vulkan` (the Esc menu's Display > Renderer row, from
   the next start). The default stays D3D12. Vulkan missing or not starting: D3D12, with a log line.
 - Validation: UWVK_VALIDATE=1 (the SDK's layer is registered by its installer; else VK_ADD_LAYER_PATH=
-  O:\appsnotonc\vulkan-sdk\1.4.363.1\Bin). Validation messages are logged and counted (the count at shutdown); the
+  <tools>\vulkan-sdk\1.4.363.1\Bin). Validation messages are logged and counted (the count at shutdown); the
   loader's own about this machine's other layers (GOG Galaxy's overlay, ReShade's implicit layer) are logged as
   `render: Vulkan loader:` and not counted.
 - Proof: tools\vkcompare.py (results in the plan's "M1 result"): the title screen identical (0 pixels over 8/255);
@@ -1660,11 +1660,11 @@ The user: "look at the automap and make sure it is sound"; then "yes fix it".
   builds, 108 MB) beside the Linux program; its readme says what works now.
 - Proof: the Windows builds (buildview.cmd, portwin32.py) and the Linux ones (buildview_linux.py, portlinux.py) build;
   vkcompare --only title PASS (Vulkan vs D3D12 as the noise floor, validation 0, exit 0). WSL (Ubuntu 24.04, no NVIDIA
-  Vulkan; nothing installed; O:\wsl\test\launch-vk.sh): WSL's Mesa offers llvmpipe (software Vulkan
+  Vulkan; nothing installed; <wsl>\test\launch-vk.sh): WSL's Mesa offers llvmpipe (software Vulkan
   1.4, with ray queries), so the renderer started there: the X11 surface, the swap chain (1264x921, 3 images), NGX
   loaded and said "DLSS NOT available" (no NVIDIA: the three NVX / buffer-address extensions not offered), level 1
   built with the same counts as on Windows (16236 triangles, 16090 texture pixels in the cycling colours: the data's
-  paths resolve), 1219 presents, exit 0; the window shot (work: O:\wsl\test\run-vk\window.png) the title screen as on
+  paths resolve), 1219 presents, exit 0; the window shot (work: <wsl>\test\run-vk\window.png) the title screen as on
   Windows. With NOVK=1 (the loader given no driver file): "render: Vulkan without VK_KHR_surface", "the Vulkan
   renderer did not start: the original's picture", the game on through SDL's renderer, exit 0.
 - For the ledger: no D3D12-side change (render.c untouched by M7).
@@ -1716,7 +1716,7 @@ The user set the fine-tuned model aside: the rulebook the model was being taught
   cun_reconsider). hunt.c and hunter.c call them where they used to toss a coin or wait for the model.
 - "Decisions by" (ai_by_model, default 0 = Rules): on Language model the model is loaded and asked as before and its
   answer replaces the rules' when it comes. With Rules the model is never loaded (uwfront.c's start, hunt.c's mind_on).
-- Level hunters run without a model (hunter.c plan_rules: the plan-step policy of O:\appsnotonc\finetune\tools\hunter_policy.py).
+- Level hunters run without a model (hunter.c plan_rules: the plan-step policy of <the fine-tune folder>\tools\hunter_policy.py).
 - port\sys\pack.inc (new, included by hunt.c): Monstrous's parts, each with an Esc row (ai_part_0..6): hit and run,
   calls for help, pack courage, fall back when hurt, strike together, calls passed on, AI messages. Sub-modes of goals
   13 to 15 in HuntState (mode, PM_*); no new goal value, no new hook in AI.C, nothing saved.
@@ -1840,7 +1840,7 @@ and realistic with sounds changing their form based on whats in the room". Probe
 ## 2026-11-16 (evening): the flat folder stands alone
 
 fable uwr's review of dist\uwr found it reading the ROMs from dist\UW1 (the home copied over carried
-`mt32-roms=O:\...\dist\UW1\roms` and `data=...\dist\UW1\game` in uw1port.cfg). Fixed:
+`mt32-roms=<...>\dist\UW1\roms` and `data=...\dist\UW1\game` in uw1port.cfg). Fixed:
 
 - underworld-exhumed `uw1\src\port\sys\main.c`: `flat_bare` (run bare in the flat folder). Then the game is the
   program's folder and the ROMs its `roms\` (given, so they win over a remembered folder), and neither `data` nor

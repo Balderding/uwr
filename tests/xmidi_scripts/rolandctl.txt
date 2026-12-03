@@ -1,5 +1,5 @@
 # the Roland controllers: sysex queues (32-46), patch reverb / bender, reverb, rhythm timbre, timbre protect, indirect
-reg O:/uw/uo-new/game/SOUND/UW03.XMI 0
+reg game/SOUND/UW03.XMI 0
 start 0
 at 200
 setctl 0 2 32 16

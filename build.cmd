@@ -40,7 +40,6 @@ rem the window's input module (port\win32\uwinput.c, pure C) and its test, run b
 clang %CLANG_FLAGS% -std=c17 -O2 -Wall -Iport\win32 -o build\uwinput_test.exe tests\uwinput_test.c port\win32\uwinput.c || exit /b 1
 rem the rules core: underworld-exhumed's byte-matched C as it is (tools\core.py: build\core\core.a and the stubs), and
 rem build\coretest.exe, which the proofs drive (tools\proofs.cmd)
-set UV_CACHE_DIR=O:\appsnotonc\sentinel\uv\cache
 uv run --no-project python -I tools\core.py || exit /b 1
 clang %CLANG_FLAGS% -O1 -w -o build\coretest.exe tests\coretest.c build\gen\core_tab.c build\gen\core_stubs.c build\core\core.a || echo (build\coretest.exe is in use by a proof: left as it was)
 clang %CF% -o build\check.exe src\check.c %COMMON% -lwinmm || exit /b 1

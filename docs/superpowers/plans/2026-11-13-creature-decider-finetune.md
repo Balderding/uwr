@@ -16,8 +16,8 @@ order in every example or the model learns "the first option is usually right"; 
 train and run with the identical prompt template; measure on a held-out set written by hand, not by the teacher.
 
 ## 0. Ground rules for this work
-- Nothing on C:. The Python environment goes to O:\appsnotonc\finetune (uv venv), caches (HF_HOME, TORCH_HOME,
-  UNSLOTH cache) set to O:\appsnotonc\finetune\cache.
+- Nothing on C:. The Python environment goes to <the fine-tune folder> (uv venv), caches (HF_HOME, TORCH_HOME,
+  UNSLOTH cache) set to <the fine-tune folder>\cache.
 - Ask before downloading the bf16 base weights (LiquidAI/LFM2.5-350M ~0.7 GB, LiquidAI/LFM2.5-1.2B-Instruct ~2.3 GB)
   and before installing torch + unsloth (several GB).
 - The auto-mode classifier blocks running downloaded binaries; the training command itself may have to be started by
@@ -65,7 +65,7 @@ Optional second label pass: a few hundred rows where the teacher's choice looks 
 override.
 
 ## 3. Training (an afternoon per model on the 4090)
-Environment: O:\appsnotonc\finetune: uv venv, torch (CUDA 12.x wheels), unsloth, trl, transformers v5, datasets,
+Environment: <the fine-tune folder>: uv venv, torch (CUDA 12.x wheels), unsloth, trl, transformers v5, datasets,
 sentencepiece. Unsloth has LFM2.5 support and notebooks (docs.liquid.ai/lfm/fine-tuning/unsloth).
 
 Per model (tools\mind_train.py, one script, the model name an argument):
@@ -126,10 +126,10 @@ About a week of calendar time, most of it data; the training itself is minutes p
   27B, with Claude for the hand set review.
 - Which goals may the model choose at each event: the smart-hunting set only (today), or also the original's 13 goals
   (flee, guard, follow ...)? More options = more data per option.
-- OK to download the two bf16 base checkpoints (~3 GB) and install torch + unsloth to O:\appsnotonc\finetune?
+- OK to download the two bf16 base checkpoints (~3 GB) and install torch + unsloth to <the fine-tune folder>?
 
 ## Status 2026-11-13 evening
-- Environment up in O:\appsnotonc\finetune (its own Python 3.12 copy: a venv's launcher is blocked on this PC; torch
+- Environment up in <the fine-tune folder> (its own Python 3.12 copy: a venv's launcher is blocked on this PC; torch
   2.11 cu128, unsloth 2026.11.4, trl, transformers 5.17, peft, datasets, gguf), the two bf16 bases downloaded and
   hash-checked, README.md there with the order of work.
 - Step 1 done: tools\mind_format.py (every question builder byte-identical: self-test PASS against uwmind_score.c's

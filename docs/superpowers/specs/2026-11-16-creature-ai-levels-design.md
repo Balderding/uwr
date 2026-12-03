@@ -36,7 +36,7 @@ cornered", "stuff like that".
   when cornered, walk to a place, stand).
 - Named creatures (their own conversation: quests, duels) keep the original's rules alone, as now.
 - The original's rule that only creatures near the player are run stays. Far-off creatures are not woken.
-- No further fine-tune or paid labelling work. O:\appsnotonc\finetune stays as it is.
+- No further fine-tune or paid labelling work. <the fine-tune folder> stays as it is.
 
 ## Anti-goals (a failure even if it works)
 
@@ -91,7 +91,7 @@ and light, the choices on offer) and returning one of hunt.c's MIND_ codes with 
 (for the log). hunt.c fills the struct where it now builds the model's question, and stores the result where
 the model's answer is stored, so mind_act / seen_act / the friendly and hunter paths run unchanged.
 
-The rules are rulebook v4 (O:\appsnotonc\finetune\data\SYSTEM.txt), rules 1 to 9, first match wins, with the four
+The rules are rulebook v4 (<the fine-tune folder>\data\SYSTEM.txt), rules 1 to 9, first match wins, with the four
 rulings from the finetune handoff. The hunter's plan steps follow tools\hunter_policy.py, which already scores 10 of
 10 on the gold steps; it is ported as it stands.
 

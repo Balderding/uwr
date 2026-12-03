@@ -180,7 +180,7 @@ def main():
         print('all the same')
         sys.exit(0)
     n = n if n is not None else min(len(orig), len(out))
-    print('songs DIFFER at entry %d:\n  original %s\n  ours     %s' % (n, orig[max(0, n - 4):n + 3], out[max(0, n - 4):n + 3]))
+    print('songs DIFFER at entry %d:' '\n  original %s\n  ours     %s' % (n, orig[max(0, n - 4):n + 3], out[max(0, n - 4):n + 3]))
     sys.exit(1)
 
 

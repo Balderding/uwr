@@ -1,6 +1,6 @@
 # format2check.py: the creature questions the game sends are FORMAT 2, character for character (the user, 2026-11-13:
 # the fine-tuned LFM2.5-350M-UW was trained on it). The reference is tools\mind_format.py (the fine-tune folder's own
-# copy, O:\appsnotonc\finetune\mind_format.py). An off-screen run with the language model on (UWPORT_LLM=1, the
+# copy, <the fine-tune folder>\mind_format.py). An off-screen run with the language model on (UWPORT_LLM=1, the
 # fine-tuned model) and the AI log (UWPORT_AILOG=1): level 1 by the goblin #218 (huntercheck's spot), made hostile.
 # Every question the game logs of kind 1 (lost sight: "asks the model") and kind 4 ("sees the player and asks the
 # model") is read back into the builders' arguments (name, wits from "(int N)", distance and direction, the creature's

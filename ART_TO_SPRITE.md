@@ -29,7 +29,7 @@ can be from that colour and still count as background. Creature frames aren't sq
 35x45), so 4x is 140x180. The user's 4-creature sheet was cropped into
 `work\art\sources\creature-NN.png` first, with the labels cut off.
 
-The Python needs numpy and pillow, for example `O:\appsnotonc\pixelup\.venv\Scripts\python.exe`.
+The Python needs numpy and pillow, for example `<tools>\pixelup\.venv\Scripts\python.exe`.
 
 1. **Get the art.** Make a detailed pixel-art style picture of the item on a plain white
    background, in the same pose and direction as the original sprite. The skull key's art
@@ -97,7 +97,7 @@ All of these work on the original 16x16 directly, and none can invent detail:
     the blocks.
   - Test sheets are in `work\aitest\`.
 - **Rule-based scalers:** MMPX, xBRZ, hq4x and Scale4x, with the outline stripped and put
-  back 1 px thick. The tools are in `O:\appsnotonc\pixelup`.
+  back 1 px thick. The tools are in `<tools>\pixelup`.
 - **The full sprite run.** It was stopped and all its outputs were deleted at the user's
   request. Only the upscaled walls and floors are in the game (Esc menu > Textures).
 

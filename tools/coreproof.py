@@ -426,14 +426,14 @@ class Pair:
     def same(self, what, pair, ctx=''):
         a, b = pair
         if a != b:
-            raise Differ('%s differs%s:\n  original %s\n  ours     %s' % (what, (' (' + ctx + ')') if ctx else '',
+            raise Differ('%s differs%s:' '\n  original %s\n  ours     %s' % (what, (' (' + ctx + ')') if ctx else '',
                                                                        str(a)[:600], str(b)[:600]))
 
     def same_bytes(self, name, off, n, ctx='', hoff=None):
         a, b = self.r(name, off, n, hoff)
         if a != b:
             i = next(k for k in range(0, len(a), 2) if a[k:k + 2] != b[k:k + 2]) // 2
-            raise Differ('%s+%x differs at byte %x%s:\n  original %s\n  ours     %s' % (
+            raise Differ('%s+%x differs at byte %x%s:' '\n  original %s\n  ours     %s' % (
                 name, off, off + i, (' (' + ctx + ')') if ctx else '', a[max(0, i * 2 - 16):i * 2 + 48],
                 b[max(0, i * 2 - 16):i * 2 + 48]))
 

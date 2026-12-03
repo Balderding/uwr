@@ -2,7 +2,7 @@
 
 The user, 2026-11-18: "the plan is to make it into a mcp server so you can make maps, and we will use that to
 make a test level, so you can test everything without teleporting". The editor is Karl Clinckspoor's Underworld
-Editor (MIT), our copy at `O:\UltimaUnderworldEditorAvalonia`, kept **on O: only** (no fork on GitHub). The
+Editor (MIT), our copy at `<editor>`, kept **on O: only** (no fork on GitHub). The
 work on it starts at a later date; this is the plan for then.
 
 ## Keeping up with Karl, and giving it back (the user, later on 2026-11-18)
@@ -50,10 +50,10 @@ station, make the checks repeatable and quick.
 
 A C# console program over stdio on the official MCP C# SDK (the `ModelContextProtocol` NuGet package; check
 its current version and API before writing), referencing `UwEditor.Core` as a project in his solution. Run
-through `O:\appsnotonc\dotnet10\dotnet.exe` (Defender's ASR rule blocks a new exe). Registered with Claude Code
+through `<tools>\dotnet10\dotnet.exe` (Defender's ASR rule blocks a new exe). Registered with Claude Code
 only after the user says so (the MCP servers are off to save tokens: [[mcp-servers-disabled]]).
 
-For our use it only ever works on **a copy of the game** in `O:\uw\uo-new\work\testlevel\game` (never the
+For our use it only ever works on **a copy of the game** in `<repo>\work\testlevel\game` (never the
 user's `dist\uwr`, never the shipped originals): a `--only <folder>` start option makes `open` refuse any other
 folder (for Karl's users it opens any folder, saving with his `.ORIG` / `.BKP` copies as the window does).
 

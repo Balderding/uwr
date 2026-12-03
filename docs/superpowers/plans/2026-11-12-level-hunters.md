@@ -10,7 +10,7 @@
 
 **Tech Stack:** C (clang, MinGW target, as the rest of the port), the port's own input scripts and hidden runs for checks (docs/BUILDING.md), uwtour for level loads, run-tests.cmd.
 
-**Spec:** O:\uw\uo-new\docs\superpowers\specs\2026-11-12-level-hunters-design.md
+**Spec:** <repo>\docs\superpowers\specs\2026-11-12-level-hunters-design.md
 
 ## Global Constraints
 

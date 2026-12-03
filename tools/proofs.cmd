@@ -4,7 +4,7 @@ rem we build it (tools\core.py, build\coretest.exe). Each prints its counts and 
 rem   tools\proofs.cmd            every proof          tools\proofs.cmd objects     one (tools\proof_objects.py)
 set PY=%~dp0..\work\venv\Scripts\python.exe
 if not exist "%PY%" (
-  set UV_CACHE_DIR=O:\appsnotonc\sentinel\uv\cache
+  call "%~dp0uwr_env.cmd"
   uv venv -q --python 3.10 "%~dp0..\work\venv" || exit /b 1
   uv pip install -q --python "%PY%" unicorn==2.0.1.post1 capstone "setuptools<70" || exit /b 1
 )

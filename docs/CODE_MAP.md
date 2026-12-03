@@ -147,7 +147,7 @@ hit points, rolls, quest bits) stay the same for the same inputs.
 
 ## 5. How to build
 
-Use the Python 3.13 at `O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe`.
+Use the Python 3.13 at `<python 3.13>`.
 
 - **Game and backend:** `python -I tools\portwin32.py [--debug|--release]`
   - Copies `port\win32\` into the exhumed tree, runs `tools\buildview.cmd` (renderers and bridge), then Exhume's

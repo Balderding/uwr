@@ -12,7 +12,9 @@ the sources in sounds\steps\SOURCES.txt.
 """
 import os, sys, struct, subprocess, array, math
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-FFMPEG = os.environ.get('FFMPEG', r'K:\tools\python310\Scripts\ffmpeg.exe')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import setting   # (tools\uwr_paths.py)
+FFMPEG = setting('FFMPEG', 'ffmpeg')
 RATE = 44100
 # preset: (pack folder relative to PACKS_DIR, file names)
 SETS = {

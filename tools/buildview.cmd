@@ -72,7 +72,7 @@ rem the same with the Vulkan renderer (render_vk.c for render.c; no D3D12, NGX o
 rem at run time, so no Vulkan library is linked): settings.txt renderer vulkan, or UWPORT_RENDERER=vulkan
 rem Two checks first, each stopping the build: render_vk_cpu.h (render.c's CPU side, copied) is still what render.c
 rem gives; and the shaders' SPIR-V reads every struct where the C side writes it (Vertex, GpuLight, Constants, RParticle)
-set VKPY=O:\appsnotonc\sentinel\uv\python\cpython-3.13.17-windows-x86_64-none\python.exe
+set VKPY="%UWR_PYTHON%"
 %VKPY% -I tools\render_vk_cpu.py --check || exit /b 1
 %VKPY% -I tools\vklayout.py || exit /b 1
 clang %CF% -I %UWR_TOOLS%\vulkan-sdk\1.4.363.1\Include -shared -o %B%\uwview_vk.dll %RLOG% src\uwview.c src\render_vk.c src\vk_load.c src\ngx_vk.c src\ui.c src\menu_draw.c src\smoothtext.c src\uwinv_draw.c src\uwconv_draw.c src\uwrec.c %COMMON% -ldxgi -ldxguid -luser32 -lgdi32 -ladvapi32 -lwinmm -lmfplat -lmfreadwrite -lmfuuid -lole32 -lshell32 || exit /b 1

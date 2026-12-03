@@ -1,6 +1,6 @@
-# editor_update.py: bring Karl Clinckspoor's newest Underworld Editor into our copy on O:.
+# editor_update.py: bring Karl Clinckspoor's newest Underworld Editor into our local copy.
 #
-# Our copy is X:\uw-editor. His work is `origin/main` (github.com/KarlClinckspoor/
+# Our copy is UWR_EDITOR (tools\uwr_paths.py; default <repo>\..\uw-editor). His work is `origin/main` (github.com/KarlClinckspoor/
 # UltimaUnderworldEditorAvalonia); ours is the local branch `uwr-fog` on top of it (the fog window, later the
 # MCP server). This script fetches his newest, merges it into ours, builds, and runs our tests. It never
 # pushes anything anywhere.
@@ -11,12 +11,13 @@
 # On a merge conflict it stops, leaves the merge open and lists the files; fix them, `git add`, `git commit`,
 # then run it again (it then builds and tests).
 import os, subprocess, sys
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import ROOT, TOOLS, setting, beside   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
-ED = r'X:\uw-editor'
+ED = setting('UWR_EDITOR', beside('uw-editor'))
 BRANCH = 'uwr-fog'
 DOTNET = TOOLS + r'\dotnet10\dotnet.exe'
-WORK = r'O:\uw\uo-new\work\editorfog'
+WORK = os.path.join(ROOT, 'work', 'editorfog')
 TESTS = 'FullyQualifiedName~UwrFog|FullyQualifiedName~Mcp'   # ours; his own suite is his to run
 WHO = ['-c', 'user.name=balderding', '-c', 'user.email=51464052+Balderding@users.noreply.github.com']
 

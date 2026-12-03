@@ -1,5 +1,5 @@
 # volume and tempo fades, stop / resume, controllers
-reg O:/uw/uo-new/game/SOUND/UW05.XMI 0
+reg game/SOUND/UW05.XMI 0
 start 0
 at 600
 vol 0 40 3000

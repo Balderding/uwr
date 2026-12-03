@@ -6,14 +6,15 @@ three things set from here:
     uw1/src/port/platform/win32/, where portbuild looks for a backend;
   - pkg-config (not on this machine) is answered here: "win32" is the Windows libraries the backend
     links; any other package (mt32emu) is not found, so that part of the port is built silent;
-  - clang is X:\\tools\\llvm's, given the MinGW target as CLANG_FLAGS gives it (env.cmd).
+  - clang is <tools>\\llvm's (UWR_TOOLS, tools\\uwr_paths.py), given the MinGW target as CLANG_FLAGS gives it (env.cmd).
 Nothing goes to C:: the temporary files go to the LLVM folder's tmp, as env.cmd sets.
 
     work\\venv\\Scripts\\python.exe -I tools\\portwin32.py [portbuild options: --debug, --release ...]
 The program: underworld-exhumed\\uw1\\build\\port\\uw1port.exe
 """
 import os, sys, shutil, subprocess, runpy
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXHUME_TOOLS = os.path.join(TOOLS, 'Exhume', 'tools')
@@ -24,7 +25,7 @@ PLAIN = '--original' in sys.argv
 if PLAIN:
     sys.argv.remove('--original')
 # --backend sdl3 (the Linux / SDL plan, step 3): our SDL3 backend (port\sdl3\plat_sdl3.c) in place of the Win32 one, with
-# the same front end and game wrappers (port\win32's files but plat_win32.c), SDL3 from X:\tools\sdl3; the program
+# the same front end and game wrappers (port\win32's files but plat_win32.c), SDL3 from <tools>\sdl3; the program
 # goes to build\port-sdl3 with SDL3.dll beside it. The default stays win32 (build\port, the shipped one).
 BACKEND = 'win32'
 if '--backend' in sys.argv:

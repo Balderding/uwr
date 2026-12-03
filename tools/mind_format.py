@@ -257,14 +257,14 @@ def self_test():
     try:
         from transformers import AutoTokenizer
         for m in ("LFM2.5-1.2B-Instruct", "LFM2.5-350M"):
-            p = os.path.join(r"O:\appsnotonc\finetune\models", m)
+            p = os.path.join(os.environ.get("UWR_FINETUNE", "finetune"), "models", m)   # (the fine-tune folder)
             if not os.path.isdir(p): continue
             t = AutoTokenizer.from_pretrained(p)
             s = t.apply_chat_template([{"role": "system", "content": SYSTEM}, {"role": "user", "content": "Q"}],
                                       tokenize=False, add_generation_prompt=True) + "goal="
             if s != prompt_text("Q"):
                 bad += 1
-                print("TEMPLATE MISMATCH for %s:\n %r\n %r" % (m, s, prompt_text("Q")))
+                print("TEMPLATE MISMATCH for %s:" "\n %r\n %r" % (m, s, prompt_text("Q")))
             else:
                 print("template %s: the same as the model's own" % m)
     except ImportError:

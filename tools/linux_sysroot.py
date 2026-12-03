@@ -1,7 +1,7 @@
 r"""linux_sysroot.py: a Linux x86-64 sysroot for our clang's cross-builds (the Linux / SDL plan, step 4), made from
 Debian 13 "trixie" amd64's own .deb packages, on this Windows machine with nothing installed.
 
-  python -I tools\linux_sysroot.py [ROOT]     (default X:\tools\linux-sysroot)
+  python -I tools\linux_sysroot.py [ROOT]     (default <tools>\linux-sysroot)
 
 1. The suite's InRelease from deb.debian.org (https); its OpenPGP signature checked with gpg (Git for Windows' own)
    against Debian's archive and release keys from ftp-master.debian.org/keys, when gpg is there (said either way).
@@ -14,7 +14,8 @@ Debian 13 "trixie" amd64's own .deb packages, on this Windows machine with nothi
    case (the kernel headers have some) are logged to ROOT\debs\case-collisions.txt: the second one written wins.
 Nothing outside ROOT is written."""
 import hashlib, io, lzma, os, re, shutil, subprocess, sys, tarfile, urllib.request
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 MIRROR = 'https://deb.debian.org/debian'
 SUITE = 'trixie'
@@ -49,7 +50,8 @@ def sha256(b):
 
 # ---- 1. the signed index
 inrel = fetch('%s/dists/%s/InRelease' % (MIRROR, SUITE), os.path.join(DEBS, 'InRelease'))
-gpg = shutil.which('gpg') or (r'C:\Program Files\Git\usr\bin\gpg.exe' if os.path.exists(r'C:\Program Files\Git\usr\bin\gpg.exe') else None)
+_gitgpg = os.path.join(os.path.dirname(os.path.dirname(shutil.which('git') or '')), 'usr', 'bin', 'gpg.exe')   # (Git for Windows' own)
+gpg = shutil.which('gpg') or (_gitgpg if os.path.exists(_gitgpg) else None)
 if gpg:
     home = os.path.join(DEBS, 'gnupg')
     os.makedirs(home, exist_ok=True)

@@ -21,7 +21,8 @@ Runs Exhume's own tools/portbuild.py unchanged, on uw1's exhume.toml unchanged, 
 The two Windows builds (portwin32.py, and its --backend sdl3) are not touched.
 """
 import os, sys, shutil, subprocess, runpy
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 
 HERE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 EXHUME_TOOLS = os.path.join(TOOLS, 'Exhume', 'tools')

@@ -6,16 +6,16 @@
 
 **Architecture:** `src\UwEditor.Mcp` (console, net10.0) holds `McpEditor` (plain C#, all the logic, returns text) and `EditorTools` (thin `[McpServerToolType]` wrappers, `McpEditor` injected as a singleton). Tests call `McpEditor` directly on a temp copy of the game, plus one stdio smoke test.
 
-**Tech Stack:** .NET 10 SDK at `O:\appsnotonc\dotnet10`, `ModelContextProtocol` 2.4.0 + `Microsoft.Extensions.Hosting`, xunit 2.9.3 (as his tests).
+**Tech Stack:** .NET 10 SDK at `<tools>\dotnet10`, `ModelContextProtocol` 2.4.0 + `Microsoft.Extensions.Hosting`, xunit 2.9.3 (as his tests).
 
-**Spec:** `O:\uw\uo-new\docs\superpowers\specs\2026-11-18-editor-mcp-server-design.md` (background: `2026-11-18-editor-mcp-test-level.md`).
+**Spec:** `<repo>\docs\superpowers\specs\2026-11-18-editor-mcp-server-design.md` (background: `2026-11-18-editor-mcp-test-level.md`).
 
 ## Global Constraints
-- Repo `O:\UltimaUnderworldEditorAvalonia`, branch `uwr-fog`. Pull Karl first: `python -I O:\uw\uo-new\tools\editor_update.py`.
+- Repo `<editor>`, branch `uwr-fog`. Pull Karl first: `python -I <repo>\tools\editor_update.py`.
 - Only new files; his files change only in `UltimaUnderworldEditorAvalonia.sln` (two projects added).
 - His code style: `Nullable disable`, `ImplicitUsings disable`, braces style of `UwEditor.Core`, plain-words doc comments.
-- Every dotnet call with `DOTNET_CLI_HOME=O:\appsnotonc\dotnet10\home`, `NUGET_PACKAGES=O:\appsnotonc\dotnet10\home\.nuget\packages`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Run built programs via `dotnet.exe <dll>` (ASR blocks new exes).
-- Nothing on C:; temp files in `O:\uw\uo-new\work\testlevel`. Never delete anything without asking.
+- Every dotnet call with `DOTNET_CLI_HOME=<tools>\dotnet10\home`, `NUGET_PACKAGES=<tools>\dotnet10\home\.nuget\packages`, `DOTNET_CLI_TELEMETRY_OPTOUT=1`. Run built programs via `dotnet.exe <dll>` (ASR blocks new exes).
+- Nothing on C:; temp files in `<repo>\work\testlevel`. Never delete anything without asking.
 - No real name in any file or commit; author "balderding".
 - Not registered with Claude Code; nothing pushed or sent.
 - Levels are numbered 1..`Profile.LevelSlots`; tiles 0..63 each way.
@@ -32,10 +32,10 @@
 ### Task 1: Test copy of the game and the project skeleton
 
 **Files:**
-- Create: `O:\uw\uo-new\work\testlevel\game\` (copy of `O:\uw\` `DATA`, `CRIT`, `SOUND`, `CUTS`, `UW.EXE`) and `O:\uw\uo-new\work\testlevel\gamedata\UW\` (a second copy, for the tests' `UW_GAMEDATA`)
+- Create: `<repo>\work\testlevel\game\` (copy of `<the game folder>\` `DATA`, `CRIT`, `SOUND`, `CUTS`, `UW.EXE`) and `<repo>\work\testlevel\gamedata\UW\` (a second copy, for the tests' `UW_GAMEDATA`)
 - Create: `src\UwEditor.Mcp\UwEditor.Mcp.csproj`, `src\UwEditor.Mcp\Program.cs`
 - Create: `tests\UwEditor.Mcp.Tests\UwEditor.Mcp.Tests.csproj`, `tests\UwEditor.Mcp.Tests\GameCopy.cs`
-- Create: `O:\uw\uo-new\tools\editor_mcp.cmd` (build + run through dotnet.exe with the env above)
+- Create: `<repo>\tools\editor_mcp.cmd` (build + run through dotnet.exe with the env above)
 - Modify: `UltimaUnderworldEditorAvalonia.sln` (`dotnet sln add` both)
 
 **Interfaces:**
@@ -96,7 +96,7 @@
 
 ### Task 6: stdio smoke test and README
 
-**Files:** Test `tests\UwEditor.Mcp.Tests\StdioTests.cs`; Create `src\UwEditor.Mcp\README.md`; Modify `O:\uw\uo-new\tools\editor_update.py` (run `UwEditor.Mcp.Tests` too, if it does not already)
+**Files:** Test `tests\UwEditor.Mcp.Tests\StdioTests.cs`; Create `src\UwEditor.Mcp\README.md`; Modify `<repo>\tools\editor_update.py` (run `UwEditor.Mcp.Tests` too, if it does not already)
 
 - [ ] Step 1: test `Server_lists_its_tools`: start `dotnet <UwEditor.Mcp.dll> --only <copy>`, write `initialize`, `notifications/initialized`, `tools/list` as JSON-RPC lines; the reply names `open`, `level_map`, `tile_get`, `tile_set`, `fill`, `check`, `save`; then `tools/call open` returns the level list. Process killed at the end, 20 s timeout.
 - [ ] Step 2: run -> PASS (code exists already; a FAIL here is a wiring bug).

@@ -23,7 +23,7 @@ Do not leave a subsystem half done to start another; if blocked, say so and reco
 ## The ruleset: DECOMP_RULESET.md, as this project applies it
 
 DECOMP_RULESET.md is a ruleset for a *byte-matching* decompilation (rebuilding the DOS UW.EXE with Borland C). That
-job is already finished for this exact file by underworld-exhumed (O:\uw\uo-new\underworld-exhumed, MIT, UW.EXE MD5
+job is already finished for this exact file by underworld-exhumed (<repo>\underworld-exhumed, MIT, UW.EXE MD5
 8afc3c29ef5667a3ab6667e8cbc8d63a = ours). We do not rebuild the DOS program; we follow the ruleset's discipline with
 **emulator proof in place of the byte diff**:
 
@@ -101,14 +101,15 @@ critters through move_mobile, effects, sound); the front end feeds GAME_TIME (co
 
 ## Standing rules from the user (all sessions)
 
-- End every update with ONLY the full-path exe command, no quotes, in one code block: `X:\uwr\dist\uwr\uwr.exe`
+- End every update with ONLY the full-path exe command, no quotes, in one code block: `<repo>\dist\uwr\uwr.exe`
 - Never delete anything without asking; only create/add (since 2026-11-22: unused old scripts and test output may go,
-  by the safe-delete steps: references first, quarantine in X:\_trash\uwr\<date>, prove, then empty).
-- Nothing on C:. Since 2026-11-22 the project is X:\uwr (was O:\uw\uo-new). The compilers and SDKs are in
-  X:\tools\<tool>, read from ONE variable, UWR_TOOLS (default X:\tools: tools\uwr_env.cmd and TOOLS in the build
-  scripts); everything of ours is found relative to the script. Scratch and test files go in X:\uwr\work (gitignored).
-- The original game files are in X:\uw-gamedata, read-only; all our work goes in X:\uwr. Never the GOG install. No DOSBox.
+  by the safe-delete steps: references first, quarantine in <trash>\uwr\<date>, prove, then empty).
+- Nothing on C:. The project is <repo> (moved 2026-11-22). The compilers and SDKs are in <tools>\<tool>, read from
+  ONE variable, UWR_TOOLS (tools\uwr_paths.py and tools\uwr_env.cmd: the environment, else the untracked
+  <repo>\uwr.local, else a folder 'tools' beside the repository); no tracked file names a drive path (2026-12-03);
+  everything of ours is found relative to the script. Scratch and test files go in <repo>\work (gitignored).
+- The original game files are in <the game data>, read-only; all our work goes in <repo>. Never the GOG install. No DOSBox.
 - Headless tests only, no focus stealing. Never kill the user's running uw.exe: build with `build.cmd new` if locked.
 - Never download Roland ROMs; the user's own are in uo-new\roms; never commit roms\.
-- Python tools run with uv (`UV_CACHE_DIR=O:\appsnotonc\sentinel\uv\cache`, `python -I`); pin unicorn==2.0.1.post1.
+- Python tools run with uv (`UV_CACHE_DIR=<tools>\sentinel\uv\cache`, `python -I`); pin unicorn==2.0.1.post1.
 - Shell heredocs mangle backslashes: write patch scripts with the editor into work\, or edit with the Edit tool.

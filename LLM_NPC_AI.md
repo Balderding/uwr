@@ -33,18 +33,18 @@ the next agent doesn't re-derive them. **Nothing below exists in code yet.**
 
 ## Running the model: inside the game, no web calls (the user's choice)
 - **Recommended:** compile llama.cpp from source into the port with our clang
-  (O:\appsnotonc\llvm, MinGW target). Its interface `llama.h` is plain C; its inside is C++, which our clang
+  (<tools>\llvm, MinGW target). Its interface `llama.h` is plain C; its inside is C++, which our clang
   already builds.
   - **CPU backend first:** builds with what we have, uses no graphics memory, also works on the user's laptop.
   - **Vulkan backend later** for the GPU (also builds with clang; the Vulkan SDK would be installed on O:).
   - The CUDA backend needs nvcc plus MSVC, which our toolchain doesn't use.
   - Code we compile ourselves avoids auto mode's block on running downloaded binaries.
-- Alternative: load the prebuilt llama.cpp DLLs already on G:\LLM\llama.cpp\b12131 (CUDA, about 600 MB).
+- Alternative: load the prebuilt llama.cpp DLLs already on <the local models folder>\llama.cpp\b12131 (CUDA, about 600 MB).
   Quickest to prototype, but auto mode refused to run downloaded binaries before, so the user would do the
   test runs.
 - Not recommended: our own model runner in C with D3D12 compute shaders (weeks of work).
 - **Model:** a small instruct model, 1.5-4B parameters, Q4, GGUF. **Not chosen or downloaded yet: ask the user
-  before downloading anything.** The user's existing local models (G:\LLM, Qwen 27B on llama-server :8081) are
+  before downloading anything.** The user's existing local models (<the local models folder>, Qwen 27B on llama-server :8081) are
   too big to run beside the game with DLSS and ray tracing.
 - **Speed (estimates, never measured):** CPU about 0.3-1.5 s per decision; GPU about 50-150 ms. Cache the
   fixed start of the prompt, so each decision only reads the new facts (about 100-200 tokens) and writes about
@@ -86,7 +86,7 @@ built). The next session adds the feature.
 
 ## Our own Strata: the model runner (the user's decision, 2026-11-11)
 The user: "we are going to have to make our own strata" ... "and then we could have ours load completely if it
-can". Strata itself (G:\LLM, a Python engine for huge mixture-of-experts models, a separate desktop app; the
+can". Strata itself (<the local models folder>, a Python engine for huge mixture-of-experts models, a separate desktop app; the
 partial source on G: has no licence file: ideas only, no code) is not shipped. We write our own small runner in
 C over llama.cpp's library (MIT): `src\uwmind.c` (name open). What it takes from Strata, cut to our size:
 
@@ -133,7 +133,7 @@ The grammar also keeps Qwen from "thinking" (it cannot start a think tag). Next,
 - several creatures in one batch.
 
 ### GPU measurements (2026-11-11, RTX 4090, Vulkan backend; same bench, same question, 5 runs)
-Vulkan SDK 1.4.363.1 installed in O:\appsnotonc\vulkan-sdk\1.4.363.1 (only for building: glslc + headers).
+Vulkan SDK 1.4.363.1 installed in <tools>\vulkan-sdk\1.4.363.1 (only for building: glslc + headers).
 `tools\buildllama.cmd vulkan` builds ggml-vulkan.dll (44 MB; needs only Windows' runtime and vulkan-1.dll, which
 every graphics driver installs). The shader generator is built through tools\clang-mingw-host.cmake.
 

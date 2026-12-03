@@ -14,6 +14,10 @@ void uwaudio_listener(float x, float y, float z, float yaw);
 void uwaudio_event(int kind, float x, float y, float z, int fx, int vol);
 /* the same, from a critter's step: item its item (-1 none), small 1 for a small, light creature (fxevent.c's) */
 void uwaudio_event_who(int kind, float x, float y, float z, int fx, int vol, int item, int small);
+/* (2026-12-03) the same, from a creature (fxevent.c's place, sz, mass): place 1 its feet, 2 its head, 0 none; py that
+   height in tiles (the object's units / 32, -1 none); mass in tenths of a stone (-1 none). The rows Sound heights and
+   Creature size loudness decide whether they count */
+void uwaudio_event_from(int kind, float x, float y, float z, int fx, int vol, int item, int small, int place, float py, int mass);
 int  uwaudio_rendered(int fx, int vel);   /* 1 once effect fx is rendered at velocity vel (the checks) */
 void uwaudio_shutdown(void);
 void uwaudio_game_dir(const char *dir);   /* the game's own folder (its SOUND\), before uwaudio_init: read when data\sound is not there */

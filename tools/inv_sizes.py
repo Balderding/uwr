@@ -5,7 +5,9 @@ real size, not up to the next symbol. A name the headers do not declare keeps th
 """
 import json
 import os
-TOOLS = os.environ.get('UWR_TOOLS', r'X:\tools')   # the compilers and SDKs (one variable: the move to X:, 2026-11-22)
+import sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from uwr_paths import TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 import re
 import subprocess
 import sys

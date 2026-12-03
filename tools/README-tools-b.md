@@ -6,7 +6,7 @@ not repeated here. `laigter-cli\` is a separate program and not covered.
 
 What every Python tool here assumes (from `CLAUDE.md`):
 
-- Run from the repository root `O:\uw\uo-new` with uv and `python -I`, `UV_CACHE_DIR=O:\appsnotonc\sentinel\uv\cache`,
+- Run from the repository root `<repo>` with uv and `python -I`, `UV_CACHE_DIR=<tools>\sentinel\uv\cache`,
   and **unicorn pinned to 2.0.1.post1** (2.1.x crashes on this machine in `mem_map`).
 - `game\` is the original game folder (`game\UW.EXE`, MD5 8afc3c29ef5667a3ab6667e8cbc8d63a, never changed).
 - The verifiers run the ORIGINAL routine in a Unicorn emulator (`tools\emu.py`, or `tools\adv.py` for the sound
