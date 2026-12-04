@@ -1807,8 +1807,8 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     [87] = {"fx_soft_same_set", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
     /* (2026-12-02, the user's option 3: docs\superpowers\specs\2026-12-02-eax-reverb-design.md; uwaudio.c ac_room,
        ac_reverb_apply, uweax.c) */
-    [88] = {"acoustics_eax_high", 0, 0, 200, 10, DK_OFFPCT, DN_HIGH, "%"},
-    [89] = {"acoustics_reverb_style", 0, 0, 1, 1, DK_STYLE, DN_AC, ""},
+    [88] = {"acoustics_eax_high", 100, 0, 200, 10, DK_OFFPCT, DN_HIGH, "%"},
+    [89] = {"acoustics_reverb_style", 1, 0, 1, 1, DK_STYLE, DN_AC, ""},
     /* (2026-12-03, the user: "Make it determine the room type too": uweax.c uweax_passage; shown with Classic only) */
     [90] = {"acoustics_eax_shape", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
     /* (2026-12-03, the user: "lets put debug sound logs into ctrl-l log ingame": uwaudio.c snd_event_line) */
@@ -2162,8 +2162,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_DIAL + 47, "Material table", -1, "Researched: stone, rock, brick, marble, plaster, wood and the rest from published measurements (marble halls ring longer). Earlier: every stone surface rough rock, as until 2026-11-19. Starts the sound again."},
     {MO_DIAL + 19, "Echo buffer", -1, "Blocks of echo (11 ms each) kept ready ahead: 2 to 6. Too few: crackling. More: echoes come later. Default 4."},
     {MO_DIAL + 20, "Echoes straight to the ears", -1, "On: echoes go to your headphones as made. Off: placed again by Headphone 3D sound, duller. Default On."},
-    {MO_DIAL + 88, "EAX reverb on High", -1, "Old-style EAX reverb (as Sound Blaster cards had) under the traced echoes: the room's ring, warm and full. Off: High as before. 100%: as loud as Acoustics On's reverb. Walls muffle it as they muffle the sound. Acoustics High only. Default Off."},
-    {MO_DIAL + 89, "Reverb style", -1, "Measured: the reverb follows what the sound rays measure in the room. Classic EAX rooms: each place gets one of the classic EAX rooms (Cave, Stone room, Castle hall, Chapel, Small water room...) chosen from what the rays measure, as late-90s games sounded. Default Measured."},
+    {MO_DIAL + 88, "EAX reverb on High", -1, "Old-style EAX reverb (as Sound Blaster cards had) under the traced echoes: the room's ring, warm and full. Off: High as before. 100%: as loud as Acoustics On's reverb. Walls muffle it as they muffle the sound. Acoustics High only. Default 100%."},
+    {MO_DIAL + 89, "Reverb style", -1, "Measured: the reverb follows what the sound rays measure in the room. Classic EAX rooms: each place gets one of the classic EAX rooms (Cave, Stone room, Castle hall, Chapel, Small water room...) chosen from what the rays measure, as late-90s games sounded. Default Classic EAX rooms."},
     {MO_DIAL + 91, "Sound lines in the AI log", -1, "On: while the AI log is on (Ctrl+L), each sound you can hear gets a line in the message box: what it is, how far and which way, how loud and how muffled, whether it comes round a corner, and what plays it (Steam Audio, the EAX layer, OpenAL); also each Classic EAX room change. Your own sounds are left out. Also in home\\logs\\uwr.log. Off: the AI's lines only. Default On."},
     {MO_DIAL + 90, "Classic rooms read the shape", -1, "On: the sound rays also measure the place's shape, so a long narrow corridor gets a corridor's or long passage's sound (a sewer pipe's by water) and a tall hall a bigger room's. Off: rooms are chosen by their size and material alone. Needs Reverb style Classic EAX rooms. Default On."},
     {MO_DIAL + 5, "Ring time", -1, "How long rooms echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},

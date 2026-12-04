@@ -41,8 +41,12 @@ for f in sorted(os.listdir(os.path.join(DIST, 'freefonts'))):
 put(os.path.join(ROOT, 'build', 'linux', 'laigter-cli'), r'laigter\laigter-cli')
 for f in ('creature.preset', 'item.preset', 'sprite_op.preset', 'texture.preset'):
     put(os.path.join(ROOT, 'tools', 'laigter-cli', f), os.path.join('laigter', f))
-z0 = zipfile.ZipFile(os.path.join(ROOT, 'release', 'uwr-preview-2026-11-17.zip'))   # (the first release's GPL text)
-open(os.path.join(OUT, 'laigter', 'license-gpl3.txt'), 'wb').write(z0.read('uwr/laigter/license-gpl3.txt'))
+lic = [p for p in (os.path.join(ROOT, 'tools', 'laigter-cli', 'LICENSE'), os.path.join(ROOT, 'tools', 'laigter-cli', 'license-gpl3.txt'))
+       if os.path.exists(p)]
+if lic: put(lic[0], os.path.join('laigter', 'license-gpl3.txt'))   # (the GPL text in the repository, as mkrelease.py)
+else:   # (the first release's copy of the GPL text)
+    z0 = zipfile.ZipFile(os.path.join(ROOT, 'release', 'uwr-preview-2026-11-17.zip'))
+    open(os.path.join(OUT, 'laigter', 'license-gpl3.txt'), 'wb').write(z0.read('uwr/laigter/license-gpl3.txt'))
 t = open(os.path.join(ROOT, 'tools', 'public', 'laigter', 'readme.txt'), encoding='utf-8').read()
 t = t.replace("It reads the pictures from YOUR OWN copy of the game in game\\\nand writes the maps to data\\laigter\\.",
               "It reads the pictures from YOUR OWN copy of the game (the folder uwr-linux is in)\nand writes the maps to uwr/laigter/.")
