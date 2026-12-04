@@ -55,7 +55,7 @@ passed over.
 | | Heavy | Fog and smoke twice as thick, and more of both given off. |
 | | Faster | Coarser, smaller and cheaper: fewer cells, a shorter reach, fewer pressure passes and view steps, light refreshed a quarter at a time, no self-shadowing. |
 | | Finest | Finer and wider: more cells, a longer reach, more pressure passes and view steps, two light rays a cell. |
-| Sound | Default | Music and Sound volume 100%, Positional sound On, Acoustics High (as the game comes), and every other row of the tab at its default (Headphone 3D sound On, Effects' sides Corrected, Hearing range Original, Distance fall Real, Echo detail High, Reverb level 80%, Map square size 2.4 m, Muffling by walls 100%, Sound round corners On, How sound gets through Rays, Solid walls block sound On, Solid door muffling -46 dB, Plank door muffling -11 dB, Portcullis muffling -3 dB, Open door muffling -8 dB). |
+| Sound | Default | Music and Sound volume 100%, Positional sound On, Acoustics High (as the game comes), and every other row of the tab at its default (Headphone 3D sound On, Effects' sides Corrected, Hearing range Original, Distance fall Real, Echo detail High, Reverb level 80%, Map square size 2.4 m, Muffling by walls 100%, Sound round corners On, How sound gets through Rays, Solid walls block sound On, Solid door muffling -46 dB, Plank door muffling -11 dB, Portcullis muffling -3 dB, Open door muffling -8 dB, Sound heights On, Creature size loudness On). |
 | | Original | Positional sound Off: the game's own plain sound. |
 | | Positional | Positional sound On and Acoustics On. |
 | | Full | Positional sound On, Acoustics High, Headphone 3D sound On. |
