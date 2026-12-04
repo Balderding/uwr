@@ -1819,8 +1819,8 @@ static void ac_settings(const char *datadir)
     AC.detour = setting_float(datadir, "acoustics_detour", 1.0f) != 0;
     {   /* (2026-12-02) EAX reverb on High, Reverb style */
         int was = AC.style;
-        AC.eax_level = (int)clampf(setting_float(datadir, "acoustics_eax_high", 0.0f), 0, 200.0f);
-        AC.style = setting_float(datadir, "acoustics_reverb_style", 0.0f) != 0;
+        AC.eax_level = (int)clampf(setting_float(datadir, "acoustics_eax_high", 100.0f)   /* (2026-12-04, the user: "make eax default") */, 0, 200.0f);
+        AC.style = setting_float(datadir, "acoustics_reverb_style", 1.0f) != 0;   /* (2026-12-04: Classic EAX rooms by default) */
         AC.shape = setting_float(datadir, "acoustics_eax_shape", 1.0f) != 0;
         if (was == 1 && AC.style == 0 && AC.on) ac_reverb_defaults();
         if (AC.style == 0) AC.preset = AC.cand = -1, AC.cand_t = 0;
