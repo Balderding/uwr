@@ -121,7 +121,7 @@ static int fx_stepvol_set = 50, fx_stepecho_set = 40;   /* fx_step_volume, fx_st
 static int fx_footsteps_set = 1;   /* fx_footsteps: the footsteps by their floor's material (uwaudio.c) */
 static char ui_face_name[64] = "Calibri";   /* (the user's, since 2026-12-01; a system without it: the default face) */   /* settings.txt ui_font_name: the interface's face by name (st_face_find) */
 /* the fires' swells as settings.txt has them (render.c's defaults: 0.35 and 0.15), for their Esc rows */
-static float camp_swell = 0.35f, flame_swell = 0.15f;
+static float camp_swell = 0.15f, flame_swell = 0.05f;   /* (2026-12-04: the user: 0.15 and 0.05, were 0.35 and 0.15) */
 /* settings.txt (or a check's UWVIEW_SETTINGS file): each "key value" line into the settings above; unknown keys skipped */
 static void read_settings(const char *path)
 {
@@ -197,7 +197,7 @@ static void read_settings(const char *path)
         else if (!strcmp(key, "object_shadows")) render_set_object_shadows(v != 0);
         else if (!strcmp(key, "light_fade")) render_set_light_fade(v != 0);   /* the lights' fade by distance (1) */
         else if (!strcmp(key, "flame_breath")) render_set_breath_depth(v);   /* the fires' slow breath, 0-0.4 (0.20) */
-        else if (!strcmp(key, "campfire_swell")) render_set_campfire_depth(camp_swell = v);   /* the campfires' own swell, 0-0.6 (0.35) */
+        else if (!strcmp(key, "campfire_swell")) render_set_campfire_depth(camp_swell = v);   /* the campfires' own swell, 0-0.6 (0.15) */
         else if (!strcmp(key, "flame_swell")) render_set_puff_depth(flame_swell = v);   /* the fires' coherent swell, 0-0.5 */   /* objects, creatures, doors */                 /* uw.exe's: the vertical field of view, degrees */   /* uw.exe's: how fast the mouse turns the view */
         else if (!strcmp(key, "invert_mouse")) S.invert_mouse = (int)v;   /* tiles a bounce ray goes (8) */
         else if (!strcmp(key, "rt_bounces")) S.bounces = (int)v;     /* 1 one bounce; 2+ the probes' feedback */

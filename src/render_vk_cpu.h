@@ -93,12 +93,12 @@ static float puff_glow(float phi, float T, float Tmax) {
 }
 /* the puffs of a flame of width D (m) and heat Q (kW), hottest Tmax (K), at base (tiles), moving at vel (tiles a
    second, x and z), at time t (s), seed its own; the emissions times scale */
-static float g_puff_depth = 0.15f;   /* the flame's coherent swell (UWVIEW_PUFF for checks, settings flame_swell) */
+static float g_puff_depth = 0.05f;   /* the flame's coherent swell (UWVIEW_PUFF for checks, settings flame_swell) */
 void render_set_puff_depth(float d) { g_puff_depth = d < 0 ? 0 : d > 0.5f ? 0.5f : d; }
 /* a campfire's own swell (the user, 2026-11-14: deeper pulses, a more dramatic fire): the flames 0.4 m across and
  * wider (a campfire is 0.5) swell and neck this deep instead (settings campfire_swell, UWVIEW_CAMPFIRE for checks;
  * 0.35: the light about half as bright again at a puff's crest and half at its neck); the torches keep flame_swell */
-static float g_camp_depth = 0.35f;
+static float g_camp_depth = 0.15f;   /* (2026-12-04: the default, was 0.35) */
 void render_set_campfire_depth(float d) { g_camp_depth = d < 0 ? 0 : d > 0.6f ? 0.6f : d; }
 /* the flame's slow breath (the user, 2026-11-16: "a deeper slow breathing ... once in a while"). What is measured
  * of real flames: besides the puffing (f = 1.5 / sqrt(D), Cetegen and Ahmed 1993) their light carries slow, aperiodic

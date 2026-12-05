@@ -254,8 +254,8 @@ same room as the original. The game looks for them when it starts. The original 
 | **Glowing stones** | On (default) / Off | Glowing rocks, orbs and orb rocks shine and light the floor about a foot round them. Off, they are plain objects, as in the original. |
 | **Moonstone light** | Off, or 5% to 50% of a candle, steps of 5. Default 10% | The moonstone fills the room it lies in with a deep blue light, the same everywhere in the room, round corners too. It only shines while it lies on the floor, not in your pack. |
 | **Fire elemental light** | Off, or 10% to 100% of a candle, steps of 10. Default 30% | Fire elementals cast a smouldering orange light that moves with them. |
-| **Campfire swell** | 0.00 to 0.60, steps of 0.05. Default 0.35 | How much the campfires swell and shrink as they burn. 0 is steady. |
-| **Flame swell** | 0.00 to 0.50, steps of 0.05. Default 0.15 | How much the other fires (torches, braziers, burning things) swell and shrink. 0 is steady. |
+| **Campfire swell** | 0.00 to 0.60, steps of 0.05. Default 0.15 | How much the campfires swell and shrink as they burn. 0 is steady. |
+| **Flame swell** | 0.00 to 0.50, steps of 0.05. Default 0.05 | How much the other fires (torches, braziers, burning things) swell and shrink. 0 is steady. |
 
 Particles, Decals and Water are off unless your settings file turns them on (the public download's does).
 
