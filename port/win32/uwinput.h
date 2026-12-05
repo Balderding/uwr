@@ -55,7 +55,12 @@ enum {
     UWI_A_CHARACTER,     /* ,: our panel, its character sheet (2026-11-15; it was the original's interface and its page) */
     UWI_A_FIGHT,         /* C: a tap of 0x3F (the original's fight icon) and the log's "fight mode ... asked" */
     UWI_A_TAB,           /* Tab (when tab_ours): our inventory panel in our display, the original's interface in its */
-    UWI_A_MENU           /* F1 and Ctrl+M/F/D/Q in our display: our Esc menu (the original's options panel's keys) */
+    UWI_A_MENU,          /* F1 and Ctrl+M/F/D/Q in our display: our Esc menu (the original's options panel's keys) */
+    UWI_A_QUICK_SAVE,    /* Shift+F5 (2026-12-04): a save to the slot last saved to or loaded from (quicksave.h) */
+    UWI_A_QUICK_LOAD,    /* Shift+F9: that slot loaded */
+    UWI_A_JOURNAL,       /* T (2026-12-04): our menu on the conversation journal's page (the row Conversation journal On) */
+    UWI_A_KEYCARD,       /* F12 (2026-12-04): the key card shown or hidden (keycard.h; the row Key card) */
+    UWI_A_AUTORUN        /* Num Lock (2026-12-04): auto-run on / off (autorun.h; uwinput.c itself walks, our_action is told) */
 };
 
 typedef struct {
@@ -106,5 +111,14 @@ void uwi_cmd_defaults(void);
    none; -2: the key cannot be given (Esc, always the menus') */
 int uwi_cmd_conflict(int i, int key, int shift);
 int uwi_cmd_fixed(int i);                /* 1: shown, never changed (Esc) */
+/* (2026-12-04) the commands of our_action a passed over (off 1) or back (0): their keys then do what they would do
+   without them (the Esc row Quick save keys Off: Shift+F5 the save page again, as F5) */
+void uwi_cmd_off(int a, int off);
+/* (2026-12-04, work\PLAN-keycard.md) auto-run: on now (the HUD's note), and stopped by the backend's own events
+   (autorun.h's AR_EV_LEVEL, AR_EV_LOAD ...); uwinput.c stops it itself on a movement key, any menu or screen over the play
+   and the focus lost. The command's Off (uwi_cmd_off(UWI_A_AUTORUN, 1)) stops it too */
+int uwi_autorun(void);
+int uwi_autorun_why(void);   /* the event that last stopped it (autorun.h AR_EV_*), -1 none yet */
+void uwi_autorun_stop(int ev);
 
 #endif

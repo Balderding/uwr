@@ -65,11 +65,12 @@ int md_click(int ui_ok, int mx, int my, int down)
  * value. md_sliders gives each row's place along its track before md_rows (0..1; below 0, or a row past n: no
  * slider; n 0: none, as every other page). The tracks as last drawn (overlay pixels) are kept for the pointer
  * (md_slider). */
-static float md_frac[160];
-static int md_nfrac, md_sx0[160], md_sx1[160], md_sy[160];   /* (sx1 <= sx0: the row's slider is not on the screen) */
+#define MD_MAXROWS 512                     /* (uwfront.c's MENU_MAX; 2026-12-04: 160 before the A-Z list) */
+static float md_frac[MD_MAXROWS];
+static int md_nfrac, md_sx0[MD_MAXROWS], md_sx1[MD_MAXROWS], md_sy[MD_MAXROWS];   /* (sx1 <= sx0: the row's slider is not on the screen) */
 void md_sliders(const float *frac, int n)
 {
-    md_nfrac = frac && n > 0 ? (n > 160 ? 160 : n) : 0;
+    md_nfrac = frac && n > 0 ? (n > MD_MAXROWS ? MD_MAXROWS : n) : 0;
     for (int i = 0; i < md_nfrac; i++) md_frac[i] = frac[i];
 }
 /* the pointer (window pixels) and the sliders. row < 0: the row whose track is under the pointer, or -1; row >= 0 (a
@@ -196,11 +197,23 @@ int md_get_fast(void) { return md_fast; }
 /* ---- the menu drawn in steps: md_rows fills a MenuFrame on its stack and passes it from step to step ---- */
 #define MD_ROW 15                          /* one row's height, overlay pixels */
 #define MD_FOOT (16 + FOOT_LINES * 10)     /* the foot's height: the value line and up to three lines of the hint */
-#define MD_MAXROWS 160                     /* (uwfront.c's MENU_MAX) */
 
-/* what one row drew: the value as drawn, its width, the room it had, the label's width (window pixels), the value's
- * size (smooth) */
-typedef struct { char drawn[224]; int vw, room, lw, em; } RowInfo;
+/* what one row drew: the value as drawn, its width, the room it had, the label's width (window pixels; its group tag
+ * included), the value's size (smooth); the label's own width and its group tag's width and size (tw 0: no tag drawn) */
+typedef struct { char drawn[224]; int vw, room, lw, em, own_w, tw, tem; } RowInfo;
+
+/* A label's group tag (2026-12-04, the Esc menu's A-Z list: uwfront.c az_rows_build): the text after a \x1f, drawn
+ * after the label in a quieter grey (never red), smaller, and left out on a row whose value would have too little
+ * room. A label without one is drawn as it always was. own: the label's own text; returns the tag, or NULL. */
+#define MD_TAG_GAP 5                       /* overlay pixels between the label and its tag */
+#define MD_TAG_RGB 0x9A9AA8                /* the tag's grey (smooth); the game's letters: 150, 150, 165 */
+static const char *md_tag_split(const char *lab, char *own, int n)
+{
+    const char *t = strchr(lab, '\x1f');
+    if (!t) return NULL;
+    snprintf(own, (size_t)n, "%.*s", (int)(t - lab), lab);
+    return t + 1;
+}
 
 typedef struct {
     /* what the caller gave */
@@ -347,7 +360,25 @@ static void md_measure_rows(MenuFrame *m)
         const char *lab = m->labels[r], *val = m->values && m->values[r] ? m->values[r] : "";
         bool head = lab[0] == '#';
         if (head) lab++;
-        M[r].drawn[0] = 0, M[r].vw = 0, M[r].em = em;
+        M[r].drawn[0] = 0, M[r].vw = 0, M[r].em = em, M[r].tw = 0, M[r].tem = em * 4 / 5;
+        char own[224];
+        const char *tag = head ? NULL : md_tag_split(lab, own, sizeof own);
+        if (tag) {   /* (a group tag: the label's own width, then the tag's, kept while the value keeps 40 pixels) */
+            if (m->smooth) M[r].own_w = st_width(ST_SEMIBOLD, em, own), M[r].tw = st_width(ST_REGULAR, M[r].tem, tag);
+            else {
+                char l[224];
+                menu_fit_orig(own, 4096, l, sizeof l), M[r].own_w = ui_text_width(FONT_SMALL, l) * s;
+                menu_fit_orig(tag, 4096, l, sizeof l), M[r].tw = ui_text_width(FONT_SMALL, l) * s;
+            }
+            if (rw * s - 9 * s - M[r].own_w - MD_TAG_GAP * s - M[r].tw - 6 * s - 5 * s < 40 * s) M[r].tw = 0;
+            M[r].lw = M[r].own_w + (M[r].tw ? MD_TAG_GAP * s + M[r].tw : 0);
+            M[r].room = rw * s - 9 * s - M[r].lw - 6 * s - 5 * s;
+            if (*val && m->smooth) menu_fit(val, ST_REGULAR, em, M[r].room, M[r].drawn, sizeof M[r].drawn, &M[r].em),
+                                   M[r].vw = st_width(ST_REGULAR, M[r].em, M[r].drawn);
+            else if (*val) menu_fit_orig(val, M[r].room / s, M[r].drawn, sizeof M[r].drawn),
+                           M[r].vw = ui_text_width(FONT_SMALL, M[r].drawn) * s;
+            continue;
+        }
         if (m->smooth) {
             M[r].lw = st_width(ST_SEMIBOLD, em, lab);
             M[r].room = rw * s - 9 * s - M[r].lw - 6 * s - 5 * s;
@@ -386,7 +417,15 @@ static void md_draw_rows(MenuFrame *m)
         }
         if (!menu_drag && px >= x + 4 && px < x + 4 + rw && py >= ry && py < ry + 14) m->hit = r;
         ui_button(x + 4, ry, rw, r == sel || r == m->hit);
-        if (!smooth) {
+        char own[224];
+        const char *tag = md_tag_split(m->labels[r], own, sizeof own);
+        if (!smooth && tag) {   /* (a group tag: the label, then the tag in grey) */
+            char l[224];
+            menu_fit_orig(own, 4096, l, sizeof l);
+            ui_text(FONT_SMALL, l, x + 9, ry + 5, 207, 207, 223);
+            if (M[r].tw) menu_fit_orig(tag, 4096, l, sizeof l), ui_text(FONT_SMALL, l, x + 9 + M[r].own_w / s + MD_TAG_GAP, ry + 5, 150, 150, 165);
+            if (M[r].drawn[0]) ui_text(FONT_SMALL, M[r].drawn, x + 4 + rw - 6 - M[r].vw / s, ry + 5, 255, 220, 60);
+        } else if (!smooth) {
             char l[224];
             menu_fit_orig(m->labels[r], 4096, l, sizeof l);
             ui_text(FONT_SMALL, l, x + 9, ry + 5, 207, 207, 223);
@@ -424,8 +463,10 @@ static void md_foot(MenuFrame *m)
     if (fr >= 0 && fr < n && labels[fr][0] != '#') {
         char t[224];
         const char *val = values && values[fr] ? values[fr] : "", *hint = hints && hints[fr] ? hints[fr] : "";
-        if (*val) snprintf(t, sizeof t, "%s: %s", labels[fr], val);
-        else snprintf(t, sizeof t, "%s", labels[fr]);
+        char own[224];
+        const char *lab = md_tag_split(labels[fr], own, sizeof own) ? own : labels[fr];   /* (the foot: the label without its group tag) */
+        if (*val) snprintf(t, sizeof t, "%s: %s", lab, val);
+        else snprintf(t, sizeof t, "%s", lab);
         if (m->smooth) {
             menu_fit(t, ST_REGULAR, m->em_foot, (w - 16) * s, m->foot1, sizeof m->foot1, &m->fe1);
             m->nf2 = menu_wrap(hint, true, m->fe2, (w - 16) * s, m->foot2, FOOT_LINES);
@@ -484,7 +525,13 @@ static void md_smooth_text(MenuFrame *m)
     for (int r = menu_top; r < menu_top + vis && r < n && r < MD_MAXROWS; r++) {
         int ry = (y + TOP + (r - menu_top) * MD_ROW) * s, ty2 = ry + (14 * s - hh) / 2;
         if (labels[r][0] == '#') { SMT((x + 7) * s, ty2 - s, ST_SEMIBOLD, em, labels[r] + 1, 0xE8BE28); continue; }
-        SMT((x + 9) * s, ty2, ST_SEMIBOLD, em, labels[r], 0xE4E4F0);
+        char own[224];
+        const char *tag = md_tag_split(labels[r], own, sizeof own);
+        if (tag) {   /* (a group tag: the label, then the tag smaller, in grey, on the same line) */
+            SMT((x + 9) * s, ty2, ST_SEMIBOLD, em, own, 0xE4E4F0);
+            if (M[r].tw)
+                SMT((x + 9 + MD_TAG_GAP) * s + M[r].own_w, ry + (14 * s - st_height(ST_REGULAR, M[r].tem)) / 2, ST_REGULAR, M[r].tem, tag, MD_TAG_RGB);
+        } else SMT((x + 9) * s, ty2, ST_SEMIBOLD, em, labels[r], 0xE4E4F0);
         if (M[r].drawn[0])
             SMT((x + 4 + rw - 6) * s - M[r].vw, ry + (14 * s - st_height(ST_REGULAR, M[r].em)) / 2, ST_REGULAR, M[r].em, M[r].drawn, 0xFFDC3C);
     }
@@ -610,9 +657,14 @@ static void md_dump(const MenuFrame *m)
         for (int i = 0; i < md_tab_n; i++)   /* a line a tab: its number, 1 the open one, its name, its box (window pixels) */
             fprintf(f, "tab\t%d\t%d\t%s\t%d\t%d\t%d\t%d\n", i, i == md_tab_open, md_tab_name[i], md_tab_box[i][0] * s,
                     md_tab_box[i][1] * s, md_tab_box[i][2] * s, md_tab_box[i][3] * s);
-        for (int r = 0; r < n && r < MD_MAXROWS; r++)
+        for (int r = 0; r < n && r < MD_MAXROWS; r++) {
+            char own[224], lt[480];
+            const char *tag = md_tag_split(labels[r], own, sizeof own);   /* (a group tag: "label  [tag]", no \x1f in the file) */
+            if (tag) snprintf(lt, sizeof lt, "%s  %s", own, tag);
+            else snprintf(lt, sizeof lt, "%s", labels[r] + (labels[r][0] == '#'));
             fprintf(f, "row\t%d\t%d\t%d\t%s\t%s\t%s\t%d\t%d\t%d\n", r, labels[r][0] == '#', r >= menu_top && r < menu_top + vis,
-                    labels[r] + (labels[r][0] == '#'), values && values[r] ? values[r] : "", M[r].drawn, M[r].vw, M[r].room, M[r].lw);
+                    lt, values && values[r] ? values[r] : "", M[r].drawn, M[r].vw, M[r].room, M[r].lw);
+        }
         fprintf(f, "sel\t%d\nfoot1\t%s\nfoot2\t", sel, m->foot1);
         for (int i = 0; i < m->nf2; i++) fprintf(f, "%s%s", i ? " | " : "", m->foot2[i]);
         fprintf(f, "\n");
@@ -766,4 +818,196 @@ static void md_blend(unsigned *d, int ui_w, int ui_h, int bx0, int by0, int bx1,
         }
     }
     ui_text_apply(d, ui_w, ui_h);   /* (the interface font's smooth text over the overlay: ui.c) */
+}
+
+/* ---- a page of text to read (2026-12-04: the conversation journal's reader, uwfront.c) ----
+ * The menu's panel (its ground, gold edge, title, scrollbar and letters, Smooth or the game's), wider, holding text
+ * broken into lines at its spaces: paragraphs ended by '\n', each beginning with its kind: 1 a heading (gold, a blank
+ * line before it), 5 a heading the page opens at (when gen is new), 2 the other's words (light), 3 the player's (light
+ * blue), 4 narration (pale green); never red. The scroll is the menu's own (menu_top, its wheel and scrollbar:
+ * md_wheel, md_click); md_page_scroll moves it by lines. The lines are made again only when gen, the size or the
+ * letters change. */
+typedef struct { int kind, off, len; } PageLine;
+static PageLine *pg_line;
+static int pg_n, pg_cap, pg_vis;
+static char *pg_txt;                       /* the lines' text, upper case for the game's letters */
+static size_t pg_txt_cap;
+static unsigned pg_gen = ~0u;
+static int pg_room = -1, pg_em = -1, pg_smooth = -1, pg_start;
+static const char *pg_src;
+static int pg_add(int kind, const char *t, int len)
+{
+    if (pg_n == pg_cap) {
+        int c = pg_cap ? pg_cap * 2 : 256;
+        PageLine *p = realloc(pg_line, (size_t)c * sizeof *p);
+        if (!p) return 0;
+        pg_line = p, pg_cap = c;
+    }
+    size_t at = pg_n ? (size_t)(pg_line[pg_n - 1].off + pg_line[pg_n - 1].len + 1) : 0;
+    if (pg_txt_cap < at + (size_t)len + 1) {
+        size_t c = pg_txt_cap ? pg_txt_cap : 4096;
+        while (c < at + (size_t)len + 1) c *= 2;
+        char *b = realloc(pg_txt, c);
+        if (!b) return 0;
+        pg_txt = b, pg_txt_cap = c;
+    }
+    memcpy(pg_txt + at, t, (size_t)len), pg_txt[at + (size_t)len] = 0;
+    pg_line[pg_n].kind = kind, pg_line[pg_n].off = (int)at, pg_line[pg_n].len = len;
+    pg_n++;
+    return 1;
+}
+/* the text broken into lines of room pixels (smooth: window pixels at em; else overlay pixels, the game's capitals):
+   each line the longest run of words that fits, a word wider than a line cut */
+static void pg_wrap(const char *text, bool smooth, int em, int room)
+{
+    char t[512];
+    pg_n = 0, pg_start = 0;
+#define PW(T) (smooth ? st_width(ST_REGULAR, em, T) : ui_text_width(FONT_SMALL, T))
+#define UP(C) (char)(!smooth && (C) >= 'a' && (C) <= 'z' ? (C) - 32 : (C))
+    for (const char *p = text; p && *p;) {
+        int kind = (unsigned char)*p++;
+        const char *e = strchr(p, '\n');
+        if (!e) e = p + strlen(p);
+        if (kind == 1 || kind == 5) {
+            if (pg_n) pg_add(0, "", 0);   /* (a blank line before each talk) */
+            if (kind == 5) pg_start = pg_n;
+        }
+        int draw = kind == 5 ? 1 : kind;
+        while (p < e) {
+            while (p < e && *p == ' ') p++;
+            if (p >= e) break;
+            int good = 0, k = 0;
+            for (const char *q = p; q < e && k < (int)sizeof t - 1;) {
+                const char *w = q;
+                int k0 = k;
+                while (w < e && *w != ' ' && k < (int)sizeof t - 1) t[k++] = UP(*w), w++;
+                t[k] = 0;
+                if (good && PW(t) > room) break;
+                if (!good && PW(t) > room) {   /* (one word wider than the line: as much of it as fits) */
+                    while (k > k0 + 1 && PW(t) > room) t[--k] = 0;
+                    good = k;
+                    break;
+                }
+                good = k;
+                q = w;
+                while (q < e && *q == ' ' && k < (int)sizeof t - 1) t[k++] = ' ', q++;
+            }
+            if (!good) good = 1;
+            {
+                char u[512];
+                int n = 0;
+                for (int i = 0; i < good && n < (int)sizeof u - 1; i++) u[n++] = UP(p[i]);
+                while (n && u[n - 1] == ' ') n--;
+                pg_add(draw, u, n);
+            }
+            p += good;
+        }
+        p = *e ? e + 1 : e;
+    }
+#undef UP
+#undef PW
+}
+void md_page_scroll(int lines)
+{
+    menu_top -= lines;
+    if (menu_top > pg_n - pg_vis) menu_top = pg_n - pg_vis;
+    if (menu_top < 0) menu_top = 0;
+}
+int md_page(unsigned char *ui_buf, int ui_w, int ui_h, bool smooth, const char *title, const char *text, unsigned gen,
+            const char *foot, int mx, int my)
+{
+    static const unsigned INK[6] = {0xE4E4F0, 0xE8BE28, 0xE4E4F0, 0x9CC8FF, 0xB8D8A8, 0xE8BE28};
+    if (!ui_buf) return -1;
+    ui_set_scale(3);
+    MenuFrame m = {0};
+    m.ui_buf = ui_buf, m.ui_w = ui_w, m.ui_h = ui_h, m.smooth = smooth, m.title = title ? title : "";
+    m.o = ui_overlay();
+    ui_clear();
+    const Overlay *o = m.o;
+    const int s = o->scale, em = 14 * s * 6 / 10, em_foot = 22 * s / 3;
+    int w = 460, h = o->h - 16;
+    if (w > o->w - 8) w = o->w - 8;
+    if (h < 80) h = o->h;
+    const int x = (o->w - w) / 2, y = (o->h - h) / 2;
+    const int lh = smooth ? (st_height(ST_REGULAR, em) + s - 1) / s + 1 : 9;
+    const int tx = x + 10, ty = y + 24, tw = w - 20 - 10, th = h - 24 - 20;
+    const int room = smooth ? tw * s : tw;
+    if (gen != pg_gen || text != pg_src || room != pg_room || em != pg_em || (int)smooth != pg_smooth) {
+        int fresh = gen != pg_gen;
+        pg_wrap(text, smooth, em, room);
+        pg_gen = gen, pg_src = text, pg_room = room, pg_em = em, pg_smooth = smooth;
+        if (fresh) menu_top = pg_start;   /* (a new page opens at its newest talk) */
+    }
+    int vis = th / lh;
+    if (vis < 1) vis = 1;
+    pg_vis = vis;
+    const int px = mx / s, py = my / s;
+    /* the scrollbar: the menu's own state, so that its wheel and clicks (md_wheel, md_click) move this page */
+    menu_bar = pg_n > vis;
+    menu_track[0] = x + w - 10, menu_track[1] = ty, menu_track[2] = 5, menu_track[3] = vis * lh - 1;
+    if (menu_bar && menu_drag) {
+        int span = menu_track[3] - menu_thumb_h;
+        menu_top = span > 0 ? (int)((float)(py - menu_drag_dy - menu_track[1]) / (float)span * (float)(pg_n - vis) + 0.5f) : 0;
+    }
+    if (menu_top > pg_n - vis) menu_top = pg_n - vis;
+    if (menu_top < 0) menu_top = 0;
+    menu_vis = vis, menu_rows_n = pg_n, menu_last_n = -1, menu_last_sel = -1;   /* (the menu's rows start afresh after) */
+    menu_thumb_h = menu_bar ? menu_track[3] * vis / pg_n : menu_track[3];
+    if (menu_thumb_h < 8) menu_thumb_h = 8;
+    menu_thumb_y = menu_bar ? menu_track[1] + (menu_track[3] - menu_thumb_h) * menu_top / (pg_n - vis) : menu_track[1];
+    /* the panel, as the menu's */
+    if (md_fast) ui_fill_empty(0, 0, 0, 140);
+    else ui_fill(0, 0, o->w, o->h, 0, 0, 0, 140);
+    if (md_solid) {
+        ui_fill(x, y, w, h, 26, 16, 10, 255);
+        ui_fill(x, y, w, 1, 120, 96, 40, 255), ui_fill(x, y + h - 1, w, 1, 120, 96, 40, 255);
+        ui_fill(x, y, 1, h, 120, 96, 40, 255), ui_fill(x + w - 1, y, 1, h, 120, 96, 40, 255);
+    } else ui_leather(x, y, w, h);
+    ui_fill(x + 6, y + 21, w - 12, 1, 120, 96, 40, 160);
+    if (menu_bar) {
+        ui_fill(menu_track[0], menu_track[1], menu_track[2], menu_track[3], 40, 28, 16, 200);
+        bool on = menu_drag || (px >= menu_track[0] - 2 && px < menu_track[0] + menu_track[2] + 2 && py >= menu_thumb_y && py < menu_thumb_y + menu_thumb_h);
+        ui_fill(menu_track[0], menu_thumb_y, menu_track[2], menu_thumb_h, on ? 255 : 210, on ? 220 : 170, on ? 60 : 40, 255);
+    }
+    const int fy = y + h - 18;
+    ui_fill(x + 6, fy - 1, w - 12, 1, 120, 96, 40, 160);
+    char ttl[64], ft[224];
+    {
+        int k = 0;
+        for (; m.title[k] && k < 63; k++) ttl[k] = (char)(!smooth && m.title[k] >= 'a' && m.title[k] <= 'z' ? m.title[k] - 32 : m.title[k]);
+        ttl[k] = 0;
+    }
+    int fe = em_foot * 10 / 11;
+    if (smooth) menu_fit(foot ? foot : "", ST_REGULAR, em_foot * 10 / 11, (w - 16) * s, ft, sizeof ft, &fe);
+    else menu_fit_orig(foot ? foot : "", w - 16, ft, sizeof ft);
+    if (!smooth) {
+        ui_text(FONT_NORMAL, ttl, x + w / 2 - ui_text_width(FONT_NORMAL, ttl) / 2, y + 7, 232, 190, 40);
+        for (int i = menu_top; i < menu_top + vis && i < pg_n; i++) {
+            unsigned c = INK[pg_line[i].kind >= 0 && pg_line[i].kind < 6 ? pg_line[i].kind : 2];
+            if (pg_line[i].len) ui_text(FONT_SMALL, pg_txt + pg_line[i].off, tx, ty + (i - menu_top) * lh + 1, (u8)(c >> 16), (u8)(c >> 8), (u8)c);
+        }
+        ui_text(FONT_SMALL, ft, x + 8, fy + 5, 207, 207, 223);
+    }
+    md_composite(&m);
+    if (smooth) {
+        unsigned *d = (unsigned *)ui_buf;
+#define SMT(X, Y, FACE, EM, T, RGB) (st_draw(d, ui_w, ui_h, (X) + 2, (Y) + 2, FACE, EM, T, 0x000000), st_draw(d, ui_w, ui_h, X, Y, FACE, EM, T, RGB))
+        int et = em * 5 / 4;
+        SMT(x * s + w * s / 2 - st_width(ST_SEMIBOLD, et, ttl) / 2, y * s + (22 * s - st_height(ST_SEMIBOLD, et)) / 2, ST_SEMIBOLD, et, ttl, 0xE8BE28);
+        for (int i = menu_top; i < menu_top + vis && i < pg_n; i++) {
+            int k = pg_line[i].kind >= 0 && pg_line[i].kind < 6 ? pg_line[i].kind : 2;
+            if (pg_line[i].len)
+                SMT(tx * s, (ty + (i - menu_top) * lh) * s, k == 1 ? ST_SEMIBOLD : ST_REGULAR, em, pg_txt + pg_line[i].off, INK[k]);
+        }
+        SMT((x + 8) * s, (fy + 3) * s, ST_REGULAR, fe, ft, 0xD8D8E4);
+#undef SMT
+    }
+    K.valid = 0;   /* (the menu's kept picture is not this page) */
+    if (mx >= 0 && my >= 0 && !ui_pointer_take(-1, 0)) {   /* the game's cursor, as md_rows draws it */
+        ui_clear();
+        ui_cursor(10, px, py);
+        md_blend((unsigned *)ui_buf, ui_w, ui_h, 0, 0, 1 << 20, 1 << 20);
+    }
+    ui_set_scale(0);
+    return pg_n;
 }

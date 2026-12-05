@@ -585,7 +585,9 @@ static bool sprite_relief_path(const char *picture, int k, char *path, size_t n)
     const char *dot = strrchr(picture, '.');
     if (!at || !dot || dot < at) return false;
     static const char SFX[3] = {'n', 'p', 'o'};
-    snprintf(path, n, "%.*s\\laigter%.*s_%c.png", (int)(at - picture), picture, (int)(dot - at), at, SFX[k]);
+    if (maps_dir("")[0])   /* (2026-12-04, w1fix: the maps made in %LOCALAPPDATA%\uwr, our data folder not writable) */
+        snprintf(path, n, "%s\\laigter%.*s_%c.png", maps_dir(""), (int)(dot - at), at, SFX[k]);
+    else snprintf(path, n, "%.*s\\laigter%.*s_%c.png", (int)(at - picture), picture, (int)(dot - at), at, SFX[k]);
     return true;
 }
 static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, int h) {
@@ -779,7 +781,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         int n = 0;
         for (int i = 0; i < 210 + 52; i++) {
             for (int k = 0; k < 3; k++)
-                snprintf(pf[n++], 600, "%s\\laigter\\%s\\%03d_%c.png", data_dir, i < 210 ? "walls" : "floors", i < 210 ? i : i - 210, "npo"[k]);
+                snprintf(pf[n++], 600, "%s\\laigter\\%s\\%03d_%c.png", maps_dir(data_dir), i < 210 ? "walls" : "floors", i < 210 ? i : i - 210, "npo"[k]);
             snprintf(pf[n++], 600, "%s\\textures\\%s\\%03d.png", data_dir, i < 210 ? "walls" : "floors", i < 210 ? i : i - 210);
         }
         for (int i = 0; i < MAX_SPRITES + 16 + 32 + 64 + 16; i++) {
@@ -814,7 +816,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         memset(c, 0, sizeof *c);
         /* the normal map: the user's own made with Laigter (data\laigter\walls|floors\NNN_n.png, at the texture's size,
          * the same axes as ours: tools\laigter-cli) when there is one, else the engine's (textures\walls_normal ...) */
-        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_n.png", data_dir, wall ? "walls" : "floors", k);
+        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_n.png", maps_dir(data_dir), wall ? "walls" : "floors", k);
         if (!png_exists(path))   /* (2026-11-17: png_exists, the disk asked once a run as for the other maps, not at every build) */
             snprintf(path, sizeof path, "%s\\textures\\%s_normal\\%03d.png", data_dir, wall ? "walls" : "floors", k);
         if (png_view(path, &img, &cp)) {
@@ -827,12 +829,12 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
          * between its texels, the texture repeating, at the atlas's 4x; 1 where there is none: no shadow), and
          * NNN_o.png, its occlusion map (the joints), into the pictures' AO atlas at the texture's own place (rows
          * the pictures do not use; 1 where there is none). Laigter's grey maps: their red channel. */
-        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_p.png", data_dir, wall ? "walls" : "floors", k);
+        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_p.png", maps_dir(data_dir), wall ? "walls" : "floors", k);
         if (png_exists(path)) {
             if (png_view(path, &img, &cp) && img.w > 0 && img.h > 0) c->pic[1] = img, c->has[1] = true;
             copied |= cp;
         }
-        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_o.png", data_dir, wall ? "walls" : "floors", k);
+        snprintf(path, sizeof path, "%s\\laigter\\%s\\%03d_o.png", maps_dir(data_dir), wall ? "walls" : "floors", k);
         /* the occlusion the shader reads is the normal atlas's BLUE (the user, 2026-11-16: occlusion maps larger
          * than the texture, 256 for the 64 texel walls: the atlas's 4x; the normal's z is worked out from its x, y
          * in the shader): 1 where there is no map, else the map smooth between its texels, the texture repeating */

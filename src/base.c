@@ -127,6 +127,9 @@ bool file_in_memory_root(const char *path) {
     mem_key(path, key, sizeof key);
     return !strncmp(key, g_mem_root, strlen(g_mem_root));
 }
+static char g_maps_dir[1024];
+void maps_dir_set(const char *dir) { str_copy(g_maps_dir, sizeof g_maps_dir, dir ? dir : ""); }
+const char *maps_dir(const char *data_dir) { return g_maps_dir[0] ? g_maps_dir : data_dir; }
 int file_memory_count(size_t *bytes) {
     if (bytes) *bytes = g_mem_bytes;
     return (int)g_mem_n;

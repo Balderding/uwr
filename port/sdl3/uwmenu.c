@@ -68,7 +68,20 @@ static int menu_click(int mx, int my, int down) { return md_click(started, mx, m
 static void menu_tabs(const char *const *names, int n, int open) { md_tabs(names, n, open); }
 static int menu_tab_at(int mx, int my) { return md_tab_at(mx, my); }
 
-static const UwfMenuFns fns = { menu_rows, menu_wheel, menu_click, menu_tabs, menu_tab_at };
+/* (2026-12-04) the conversation journal's reader, drawn as the rows are */
+static int menu_page(const char *title, const char *text, unsigned gen, const char *foot, int mx, int my)
+{
+    int w = 0, h = 0;
+    uwp_window_size(&w, &h);
+    if (w < 64 || h < 64) return -1;
+    if ((!started || w != lw || h != lh) && !menu_start(w, h)) return -1;
+    memset(layer, 0, (size_t)lw * (size_t)lh * 4);
+    fresh = 1;
+    return md_page(layer, lw, lh, false, title, text, gen, foot, mx, my);
+}
+static void menu_page_scroll(int lines) { md_page_scroll(lines); }
+
+static const UwfMenuFns fns = { menu_rows, menu_wheel, menu_click, menu_tabs, menu_tab_at, menu_page, menu_page_scroll };
 /* hands the front end this menu to use */
 void uwmenu_register(void) { uwf_soft_menu(&fns); }
 

@@ -24,6 +24,7 @@ If a key is not listed, the game itself (the original's keys) gets it, e.g. O al
 | PageUp / PageDown | Look up / down |
 | Shift (either) | Run |
 | Space | Jump |
+| Num Lock | Auto-run on / off: walks forward by itself, exactly as holding W (Shift runs); stops at any movement key, a menu or screen, a new level, death or a load (the Esc row Auto-run key) |
 | M | Map |
 
 ### Actions
@@ -47,8 +48,11 @@ If a key is not listed, the game itself (the original's keys) gets it, e.g. O al
 | --- | --- |
 | F5 | Our save page (quick slot) |
 | F9 | Our load page |
+| Shift+F5 | Quick save: to the slot last saved to or loaded from (none yet: nothing saved, a message) |
+| Shift+F9 | Quick load: that slot |
 | P | Screenshot to the clipboard |
 | Shift+P | 15 seconds of video |
+| F12 | Key card: the most useful keys, as you have them now (the Esc row Key card) |
 
 ### Graphics (ours)
 

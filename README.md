@@ -38,14 +38,17 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 
 ## Trying it
 
-- **The download** is on the [releases page](https://github.com/Balderding/uwr/releases): one zip for Windows and
-  Linux with our programs only, nothing from the game. Unpack it, copy your game into its `game` folder and start
-  `play.cmd` (Windows) or `sh uwr.sh` (Linux); `readme.txt` in the zip has the steps. The first one is a preview
-  of 2026-11-17.
-- **You need your own copy of Ultima Underworld: The Stygian Abyss.** The game reads its data files from it. The
-  Roland MT-32 sound also needs your own ROM files.
+- **The download** is on the [releases page](https://github.com/Balderding/uwr/releases): a zip for Windows and a
+  zip for Linux, with our programs only, nothing from the game. Copy everything in the zip into your own game
+  folder, beside `UW.EXE`, then start `uwr.exe` (Windows) or run `sh uwr.sh` (Linux). `readme.txt` in the zip has
+  the steps (on Linux, the libraries to install once).
+- **You need your own copy of Ultima Underworld: The Stygian Abyss**, the GOG release: uwr reads the game's files
+  from it and checks its `UW.EXE` (547,248 bytes); it does not start with another version. The Roland MT-32 sound
+  also needs your own ROM files.
+- The Linux package is built and started on Ubuntu 24.04, but not yet played on a Linux PC with a real graphics
+  card. Reports are welcome.
 - **Building it yourself** needs LLVM clang, the Underworld Exhumed source and its Exhume tools. The build scripts
-  still carry the folder paths of our own machine and have to be edited first. [port/README.md](port/README.md)
+  find the compilers and SDKs in one folder you name (UWR_TOOLS, see `tools/uwr_paths.py`). [port/README.md](port/README.md)
   describes the Windows build, [docs/LINUX_BUILD.md](docs/LINUX_BUILD.md) the Linux one.
 - The keys are listed in [docs/KEYBINDS.md](docs/KEYBINDS.md).
 - Every row of the Esc menu (the options), what it does and how it works: [docs/ESC_MENU.md](docs/ESC_MENU.md).

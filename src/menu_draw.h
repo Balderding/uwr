@@ -22,3 +22,10 @@ int md_slider(int mx, int my, int row, float *frac);
  * is under the pointer, or -1 */
 void md_tabs(const char *const *names, int n, int open);
 int md_tab_at(int mx, int my);
+/* (2026-12-04) a page of text to read in the menu's panel (the conversation journal's reader): paragraphs ended by
+ * '\n', each beginning with its kind (1 a heading, 5 the heading it opens at when gen is new, 2 the other's words, 3 the
+ * player's, 4 narration), broken into lines at the spaces; foot the line under it. Scrolled by md_wheel, md_click
+ * (its scrollbar) and md_page_scroll (lines, up positive). Returns the lines, -1 none drawn */
+int md_page(unsigned char *ui_buf, int ui_w, int ui_h, bool smooth, const char *title, const char *text, unsigned gen,
+            const char *foot, int mx, int my);
+void md_page_scroll(int lines);

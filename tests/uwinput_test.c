@@ -1,5 +1,6 @@
 /* uwinput_test: port\win32\uwinput.c alone with a fake backend recording every output.
-   Prints "uwinput_test: N passed, M failed"; the exit code is M. Run by tools\verify.cmd. */
+   Prints "uwinput_test: N passed, M failed"; the exit code is M. Run by tools\verify.cmd.
+     clang -std=c17 -O1 -Wall -I port\win32 -o build\uwinput_test.exe tests\uwinput_test.c port\win32\uwinput.c */
 #include <stdio.h>
 #include <string.h>
 #include "uwinput.h"
@@ -220,6 +221,7 @@ static void key_table(void)
         { 0x26, 0, 1, 'O', UWI_A_AI_LOG, 1 }, { 0x26, 1, 0, 'O', UWI_A_FULLBRIGHT, 1 }, { 0x26, 0, 0, 'K', 0x10, 1 },   /* Ctrl+L Shift+L L */
         { 0x10, 0, 0, 'K', 0x42, 1 }, { 0x2C, 0, 0, 'K', 0x44, 1 }, { 0x25, 0, 0, 'K', 0x43, 1 },   /* Q Z K */
         { 0x3F, 0, 0, 'O', UWI_A_SAVE_PAGE, 1 }, { 0x43, 0, 0, 'O', UWI_A_LOAD_PAGE, 1 },          /* F5 F9 */
+        { 0x3F, 1, 0, 'O', UWI_A_QUICK_SAVE, 1 }, { 0x43, 1, 0, 'O', UWI_A_QUICK_LOAD, 1 },        /* Shift+F5 Shift+F9 */
         { 0x19, 1, 0, 'O', UWI_A_RECORD, 1 }, { 0x19, 0, 0, 'O', UWI_A_SHOT, 1 },                   /* Shift+P P */
         { 0x34, 0, 0, 'O', UWI_A_SHADOWS, 1 },                                                      /* . */
         { 0x18, 1, 0, 'O', UWI_A_SHADOWS, 1 }, { 0x18, 0, 0, 'K', 0x18, 1 },                        /* Shift+O; O: the game's */
@@ -246,13 +248,16 @@ static void key_table(void)
         if (t[i].fn == 'K') CHECK(count('K', t[i].a, 0) == 1);
         if (t[i].fn == 'O') CHECK(count('O', t[i].a, 0) == 1);
     }
-    reset();                                       /* Shift for Shift+L is ours only (the old shift_held): */
-    UwiState s = play();                           /* a Shift the game took (pressed outside play) does not count */
+    reset();                                       /* a Shift the game took (pressed outside play), still held: */
+    UwiState s = play();                           /* since 2ba3fd6 (shift_phys, the keyboard's Shift keys held,
+                                                      whoever took them) a command's Shift+ counts it: Shift+L is
+                                                      full bright, not the game's look (2026-12-04: the expectation
+                                                      brought up to date; it was the old shift_held's) */
     s.screen = UWI_PS_CONV, take_centred = 0;
     uwi_key(&s, 0x2A, 1, 0);
     s.screen = UWI_PS_GAME;
     uwi_key(&s, 0x26, 1, 0);
-    CHECK(count('K', 0x10, 1) == 1 && count('O', UWI_A_FULLBRIGHT, 1) == 0);
+    CHECK(count('O', UWI_A_FULLBRIGHT, 1) == 1 && count('K', 0x10, 1) == 0);
 }
 
 /* the controller's ruling 5: a fight-mode left press (the world's: its Space held, the charge) held into the death:
@@ -356,14 +361,35 @@ static void game_key_released_back_in_play(void)
     CHECK(ncalls == 3 && is(2, 'K', 0x11, 0));
     uwi_key(&s, 0x11, 0, 0);
     CHECK(ncalls == 3);
-    reset();                                        /* a key not in the key table (S) stays the game's */
-    s = play(), s.screen = UWI_PS_CONV, s.full_live = 0, take_centred = 0;
-    uwi_key(&s, 0x1F, 1, 0);
+    reset();                                        /* a key not in the key table (X) stays the game's */
+    s = play(), s.screen = UWI_PS_CONV, s.full_live = 0, take_centred = 0;   /* (2026-12-04: X, not S: S is Walk
+                                                                              back, a world command, since the CMD table) */
+    uwi_key(&s, 0x2D, 1, 0);
     s.screen = UWI_PS_GAME, s.full_live = 1;
     uwi_state(&s);
-    CHECK(count('K', 0x1F, 0) == 0);
-    uwi_key(&s, 0x1F, 0, 0);
-    CHECK(count('K', 0x1F, 0) == 1);
+    CHECK(count('K', 0x2D, 0) == 0);
+    uwi_key(&s, 0x2D, 0, 0);
+    CHECK(count('K', 0x2D, 0) == 1);
+}
+
+/* (2026-12-04, work\PLAN-quicksave.md (c)) the Esc row Quick save keys Off (uwi_cmd_off): Shift+F5 / Shift+F9 are the
+   save and load pages again, exactly as before the two commands were there; back On, the quick commands */
+static void quick_keys_off(void)
+{
+    static const int key[2] = {0x3F, 0x43}, quick[2] = {UWI_A_QUICK_SAVE, UWI_A_QUICK_LOAD}, page[2] = {UWI_A_SAVE_PAGE, UWI_A_LOAD_PAGE};
+    for (int off = 1; off >= 0; off--)
+        for (int k = 0; k < 2; k++) {
+            reset();
+            uwi_cmd_off(UWI_A_QUICK_SAVE, off), uwi_cmd_off(UWI_A_QUICK_LOAD, off);
+            UwiState s = play();
+            uwi_key(&s, 0x2A, 1, 0);
+            int n0 = ncalls;
+            uwi_key(&s, key[k], 1, 0);
+            CHECK(ncalls > n0 && is(n0, 'O', off ? page[k] : quick[k], 1));
+            uwi_key(&s, key[k], 0, 0);
+            uwi_key(&s, 0x2A, 0, 0);
+        }
+    uwi_cmd_off(UWI_A_QUICK_SAVE, 0), uwi_cmd_off(UWI_A_QUICK_LOAD, 0);
 }
 
 int main(void)
@@ -377,6 +403,7 @@ int main(void)
         { "menu_repeat", menu_repeat }, { "key_table", key_table },
         { "left_held_into_death", left_held_into_death }, { "esc_f11_tab_owned", esc_f11_tab_owned },
         { "grave_ours_swallowed", grave_ours_swallowed }, { "game_key_released_back_in_play", game_key_released_back_in_play },
+        { "quick_keys_off", quick_keys_off },
     };
     int passed = 0, failed = 0;
     for (unsigned i = 0; i < sizeof tests / sizeof tests[0]; i++) {

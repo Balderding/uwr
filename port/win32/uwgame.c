@@ -51,6 +51,54 @@ static SRWLOCK lock = SRWLOCK_INIT;
 static UwgSnap ring[UWG_KEEP];
 static unsigned frames;
 
+/* The mini-map (the Esc menu's Display row, 2026-12-04: work\PLAN-minimap.md): the map the full map draws (uwconv.c
+   draw_map: seenmap.c's merge with "Map what I saw" On, else PlayersMap) copied here on the GAME's thread at each
+   main-loop frame, where PlayersMap and PlayerLevel are the game's own and never half-changed, with the player's tile
+   and facing of the same moment, under the snapshot's lock; the window's thread takes it (uwg_minimap) under the
+   same lock, only when it changed. Only while the row is on (uwg_minimap_on, set by the menu): off, the capture
+   returns at its first test. Reading only: the game's map and rules are not touched. */
+extern unsigned char PlayersMap[64][64];   /* AUTOMAP.C */
+int port_seen_copy(int lev, unsigned char *out);   /* underworld-exhumed port\sys\seenmap.c */
+volatile int uwg_minimap_on;
+static unsigned char mm_map[64 * 64];
+static int mm_level, mm_x, mm_y, mm_facing;
+static unsigned mm_seq;   /* one more at each change of the map or the level */
+static int mm_fresh;      /* captured since the last uwg_minimap_reset */
+static void mm_capture(void)
+{
+    static unsigned char m[64 * 64];
+    if (!uwg_minimap_on) return;
+    int lev = PlayerLevel;
+    if (!port_seen_copy(lev, m)) memcpy(m, PlayersMap, sizeof m);
+    AcquireSRWLockExclusive(&lock);
+    if (!mm_fresh || lev != mm_level || memcmp(m, mm_map, sizeof m)) {
+        memcpy(mm_map, m, sizeof m), mm_level = lev;
+        if (!++mm_seq) mm_seq = 1;
+    }
+    mm_x = PN.x >> 8, mm_y = PN.y >> 8, mm_facing = (uint16_t)PlayerFacing;
+    mm_fresh = 1;
+    ReleaseSRWLockExclusive(&lock);
+}
+/* the copy forgotten (the row just turned on, or a game gone): none till the game's thread copies again */
+void uwg_minimap_reset(void)
+{
+    AcquireSRWLockExclusive(&lock);
+    mm_fresh = 0;
+    ReleaseSRWLockExclusive(&lock);
+}
+int uwg_minimap(unsigned char map[64 * 64], unsigned *seq, int *level, int *tx, int *ty, int *facing)
+{
+    int ok;
+    AcquireSRWLockShared(&lock);
+    ok = mm_fresh;
+    if (ok) {
+        if (*seq != mm_seq) memcpy(map, mm_map, sizeof mm_map), *seq = mm_seq;
+        *level = mm_level, *tx = mm_x, *ty = mm_y, *facing = mm_facing;
+    }
+    ReleaseSRWLockShared(&lock);
+    return ok;
+}
+
 void __wrap_cFBtoScreen(void)
 {
     UwgSnap *s;
@@ -72,6 +120,7 @@ void __wrap_cFBtoScreen(void)
 #ifndef UWPORT_GAMEVIEW   /* uw-new: at the main loop's frames only (gv_notify), never inside an effect */
     uwi_capture();   /* the inventory, for our panel (uwinv.c) */
     uwl_capture();   /* what the crosshair is on, for the readout (uwlook.c) */
+    mm_capture();    /* the mini-map's (while its row is on) */
 #endif
 }
 
@@ -127,6 +176,7 @@ static void gv_notify(int ev)
     if (ev == PV_SHOWN && port_view.regular) {   /* a main-loop frame on the screen (send_db) */
         uwi_capture();   /* the inventory, for our panel (uwinv.c) */
         uwl_capture();   /* what the crosshair is on, for the readout (uwlook.c): the original's own pick pass */
+        mm_capture();    /* the mini-map's (while its row is on) */
     }
 }
 
@@ -159,6 +209,7 @@ int uwg_snapshot_back(int k, UwgSnap *out)
 }
 
 int uwg_snapshot(UwgSnap *out) { return uwg_snapshot_back(0, out); }
+int uwg_player_level(void) { return PlayerLevel; }
 
 /* the view's lens as the last frame had it (the zoom word and size), for mapping a click in our full-screen view to the original's */
 int uwg_view_info(int *zoom, int *w, int *h)

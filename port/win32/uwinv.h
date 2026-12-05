@@ -129,12 +129,23 @@ enum {
                           (keys.c port_target_at, as mous_in_3d's click); -1, -1 the crosshair */
     UWI_OP_AIM3D,      /* aim mode (a missile spell, input mode 3): a, b = the point, or -1, -1 the crosshair: fired there
                           (keys.c port_aim_at: BlastFunction, as mous_in_3d's right click) */
-    UWI_OP_SAVE,       /* a = a slot 1..4: saved there with uwi_save_desc's description (GAMEWRAP.C's DoSaveRest, no prompt) */
-    UWI_OP_LOAD        /* a = a slot 1..4: restored (DoSaveRest, as the original's restore panel does it) */
+    UWI_OP_SAVE,       /* a = a slot 1..4: saved there with uwi_cmd_text's description (GAMEWRAP.C's DoSaveRest, no prompt);
+                          b = 1: a quick save (in the air or dead refused, uwi_cmd_text's note said when it succeeded) */
+    UWI_OP_LOAD        /* a = a slot 1..4: restored (DoSaveRest, as the original's restore panel does it); b = 1 a quick load
+                          (its note said when it succeeded) */
 };
-void uwi_save_desc(const char *d);           /* the description the next UWI_OP_SAVE writes (our save screen) */
+/* the quick save keys (2026-12-04, quicksave.h): uwi_quick_init sets GAMEWRAP.C's port_saverest_hook once; uwi_quick_slot
+   the slot last saved to or restored from with success (0 none yet) */
+void uwi_quick_init(void);
+int uwi_quick_slot(void);
+/* (2026-12-04, auto-run: work\PLAN-keycard.md) restores that succeeded so far (DoSaveRest's, whoever asked): a
+   change is a game loaded */
+unsigned uwi_restore_count(void);
 int uwi_input_mode(void);                   /* GameInputMode as last captured (every frame, our panel open or not) */
 int uwi_cmd(int op, int a, int b, int c);   /* queued for the game's thread; 0 when the ring is full */
+/* (2026-12-04, review) the same with UWI_OP_SAVE / UWI_OP_LOAD's texts carried in the ring: desc the save's
+   description, note the line said when a quick one (b = 1) has gone through; 0 when the ring is full */
+int uwi_cmd_text(int op, int a, int b, int c, const char *desc, const char *note);
 int uwi_cmd_pending(void);                  /* commands not yet run */          /* show this object in the original's panel (its bags opened, scrolled to it), by the
                                       original's own FixBagArea / OpenTheBag / ScrollItemsUp, at the next frame */
 /* the grid's hit codes beyond the display positions (uwinv_draw.c's uwi_panel) */

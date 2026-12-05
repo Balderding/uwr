@@ -33,7 +33,7 @@ show at the moment is left out of the strip. The menu opens on the tab you were 
 | **Default settings** | Puts every row of the tab back to its default, the value the game uses when your settings file says nothing. It acts on Enter, Space or a left click only, so Left, Right and a right click cannot set it off by accident. It is the same as choosing the preset called Default. |
 
 Some rows are never touched by a preset or by Default settings, because they need a restart or depend on your
-machine: Display, Full screen, Renderer, Font, Music on / off and Sound on / off, the two sound device rows, HDR
+machine: Display, Full screen, Renderer, Font, Menu order, Music on / off and Sound on / off, the two sound device rows, HDR
 peak brightness and HDR paper white, Language model and Model runs on, the AI log rows, and the rows that only
 give information. Music volume and Sound volume are put back to 100% by Default only; the other Sound presets
 leave them as they are. A row that is not shown at the moment, or that your graphics card does not offer, is
@@ -41,7 +41,7 @@ passed over.
 
 | Tab | Presets | What each one sets |
 | --- | --- | --- |
-| Display | Default | Field of view 85, Smooth motion On, Message fade 5 s, the three door rows On, Font size 80%, Menu text, Conversation text and Message text Smooth, Menu background Solid colour, Quick menu drawing On, Quick inventory drawing On, Quick conversation drawing On, Pointer in menus System, Character sheet Full. |
+| Display | Default | Field of view 85, Smooth motion On, Message fade 5 s, the three door rows On, Font size 80%, Menu text, Conversation text and Message text Smooth, Menu background Solid colour, Quick menu drawing On, Quick inventory drawing On, Quick conversation drawing On, Pointer in menus System, Character sheet Full, Mini-map Off. |
 | Graphics | Default | DLSS Super Resolution On in DLAA mode, Ray tracing On, Ray Reconstruction On, DLSS 5 On (style B - Natural, intensity and structure 100%), Bounced light On, Object shadows On, Textures Original, the three map detail rows As the textures, Normal maps On at strength 0.75, Joint shadows 100%, Relief shadows Depth 8, Light colour CAT16, Light fade 2 / 3 / 4 tiles, Fire breathing 20%, Light adaptation Automatic, HDR output On, Frame overlap On. |
 | | Fastest | As Default, but DLSS mode Performance, Bounced light Off, Object shadows Off, Relief shadows Off. |
 | | Balanced | As Default, but DLSS mode Quality and Textures Upscaled 256. |
@@ -73,6 +73,24 @@ The Sound presets other than Default, and the AI presets, also put the tab's oth
 "As Default, but" says for the Graphics ones. The public download's settings file differs from Default in a few
 rows (see Defaults below), so a fresh copy may show Custom on some tabs.
 
+**A-Z and find.** With the Display row **Menu order** set to A-Z (added 2026-12-04), the menu shows one list
+instead of tabs: every row that any tab shows at the moment, in alphabetical order by its name, each followed by
+its tab in grey, for example "Echo detail [Sound tuning]". The tab strip then holds a single name, A-Z. Every row
+works exactly as on its tab: the same values, steps, help text and conditions for being shown.
+
+- **Type to find.** Typing letters or digits keeps only the rows whose name contains them (capitals do not matter;
+  the grey tab names are not searched). What you typed stands in the title, "Find: ech_". Backspace takes the last
+  letter back; Space adds a space once something is typed (with nothing typed it chooses the row, as always).
+  Ctrl or Alt with a letter is not typed. No letter reaches the game while the menu is open.
+- **Esc** first goes back from a tab opened from the list (below), then clears what you typed, and only then closes
+  the menu.
+- **Tabs that are pages of their own** (Keys, Fog and smoke, Sprites) are one entry each, marked [tab]. The
+  **Preset** and **Default settings** rows of each tab are left out of the list; instead each tab that has presets
+  has one entry "<tab> presets", marked [tab]. Choosing such an entry (Enter, Right or a click) opens that tab just
+  as the menu in tabs shows it, its Preset row chosen; the strip then reads "A-Z" and the tab's name. Esc, Tab or a
+  click on "A-Z" goes back to the list, with the entry you came from chosen again.
+- In the original's display the menu always uses tabs.
+
 **Changes take hold at once**, and you hear or see them behind the menu, unless the row says "from the next
 start". Every change is kept: the game writes it to its settings file (`settings.txt`) or to its own config
 file, and reads it back the next time you start.
@@ -98,14 +116,19 @@ A "tile" or "map square" is one square of the game's map: 8 feet, about 2.4 metr
 | **Resume** | Closes the menu and goes on with the game. Esc does the same. |
 | **Save game (F5)** | Opens the Save page (below). F5 opens it straight from the game. |
 | **Load game (F9)** | Opens the Load page (below). F9 opens it straight from the game. |
+| **Quick save keys** | On (default) / Off | On: two commands on the Keys tab, Quick save (Shift+F5) and Quick load (Shift+F9). Quick save saves to the slot you last saved to or loaded from in this run, with the game's own save, exactly as choosing that slot on the Save page does (the same description: the level and the time); Quick load loads that slot as the Load page does. Until you have saved or loaded a slot once (from this menu's pages, F5 / F9, or the original's own panel) they save and load nothing and say so: a quick save never picks a slot itself. They work only where F5 would open the Save page (in play, the 3D view up, no menu open), never in a conversation, the map, a cutscene or on the death screen; a quick save is also refused while you fall or jump (the save keeps no motion). Each outcome is a line in the message box, such as "Quick saved: Slot II - Level 3, 12-04 18:22" (the game's own "Saving Game ..." lines come first). Off: the two commands do nothing, and Shift+F5 and Shift+F9 open the Save and Load pages as F5 and F9 do, as before. Kept in settings.txt (quicksave_keys). (Added 2026-12-04.) |
+| **Key card** | On (default) / Off | On: a command on the Keys tab, Key card (F12), shows or hides a card of the most useful keys in the middle of the view, in six groups: Moving, Fighting and magic, Looking and using, Screens, Saving, Menu. The card is made from your keys as they are at that moment (the Keys tab's own table), so it is right after any change there; a command with no key reads "none", and the quick save keys and the auto-run key are left out while their rows are Off. It is drawn in the menu's smooth letters on a dark card with a thin gold frame (headings in gold, the keys in gold, never red), smaller only when it would not fit the window. It shows by itself once, the very first time you play (a second after the 3D view is up), for 8 seconds or until you press any key; settings.txt then gets "keycard_seen 1" and it never shows by itself again. It hides when this menu, the inventory, the map or a conversation opens. F1 was not free (it is the Esc menu's second key), so the card has F12, which had no command and no meaning in the 1992 game. Off: no card, it never shows by itself, and F12 reaches the game as before. Kept in settings.txt (keycard). (Added 2026-12-04.) Default On. |
+| **Auto-run key** | On (default) / Off | On: a command on the Keys tab, Auto-run on / off (Num Lock), makes you walk forward by itself. It sends the game exactly what holding the forward key sends, through the same code, so the walk is the original's own: hold Shift and you run, let go and you walk. Num Lock again stops it, and so does any movement key (forward, back or a step to the side; forward takes over as if you had held it all along), opening this menu, the settings screen, the map, the inventory or a conversation, the window losing the focus, going to another level, dying, or a game being loaded. While it is on, a small "Auto-run" stands in the top-left corner of the view (light letters with a dark edge). Num Lock was chosen because no command had it and the 1992 game gives it no meaning; give it another key on the Keys tab if your keyboard has none. Off: the command does nothing and Num Lock reaches the game as before. Kept in settings.txt (autorun). (Added 2026-12-04.) Default On. |
 | **New game (title screen)** | Goes back to the title screen so you can start a new character. Anything you have not saved is lost. |
 | **Start-up settings (F11)** | Opens the settings screen the game has at its start, over the game: mouse capture (Follow / Lock), mouse-look speed, the master volume, the window (full screen, its scale, 4:3, whole-number scaling), the game's and the Roland ROMs' folders, recording sessions, and whether that screen shows at each start. F11 closes it again (or opens it straight from the game). |
 | **Quick fades** | On (default): the map and the game's screens come up at once. Off: the original's half-second fades. Kept in uw1port.cfg (quick_fades). |
 | **Map what I saw** | On (default): the map marks every place you have seen in the 3D view: in your field of view, in plain sight (rock and shut doors block it, a portcullis does not), and lit by your light, a light of the level or glowing lava. A door stays on the map once seen. Kept with your saves (SAVE0\UWRMAP.DAT, copied into each save slot with the rest). Off: the original's map alone; it only marks what its own narrow view (16 tiles deep, about 90 degrees, well lit) saw. The original's map is still kept underneath and saved as before either way, and the experience for exploring is the original's. Kept in uw1port.cfg (map_seen). (Added 2026-11-21.) |
 | **Map level arrows** | Levels 1 to 8 (default): the map's up and down arrows (and the modern keys' S and W) stop at level 8, the last level with a map. Original (to 99): they go on to level 99, as the original's do, every page past 8 blank. Kept in uw1port.cfg (map_arrows8). (Added 2026-11-21.) |
+| **Conversation journal** | On (default): every conversation's text is kept: what the other said, the answers you chose (and anything you typed), and narration, with who it was, the dungeon level and the in-game day it began on. **T** opens the journal (below). The journal belongs to the game you are playing: saving writes it with the save (SAVE0\UWRJRNL.DAT, copied into the save slot with the rest), loading a slot brings back that slot's journal (a slot without one, or one that cannot be read, gives an empty journal), and a new game starts empty. At most 2 MB of text is kept; past that the oldest talks go. It only records: the conversations and the game are the original's. Off: nothing is kept, no file is written, and T does nothing, as the original. Not shown in the original's display. Kept in settings.txt (journal 0 or 1). (Added 2026-12-04.) |
 | **Map notes kept right** | On (default): the notes you write on the map are saved as you leave them. Off: the original's faults: when you erase the last note left, it comes back the next time you open the map; of two erased notes next to each other in the list, the second stays. Kept in uw1port.cfg (map_notes_fixed). (Added 2026-11-21.) |
 | **Log detail** | How much the game writes to uwr.log. Normal is enough unless you are chasing a problem. Errors only: just what went wrong. Warnings: also what the game worked round. Normal (default): also what it is doing. Everything: also the fine detail. Takes hold at once, for the game and for the renderer. Kept in uw1port.cfg (log_detail). If UWR_LOGLEVEL is set when the game starts, it wins at the start. |
 | **Quick quit** | On (default) / Off | On: when you quit, the game closes at once after saving what it keeps (its settings, the log, the recording) and leaves the graphics card's clean-up to Windows. Since the November 2026 Windows and NVIDIA driver update the full clean-up crashes inside NVIDIA's DLSS when the game quits. Off: the full clean-up, as before. Windows only. (Added 2026-11-22.) |
+| **First-start progress** | On (default) / Off | On: the very first start, while the relief maps are made from your game's pictures (once, a few seconds to a few minutes), shows how far it has got in the window's title ("First start: making relief maps (once)... 40%"). Off: the window waits blank until they are made, as before. Takes hold at the next start (it only matters on a start that makes the maps). Kept in settings.txt (first_start_progress). Windows only. (Added 2026-12-04.) |
 | **Quit the game** | Closes the game at once, without asking. Anything you have not saved is lost. |
 
 ### The Save and Load pages
@@ -116,6 +139,19 @@ Both pages show the same five rows.
 | --- | --- |
 | **Slot I** to **Slot IV** | The four save slots. A used slot shows its description (the dungeon level and the date and time it was saved); a free one shows "(empty)". On the Save page, choosing a slot saves the game there at once and closes the menu; a game already in that slot is overwritten. On the Load page, choosing a used slot loads it and closes the menu; an empty slot does nothing. |
 | **Back** | Back to the options. Esc does the same. |
+
+### The Conversation journal (T)
+
+T (the Keys tab's **Conversation journal** row; the key is free in the original, while J is its jump) opens the
+menu on the journal, with the game paused, when the row **Conversation journal** is On.
+
+- **The list**: everyone you have talked to, the newest talk first, each with how many talks and where the last one
+  was ("2 talks, last on level 3, day 4"). Up and Down, the wheel or the pointer choose; Enter or a click opens them.
+- **The reader**: every talk with them, oldest first, each under its heading (level and day), opened at the newest
+  talk. Their words are in light grey, your answers in light blue, narration in pale green, headings in gold. The
+  wheel, Up and Down, PgUp and PgDn, Home and End, and the scrollbar scroll it. Esc (or Backspace, or a right click)
+  goes back to the list.
+- Esc on the list, or T on either page, closes the journal.
 
 ## Display
 
@@ -135,12 +171,14 @@ Both pages show the same five rows.
 | **Font size** | Steps of 5% (shown in pixels and percent). Default 80% | The size of the interface's letters. 100% is the size the game picks for your screen resolution. The smallest is 6 pixels, the largest 60. |
 | **Menu text** | Smooth (default) / The original's | This menu's letters: a smooth font at your screen's full sharpness, or the original game's small capitals. |
 | **Menu background** | Solid colour (default) / Leather | What lies behind this menu's rows and text: one dark colour, the easiest to read, or the game's own leather. |
+| **Menu order** | Tabs (default) / A-Z | Tabs: the rows sorted into tabs, the menu as it always was. A-Z: one list of every row in alphabetical order, each with its tab after it in grey, and typing letters finds a row (see A-Z and find, above). Changing it keeps this row chosen. Not touched by the Display presets; not shown in the original's display. Kept in settings.txt (menu_order 0 or 1). (Added 2026-12-04.) |
 | **Quick menu drawing** | On (default) / Off | On: with Vulkan and Pointer in menus set to System, the graphics card lays this menu over the picture and is sent it again only when something in it changes, so the game keeps nearly its full frame rate with the menu open (at 2560x1440 about 9 ms a frame, against 7.4 with it shut). Otherwise (Direct3D 12, or the drawn pointer): the menu's picture is kept and drawn again only when something in it changes, and the pointer is laid over its own small box. Off: the whole menu is drawn again every frame, as before (at 1920x1080 that took about 19 ms a frame, and more on a bigger screen). (Added 2026-11-22.) |
 | **Quick conversation drawing** | On (default) / Off | On: the conversation screen's pieces of the original's picture and their dark edges are laid down without the slow pixel-by-pixel loops, and the text's lines and letters are kept while they stay the same (at 2560x1440 the screen went from about 19.5 to 2.2 ms a frame); the picture is the same, pixel for pixel (checked against the old drawing). Off: drawn as before. (Added 2026-11-22.) |
 | **Quick inventory drawing** | On (default) / Off | On: the graphics card lays the inventory panel and its text over the picture, so the frame rate stays as with the panel shut (with our Esc menu open over it the panel is drawn the old way, under the menu). Off: the processor lays the panel over the whole picture every frame, as before (about 11 ms a frame at 2560x1440). Vulkan only; with Direct3D 12 the panel is always drawn the old way. (Added 2026-11-22.) |
 | **Pointer in menus** | System (default) / Drawn | System: in this menu and the inventory the pointer is the system's own cursor (made from the game's own cross, or from the thing you carry and its count), so it moves at the monitor's refresh whatever the game's frame rate. Drawn: the game draws the pointer into its picture as before, so it moves only as often as a frame is drawn. The world's pointer and conversations keep the original's own. (Added 2026-11-22.) |
 | **Conversation text** | Smooth (default) / Original | The letters in conversations. |
 | **Message text** | Smooth (default) / The original's | The letters in the message box. Smooth is smaller and easier to read. |
+| **Mini-map** | On / Off (default) | On: a small square map in the top-right corner of the 3D view, about a fifth of the view's height, of the places you have seen round you (15 squares a side), north up, with your arrow in the middle pointing the way you face. It shows exactly what the full map shows (with Map what I saw, ours and the original's together; without it, the original's alone), never a square you have not seen, in the full map's colours (lava amber), on a slightly see-through parchment with a thin frame. Fixed size: no zoom and no pan, as the full map. Hidden while the map, a conversation, this menu or the inventory is open. It only reads the map: the game's map, its saves and its rules are untouched. Off: no mini-map and none of its work done. Kept in settings.txt (minimap). (Added 2026-12-04.) |
 | **Character sheet** | Full (default) / The game's page | The sheet in the inventory (Tab). Full shows every number the rules use; the other choice is the game's own statistics page. |
 
 ## Graphics
@@ -546,7 +584,7 @@ These shape the OpenAL reverb of level 2. At High the echoes come from Steam Aud
 | **Steam Audio on speakers** | On (default) / Off | With speakers or Headphone 3D off: Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the two speakers. Off: speakers get OpenAL's sound and our own muffling, as before (the echoes stay Steam Audio's either way). |
 | **Surround speakers** | On (default) / Off | With 4, 5.1 or 7.1 speakers (as Windows is set up): Steam Audio's sound and echoes are mixed for every speaker around you, so a sound behind you comes from behind. Off: they come from the front two only, as before. The game's other sounds use every speaker either way. Headphones are not changed: they keep the 3D sound made for two ears. The sound starts again when you change it. |
 | **Always headphones** | On (default) / Off | The sound is made for headphones (the 3D head) even when the device says it is 4, 5.1 or 7.1 speakers, as many headsets do: OpenAL Soft is asked for stereo headphone output (ALC_OUTPUT_MODE_SOFT, stereo HRTF). Before 2026-11-30 such a headset got speaker sound with no head. Turn the headset's own virtual surround off in its app, or it changes the sound a second time. On real surround speakers only the front two play then: choose Off. Off: the device's own layout, as before. The sound starts again when you change it. | Headphone 3D sound On. |
-| **Head shape** | KU100 head (SADIE II) (default since 2026-12-01), KEMAR head (SADIE II) (the default from 2026-11-29), or Steam Audio's own | The head your headphone sound is made for. Every head hears a little differently; when sounds behind or above you seem to come from in front, try another. Measured heads are `.sofa` files in `uwr\hrtf` (SADIE II's KU100 and KEMAR dummy heads to start with; any SOFA "SimpleFreeFieldHRIR" file works). KEMAR is the default: it has a torso and goes down to 81 degrees below, where Steam Audio's own head stops at 45. The list puts a KEMAR head first, then the rest by name, so the default stays KEMAR whatever else is added; without a KEMAR file the default is the first head there, and with no head files at all Steam Audio's own. The echoes start again when you change it. |
+| **Head shape** | KU100 head (SADIE II) (default since 2026-12-01), KEMAR head (SADIE II) (the default from 2026-11-29), or Steam Audio's own | The head your headphone sound is made for. Every head hears a little differently; when sounds behind or above you seem to come from in front, try another. Measured heads are `.sofa` files in `uwr\hrtf` (SADIE II's KU100 and KEMAR dummy heads to start with; any SOFA "SimpleFreeFieldHRIR" file works). The list puts a KEMAR head first, then the rest by name; the default is the second in that list, the KU100 head as shipped (KEMAR has a torso and goes down to 81 degrees below, where Steam Audio's own head stops at 45). With fewer than two head files the default is Steam Audio's own. The echoes start again when you change it. |
 | **Close sounds louder** | On (default) / Off | A sound within one square of you gets louder the closer it is, up to 3 times (+10 dB) at a third of a square, while its echo stays as it is, so the sound itself stands out from the room as a real one beside you does. Eased over each block, never a jump. Not your own sounds. Needs Sound by Steam Audio. | Only for a sound in plain sight: one close behind a door or reached round a corner gets none of it.
 | **Close-by effect** | Off, 1 to 9. Default 3 | A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does (the near field; Resonance Audio's model: the sound again with its lows +6 dB, 0.67 ms late, to the nearer ear, at 1 / distance - 1, times this / 9). Held back so that it never lifts a sound by more than 6 dB. Needs Headphone 3D sound and Sound by Steam Audio. | Only for a sound in plain sight: one close behind a door or reached round a corner gets none of it.
 | **Echo direction detail** | Plain / Fine (default) | Plain: the echoes come from 4 broad directions (first-order ambisonics). Fine: 9 (second order), so each echo comes more clearly from its own wall; about twice the work. The echoes start again when you change it. |
@@ -597,14 +635,16 @@ mouse buttons.)
 - A key that has lost its command does nothing there. It never falls back to an older meaning.
 - Some commands come with two keys (Walk forward: W and Up arrow). Each has its own row, marked "second key".
 - The rows by group:
-  - Moving: walking, stepping, turning, running, jumping, the standing long jump (Ctrl + Space), looking.
+  - Moving: walking, stepping, turning, running, jumping, the standing long jump (Ctrl + Space), looking, auto-run
+    on / off (Num Lock; the Game tab's Auto-run key).
   - Acting: use, look, fight mode, cast, track, sleep, map, the original's talk, get and look icons (F2, F3, F4), and
     the mouse buttons: "Left button" and "Right button" give a key that clicks at the crosshair (no key at first).
-  - Panels: inventory (I, and Tab as its second key), rune bag, character and statistics pages, scrolling the
-    inventory, compass, flasks, pulling the chain (F7).
-  - Menus: Esc (fixed), the Esc menu's second key (F1), the settings screen (F11), and the original's Ctrl + M, F,
-    D and Q, which open this menu.
-  - Saving and loading: the save and load pages (F5, F9, and the original's Ctrl + S and Ctrl + R).
+  - Panels: inventory (I, and Tab as its second key), rune bag, character and statistics pages, the
+    conversation journal (T), scrolling the inventory, compass, flasks, pulling the chain (F7).
+  - Menus: Esc (fixed), the Esc menu's second key (F1), the settings screen (F11), the key card (F12; the Game
+    tab's Key card), and the original's Ctrl + M, F, D and Q, which open this menu.
+  - Saving and loading: the save and load pages (F5, F9, and the original's Ctrl + S and Ctrl + R), quick save
+    (Shift + F5) and quick load (Shift + F9) of the slot last saved to or loaded from (the Game tab's Quick save keys).
   - The map: the level above (W), below (S), back to your level (C).
   - Conversation answers 1 to 4; runes on the shelf (Ctrl + Alt + the rune's letter, Ctrl + Alt + Backspace takes
     the last off, Ctrl + Alt + Space casts). A rune given a plain key is still sent to the game as Ctrl + Alt + its

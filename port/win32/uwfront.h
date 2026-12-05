@@ -83,6 +83,9 @@ typedef struct {
        open one before rows, and the tab under the pointer or -1 (menu_draw.c's md_tabs, md_tab_at) */
     void (*tabs)(const char *const *names, int n, int open);
     int (*tab_at)(int mx, int my);
+    /* (2026-12-04) a page of text to read (the conversation journal's): menu_draw.c md_page, md_page_scroll */
+    int (*page)(const char *title, const char *text, unsigned gen, const char *foot, int mx, int my);
+    void (*page_scroll)(int lines);
 } UwfMenuFns;
 void uwf_soft_menu(const UwfMenuFns *f);
 

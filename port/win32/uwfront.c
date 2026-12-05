@@ -23,8 +23,13 @@
 #include "uwaudio.h"
 #include "sys/enhance.h"
 #include "uwinput.h"
+#include "quicksave.h"
+#include "keycard.h"
+#include "autorun.h"
 #include "uwfront.h"
 #include "rlog.h"
+#include "setfile.h"
+#include "uwjournal.h"   /* (2026-12-04) the conversation journal: its page here, its store and hooks there */
 #define UWF_PATH 260                   /* (Win32's MAX_PATH: the paths' buffers as they were) */
 /* the MS C runtime's _stricmp for ASCII (the C locale's tolower): 0 when the two are the same but for case */
 static int uwf_stricmp(const char *a, const char *b)
@@ -98,6 +103,13 @@ static volatile unsigned char hud_runes[3] = {0x18, 0x18, 0x18}, hud_spells[3] =
 static void (*hud_magic_fn)(const unsigned char *runes, const unsigned char *spells);
 static void (*hud_combat_fn)(int eyes, int pow);   /* uwv_hud_combat: our gargoyle's glow and the swing indicator */
 static void (*hud_vitals_fn)(const int *v);        /* uwv_hud_vitals: health, mana, poison for the panel's beakers */
+static void (*hud_minimap_fn)(const unsigned char *pm, unsigned seq, int level, int tx, int ty, int facing);   /* uwv_minimap: the Mini-map row's */
+static void (*hud_keycard_fn)(const char *const *lines, int n, const char *title, const char *foot);   /* uwv_keycard: the Key card row's */
+static void (*hud_note_fn)(const char *text);      /* uwv_hud_note: a small note in the HUD's top-left corner (Auto-run) */
+/* the key card (2026-12-04, work\PLAN-keycard.md; keycard_draw below): shown with its key (kc_manual) or by itself at
+   the first start (kc_auto_t: since when, 0 not); kc_ate: the key press that just hid the first start's card */
+static int kc_manual, kc_ate;
+static uint64_t kc_auto_t;
 void port_hud_runes(const unsigned char *runes) { for (int i = 0; i < 3; i++) hud_runes[i] = runes[i]; }
 void port_hud_spells(const unsigned char *spells) { for (int i = 0; i < 3; i++) hud_spells[i] = spells[i]; }
 static int world_click(int type, unsigned button);
@@ -268,7 +280,10 @@ static void handle_key(int c, int down, int repeat)
     if (c == 0x3B && down == 1 && !repeat && uwl_left_panel() == 1) f1_esc = 1;
     if (c == 0x3B && f1_esc) { c = 0x01; if (!down) f1_esc = 0; }
     input_state(&s);
+    kc_ate = 0;
+    if (kc_auto_t && down == 1 && !repeat) kc_auto_t = 0, kc_ate = 1;   /* (the first start's key card: gone at any key) */
     uwi_key(&s, c, down, repeat);
+    kc_ate = 0;
     if (c == 0x01 && down == 1 && !repeat && uwlog_instrument()) uwlog_instrument_clear();   /* (that Esc ends the playing:
                                                                      the cup's tune ends it without its message) */
 }
@@ -563,6 +578,9 @@ static struct view {
     /* the same with a line a row saying what it does, shown at the menu's foot (NULL in an older DLL) */
     int (*menu_rows2)(const char *title, const char *const *labels, const char *const *values, const char *const *hints, int n, int sel, int mx, int my);
     void (*menu_wheel)(int notches);          /* the menu's list scrolled (the wheel: up positive) */
+    /* (2026-12-04) a page of text in the menu's panel, the conversation journal's reader (NULL in an older DLL: none) */
+    int (*menu_page)(const char *title, const char *text, unsigned gen, const char *foot, int mx, int my);
+    void (*menu_page_scroll)(int lines);
     int (*menu_click)(int mx, int my, int down); /* a left press / release on the menu's scrollbar: 1 taken */
     /* the Fog and smoke page (all NULL in an older DLL: no page): the rows' sliders drawn and under the
        pointer (uwv_menu_sliders, uwv_menu_slider), and the rows themselves (src\volfog.inc's uwv_vol_*) */
@@ -662,6 +680,9 @@ static void view_open(const char *dll)
     hud_magic_fn = (void (*)(const unsigned char *, const unsigned char *))uwp_lib_sym(V.dll, "uwv_hud_magic");
     hud_combat_fn = (void (*)(int, int))uwp_lib_sym(V.dll, "uwv_hud_combat");
     hud_vitals_fn = (void (*)(const int *))uwp_lib_sym(V.dll, "uwv_hud_vitals");
+    hud_minimap_fn = (void (*)(const unsigned char *, unsigned, int, int, int, int))uwp_lib_sym(V.dll, "uwv_minimap");
+    hud_keycard_fn = (void (*)(const char *const *, int, const char *, const char *))uwp_lib_sym(V.dll, "uwv_keycard");
+    hud_note_fn = (void (*)(const char *))uwp_lib_sym(V.dll, "uwv_hud_note");
     V.log = (void (*)(const char *, int, int, float, int))uwp_lib_sym(V.dll, "uwv_log");
     V.fight = (void (*)(int))uwp_lib_sym(V.dll, "uwv_fight");
     V.menu = (int (*)(int, int, int, int))uwp_lib_sym(V.dll, "uwv_menu");
@@ -678,6 +699,8 @@ static void view_open(const char *dll)
     V.menu_rows = (int (*)(const char *, const char *const *, const char *const *, int, int, int, int))uwp_lib_sym(V.dll, "uwv_menu_rows");
     V.menu_rows2 = (int (*)(const char *, const char *const *, const char *const *, const char *const *, int, int, int, int))uwp_lib_sym(V.dll, "uwv_menu_rows2");
     V.menu_wheel = (void (*)(int))uwp_lib_sym(V.dll, "uwv_menu_wheel");
+    V.menu_page = (int (*)(const char *, const char *, unsigned, const char *, int, int))uwp_lib_sym(V.dll, "uwv_menu_page");
+    V.menu_page_scroll = (void (*)(int))uwp_lib_sym(V.dll, "uwv_menu_page_scroll");
     V.menu_click = (int (*)(int, int, int))uwp_lib_sym(V.dll, "uwv_menu_click");
     V.menu_sliders = (void (*)(const float *, int))uwp_lib_sym(V.dll, "uwv_menu_sliders");
     V.menu_slider = (int (*)(int, int, int, float *))uwp_lib_sym(V.dll, "uwv_menu_slider");
@@ -1567,7 +1590,11 @@ static void volume_step(int *v, int step, const char *key)
     snprintf(b, sizeof b, "%d", *v);
     if (plat_home()) port_config_set(plat_home(), key, b);
 }
-static int menu_ids[160], menu_n;   /* (160: MENU_MAX, below) */
+/* (2026-12-04: MENU_MAX 512 for the A-Z list, every tab's rows in one; a list in Tabs order stays within
+   MENU_TAB_MAX, 160 as before: menu_cap) */
+#define MENU_MAX 512
+#define MENU_TAB_MAX 160
+static int menu_ids[MENU_MAX], menu_n, menu_cap = MENU_TAB_MAX;
 /* our save and load pages (our display shows none of the original's panel): 0 the options, 1 save, 2 load;
    a page's rows are the four slots (MO_SLOT + 1..4) and Back. The save goes through the game's own DoSaveRest on its
    thread (uwinv.c's UWI_OP_SAVE / UWI_OP_LOAD), the description written for the player: the level and the time */
@@ -1582,6 +1609,15 @@ enum { MO_KEYPAGE = 108, MO_KEYDEFAULT = 109, MO_KEY = 2000, MO_KEYFOLD = 2400 }
    (MO_SPR + the object: one for each picture that is in uwr\newsprites\objects, none when there is none) */
 enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999 };   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
 static int menu_page;
+/* (2026-12-04) the conversation journal's two pages: 3 the people talked to (rows MO_JR + their number, newest first),
+   4 the reader (every talk with the one chosen: menu_draw.c md_page, not rows). Opened by its key (T); Esc steps back
+   (the reader to the list, the list closes), the key closes either */
+enum { MO_JR = 5000, MO_JR_NONE = 4999, JR_MAX = 400 };
+static UwjPerson jr_people[JR_MAX];
+static int jr_n, jr_pick;
+static char *jr_text;                   /* the reader's text (uwj_person_text), JR_TEXT bytes */
+#define JR_TEXT (UWJ_LIMIT + 64 * 1024)
+static unsigned jr_gen;
 static char slot_desc[4][48], slot_time[4][24];
 static int slot_used[4];
 /* the four save slots' names and times, read from SAVEn/DESC */
@@ -1622,7 +1658,8 @@ static void slots_read(void)
 static void menu_open_page(int page)
 {
     menu_open = 1, menu_page = page, menu_sel = 0;
-    if (page) slots_read();
+    if (page == 1 || page == 2) slots_read();
+    if (page == 3) jr_n = uwj_ui_people(jr_people, JR_MAX);   /* (the game is paused under the menu: it stays so) */
     port_pause(1);
 }
 static int quit_armed;               /* Quit chosen once: the next choice quits */
@@ -1633,8 +1670,7 @@ static void ctrl_key(int c)
     game_key(0x1D, 1), uwp_sleep_ms(70), game_key(c, 1), uwp_sleep_ms(70), game_key(c, 0), uwp_sleep_ms(70), game_key(0x1D, 0);
 }
 /* The rows in the order shown, under their headings (every setting a row). opt: the renderer's option (uwv_option) or -1 ours; hint: what the row does, shown at the menu's foot. A
-   renderer's row is there once the renderer has the option. */
-#define MENU_MAX 160
+   renderer's row is there once the renderer has the option. (MENU_MAX: above) */
 /* The sound's dials, to tune the reverb and the rest by ear: every number that was fixed in uwaudio.c, uwsteam.c
    and uwacoustic.c is a key of settings.txt (uwaudio.c's TU has the list) with a row here, under "Sound tuning".
    Ours, not the renderer's: read once from settings.txt, written there at each step, heard at once
@@ -1734,7 +1770,7 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
     /* 41 */ {"acoustics_echo_voices", 20, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
     /* 42 */ {"acoustics_direct_thread", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 43 */ {"acoustics_steam_speakers", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 44 */ {"acoustics_head", 2, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 1 since 2026-11-29: KEMAR head (SADIE II)) */
+    /* 44 */ {"acoustics_head", 2, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 2 since 2026-12-01: KU100 head (SADIE II), the second after KEMAR) */
     /* 45 */ {"acoustics_echo_order", 2, 1, 2, 1, DK_NUM, DN_HIGH, ""},  /* (Steam Audio started again: uwaudio_tune) */
     /* 46 */ {"acoustics_scatter_by_mat", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
     /* 47 */ {"acoustics_materials", 0, 0, 1, 1, DK_NUM, DN_AC, ""},     /* (the sound started again: the table is read then) */
@@ -1817,6 +1853,25 @@ static const struct { const char *key; int dflt, lo, hi, step, kind, need; const
        is a huge creature like a golem": uwaudio.c heights_on, size_on; fxevent.c fx_critter_place) */
     [92] = {"fx_sound_heights", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
     [93] = {"fx_creature_size", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
+    /* (2026-12-04, the user: the Esc menu in A-Z order with group tags and type-to-find: the Display tab's row Menu
+       order, 0 Tabs, 1 A-Z; az_rows_build. Not sound: dial_step re-tunes nothing for it) */
+    [94] = {"menu_order", 0, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    /* (2026-12-04, w1fix: the first start's relief maps, their progress in the window's title; read by the renderer at
+       its start, src\uwview.c first_progress, mapsmake.h. Nothing to hear: dial_step does not tune the sound) */
+    [95] = {"first_start_progress", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    /* (2026-12-04, the Display tab's Mini-map: work\PLAN-minimap.md; uwgame.c mm_capture, uwview.c uwv_minimap,
+       view_minimap below. Not the sound's: dial_step keeps it from fx_acoustics_tune) */
+    [96] = {"minimap", 0, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    /* (2026-12-04, the Game tab's Quick save keys: work\PLAN-quicksave.md, quicksave.h, our_action's
+       UWI_A_QUICK_SAVE / UWI_A_QUICK_LOAD; Off: uwinput.c passes the two commands over (uwi_cmd_off). Not sound) */
+    [98] = {"quicksave_keys", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    /* (2026-12-04, journal: the conversation journal, uwjournal.c; the key T opens its page. Nothing to hear:
+       dial_step does not tune the sound. uwf_frame hands it to the journal every frame) */
+    [97] = {"journal", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    /* (2026-12-04, the Game tab's Key card and Auto-run key: work\PLAN-keycard.md, keycard.h, autorun.h; Off:
+       uwinput.c passes the commands over (uwi_cmd_off), F12 and Num Lock reach the game as before. Not sound) */
+    [99] = {"keycard", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+    [100] = {"autorun", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
 };
 #define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
 static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
@@ -1844,33 +1899,34 @@ static void dials_load(void)
         dial_val[i] = v < SOUND_DIALS[i].lo ? SOUND_DIALS[i].lo : v > SOUND_DIALS[i].hi ? SOUND_DIALS[i].hi : v;
     }
     dials_read = 1;
+    uwg_minimap_on = dial_val[96];   /* (the game's thread copies the map only while it is on) */
+    uwi_cmd_off(UWI_A_QUICK_SAVE, !dial_val[98]), uwi_cmd_off(UWI_A_QUICK_LOAD, !dial_val[98]);   /* (Quick save keys) */
+    uwi_cmd_off(UWI_A_KEYCARD, !dial_val[99]), uwi_cmd_off(UWI_A_AUTORUN, !dial_val[100]);   /* (Key card, Auto-run key) */
+    uwi_cmd_off(UWI_A_JOURNAL, !dial_val[97]);   /* (2026-12-04, review: Conversation journal Off, T the game's again) */
 }
 /* a dial's key line of our settings.txt written (or added): the file read, the one line changed, written again, as the
    renderer does for its own rows (src\uwview.c settings_save) */
 static void fx_setting_save(const char *key, int value)
 {
     static char out[64 * 1024];
-    char data[UWF_PATH], p[UWF_PATH + 32], line[512];
-    size_t n = 0, kl = strlen(key);
-    int done = 0;
+    char data[UWF_PATH], p[UWF_PATH + 32], v[16];
+    const char *e = getenv("UWVIEW_SETTINGS");
+    size_t n;
+    int cut;
     FILE *f;
     if (!plat_base_dir()) return;
     uwf_our_data(data, sizeof data);
     snprintf(p, sizeof p, "%s/settings.txt", data);
+    if (e && *e) snprintf(p, sizeof p, "%s", e);   /* (2026-12-04, w1fix) a check's own file, never the player's: as
+                                                      src\uwview.c settings_save */
     if ((f = fopen(p, "r")) == NULL && errno != ENOENT)   /* (the file written below then holds this key alone) */
         RLOG_E("front", "cannot open %s: %s", p, rlog_errno());
-    if (f != NULL) {
-        while (fgets(line, sizeof line, f)) {
-            if (!done && !strncmp(line, key, kl) && (line[kl] == ' ' || line[kl] == '\t')) {
-                n += (size_t)snprintf(out + n, sizeof out - n, "%s %d\n", key, value), done = 1;
-                continue;
-            }
-            n += (size_t)snprintf(out + n, sizeof out - n, "%s", line);
-            if (n >= sizeof out - 600) { RLOG_E("front", "%s is too long (over %zu bytes): its rest is dropped", p, sizeof out - 600); break; }
-        }
-        fclose(f);
-    }
-    if (!done) n += (size_t)snprintf(out + n, sizeof out - n, "%s %d\n", key, value);
+    /* (2026-12-04, w1fix: setfile.h) the first line with the key replaced and any later one dropped: the readers take
+       the last (uwaudio.c setting_get), so a key written twice kept its old value after every change */
+    snprintf(v, sizeof v, "%d", value);
+    n = setfile_put(f, out, sizeof out, key, v, &cut);
+    if (f) fclose(f);
+    if (cut) RLOG_E("front", "%s is too long (over %zu bytes): its rest is dropped", p, sizeof out - 600);
     if ((f = fopen(p, "w")) != NULL) {
         if (fwrite(out, 1, n, f) != n) RLOG_E("front", "cannot write %s: %s", p, rlog_errno());
         if (fclose(f) != 0) RLOG_E("front", "cannot write %s: %s", p, rlog_errno());
@@ -1891,6 +1947,20 @@ static int dial_shown(int i)
     if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82 || i == 83) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
     int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
+}
+/* the head files (uwaudio_heads: hrtf\*.sofa of our data), kept: (2026-12-04, w1fix) the menu builds every tab's rows
+   each frame, and the Head shape row's folder scan was part of the first opening's 1.4 s. Looked at once, and again
+   only when that row is stepped (rescan 1) */
+static char head_names[32][96];
+static int heads_list(int rescan)
+{
+    static int nh = -1;
+    if (nh < 0 || rescan) {
+        char data[UWF_PATH];
+        uwf_our_data(data, sizeof data);
+        nh = uwaudio_heads(data, head_names, 32);
+    }
+    return nh;
 }
 /* a dial's row value */
 static void dial_text(int i, char *out, size_t n)
@@ -1913,13 +1983,10 @@ static void dial_text(int i, char *out, size_t n)
         if (mp >= 0 && l < n) snprintf(out + l, n - l, " (mix %d%%)", mp);
     }
     if (i == 44) {   /* the head: Steam Audio's own, or a .sofa file of our data's hrtf folder */
-        static char names[32][96];
-        char data[UWF_PATH];
-        uwf_our_data(data, sizeof data);
-        int nh = uwaudio_heads(data, names, 32);
+        int nh = heads_list(0);
         if (v == 0) snprintf(out, n, "Steam Audio's own");
         else if (v <= nh) {
-            snprintf(out, n, "%s", names[v - 1]);
+            snprintf(out, n, "%s", head_names[v - 1]);
             size_t l = strlen(out);
             if (l > 5 && !strcmp(out + l - 5, ".sofa")) out[l - 5] = 0;
         } else snprintf(out, n, "(file %d is not there)", v);
@@ -1930,6 +1997,7 @@ static void dial_text(int i, char *out, size_t n)
     if (i == 60 || i == 61) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "None"); }   /* (the doors: dB down) */
     if (i == 63 || i == 64) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "As solid doors"); }
     if (i == 65) snprintf(out, n, "%s", v ? "Rays" : "Set levels");
+    if (i == 94) snprintf(out, n, "%s", v ? "A-Z" : "Tabs");   /* (the menu's order: az_rows_build) */
     if (i == 66) snprintf(out, n, "%s", v >= 2 ? "Edge" : v ? "Tile middle" : "Off");
     if (i == 77) snprintf(out, n, "%s", v >= 2 ? "Physics" : v ? "-4 dB" : "Today");
     if (i == 70) snprintf(out, n, "%s", v == 2 ? "Physics" : v ? "Real" : "Original");
@@ -1956,16 +2024,29 @@ static void dial_step(int i, int step)
     else if (SOUND_DIALS[i].kind == DK_AUTO) v = (v + (step > 0 ? 1 : 2)) % 3;
     else v += step > 0 ? SOUND_DIALS[i].step : -SOUND_DIALS[i].step;
     v = v < SOUND_DIALS[i].lo ? SOUND_DIALS[i].lo : v > SOUND_DIALS[i].hi ? SOUND_DIALS[i].hi : v;
-    if (i == 44) {   /* (the head: no further than the files there are) */
-        static char names[32][96];
-        char data[UWF_PATH];
-        uwf_our_data(data, sizeof data);
-        int nh = uwaudio_heads(data, names, 32);
+    if (i == 44) {   /* (the head: no further than the files there are; the folder looked at again, for a file added) */
+        int nh = heads_list(1);
         if (v > nh) v = nh;
     }
     if (v == dial_val[i]) return;
     dial_val[i] = v;
     fx_setting_save(SOUND_DIALS[i].key, v);
+    if (i == 94) return;   /* (Menu order: the menu's, nothing of the sound) */
+    if (i == 95) return;   /* (First-start progress: the renderer's, read at the next start) */
+    if (i == 98) {   /* (Quick save keys: Off, Shift+F5 / Shift+F9 back to the save and load pages, as before) */
+        uwi_cmd_off(UWI_A_QUICK_SAVE, !v), uwi_cmd_off(UWI_A_QUICK_LOAD, !v);
+        return;
+    }
+    if (i == 99 || i == 100) {   /* (Key card, Auto-run key: Off, F12 / Num Lock the game's again; auto-run stopped) */
+        uwi_cmd_off(i == 99 ? UWI_A_KEYCARD : UWI_A_AUTORUN, !v);
+        return;
+    }
+    if (i == 96) {   /* (the Mini-map: nothing of the sound's; turned on, an old copy is not shown) */
+        if (v) uwg_minimap_reset();
+        uwg_minimap_on = v;
+        return;
+    }
+    if (i == 97) { port_journal_set(v && display_mode != 1); uwi_cmd_off(UWI_A_JOURNAL, !v); RLOG_I("front", "conversation journal: %s", v ? "on" : "off"); return; }
     if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48 || i == 68) { fx_restart_soon(); return; }   /* (the Roland's own reverb is in the renderings: made again;
                                                                the limiter is the device's: opened again;
                                                                the echoes' ray tracer is chosen as Steam Audio starts) */
@@ -1976,14 +2057,19 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_RESUME, "Resume", -1, "Close this menu and go on playing. Esc does the same."},
     {MO_SAVE, "Save game (F5)", -1, "Opens the save page: pick one of four slots. A slot already used is overwritten."},
     {MO_LOAD, "Load game (F9)", -1, "Opens the load page: pick one of your four saved games. Anything not saved is lost."},
+    {MO_DIAL + 98, "Quick save keys", -1, "On: Shift+F5 saves to the slot you last saved to or loaded from, Shift+F9 loads that slot (the keys can be changed on the Keys tab). Until you have saved or loaded once from the menu they do nothing but say so: a quick save never picks a slot itself. Not in a conversation, a cutscene or while falling. Off: Shift+F5 and Shift+F9 open the save and load pages, as before. Default On."},
+    {MO_DIAL + 99, "Key card", -1, "On: F12 shows or hides a card of the most useful keys (moving, fighting and magic, looking and using, the screens, saving, the menu), made from your own keys on the Keys tab, so it is right after any change there. It also shows by itself once, the very first time you play, for 8 seconds or until you press a key. It hides when this menu, the inventory, the map or a conversation opens. Off: no card, and F12 does what it did before. Default On."},
+    {MO_DIAL + 100, "Auto-run key", -1, "On: Num Lock (change it on the Keys tab) walks you forward by itself, exactly as holding W does (hold Shift to run); Num Lock again stops. It also stops when you press a movement key (forward, back or a step to the side), open this menu, the map, the inventory or a conversation, the window loses the focus, you go to another level, die, or a game is loaded. \"Auto-run\" shows in the top-left corner while it is on. Off: Num Lock does what it did before. Default On."},
     {MO_NEW, "New game (title screen)", -1, "Back to the title screen to start a new character. Anything not saved is lost."},
     {MO_SETSCREEN, "Start-up settings (F11)", -1, "Opens the settings screen the game has at its start: mouse capture, mouse-look speed, master volume, the window and its scaling, the folders, recording sessions. F11 closes it."},
     {MO_QFADES, "Quick fades", -1, "On: the map and the game's screens fade in at once. Off: the original's half-second fades. Default On."},
     {MO_SEENMAP, "Map what I saw", -1, "On: the map shows every place you have seen in the 3D view, kept with your saves. Off: the original's map alone, which only marks what its own narrow, short view saw. Default On."},
     {MO_MAPARROWS, "Map level arrows", -1, "Levels 1 to 8: the map's arrows stop at the last level that has a map. Original: they go on to level 99, every page past 8 blank."},
+    {MO_DIAL + 97, "Conversation journal", -1, "On: every conversation's text (what was said to you, and the answers you chose) is kept with your saved games, with who, the level and the day. T opens the journal: the people you talked to, newest first; choose one to read every talk with them. Off: nothing is kept, as the original. Default On."},
     {MO_MAPNOTES, "Map notes kept right", -1, "On: notes you erase stay erased and every note you keep is kept. Off: the original's faults (an erased last note comes back, of two erased notes in a row one stays). Default On."},
     {MO_LOGDETAIL, "Log detail", -1, "How much the game writes to uwr.log. Normal is enough unless you are chasing a problem."},
     {MO_QUICKQUIT, "Quick quit", -1, "On: when you quit, the game closes at once and leaves the graphics card's clean-up to Windows; since the November 2026 Windows and NVIDIA update the full clean-up crashes inside NVIDIA's DLSS. Off: the full clean-up, as before. Default On."},
+    {MO_DIAL + 95, "First-start progress", -1, "On: the very first start, while the relief maps are made from your game's pictures (once, a few seconds to a few minutes), shows how far it has got in the window's title. Off: the window waits blank until they are made, as before. Default On."},
     {MO_QUIT, "Quit the game", -1, "Closes the game at once, without asking. Anything not saved is lost."},
     {MO_HEAD, "#Display", -1, ""},
     {MO_DISPLAY, "Display", -1, "Ours: the new 3D view with everything we added. The original's: the 1992 game as it was, all our changes off, its own keys."},
@@ -2000,12 +2086,14 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_FONTSIZE, "Font size", 43, "Size of the interface's letters, in steps of 5%. 100% is the size picked for your screen resolution. Default 80%."},
     {MO_MENUFONT, "Menu text", 18, "This menu's letters: Smooth (easy to read, the default) or the original game's small capitals."},
     {MO_MENUBG, "Menu background", 63, "What lies behind this menu's rows and text: Solid colour (dark, easiest to read, the default) or Leather, the game's own."},
+    {MO_DIAL + 94, "Menu order", -1, "Tabs: the rows sorted into tabs, as always. A-Z: one list of every row in alphabetical order, its tab after it; type letters to find a row. Default Tabs."},
     {MO_MENUFAST, "Quick menu drawing", 64, "On: this menu is drawn again only when something in it changes, and the pointer moves at the game's full speed. Off: the whole menu is drawn again every frame, which can make the pointer jerky. Default On."},
     {MO_CONVFAST, "Quick conversation drawing", 69, "On: the conversation screen's pieces of the original's picture are laid down without the slow pixel-by-pixel loops (the picture is the same, pixel for pixel). Off: drawn as before. Default On."},
     {MO_INVFAST, "Quick inventory drawing", 67, "On: the graphics card lays the inventory panel over the picture, so the game keeps its full frame rate with the inventory open. Off: the panel is laid over the whole picture by the processor every frame, as before (about 11 ms a frame at 2560x1440). Default On."},
     {MO_SYSPTR, "Pointer in menus", 65, "System: in this menu and the inventory the pointer is the system's own, which moves as smoothly as your mouse whatever the game's frame rate (it looks the same: the game's cross, or the thing you carry). Drawn: the game draws it into its picture, as before, so it moves only as often as a frame is drawn. Default System."},
     {MO_CONVFONT, "Conversation text", 17, "The letters in conversations: Smooth (easy to read, the default) or the original game's font."},
     {MO_LOGFONT, "Message text", 41, "The message box's letters: Smooth (smaller and easier to read, the default) or the original game's font."},
+    {MO_DIAL + 96, "Mini-map", -1, "On: a small map of the places you have seen round you, in the top-right corner of the view, north up, with your arrow in the middle pointing the way you face. It shows only what the full map shows, at a fixed size (no zoom), and hides while the map, a conversation, this menu or the inventory is open. Off: no mini-map. Default Off."},
     {MO_CHARSHEET, "Character sheet", 40, "The sheet in the inventory (Tab). Full: every number the rules use (the default). Or the game's own statistics page."},
     {MO_HEAD, "#Graphics", -1, ""},
     {MO_RES, "Resolution", 23, "Information only: the size the 3D view is drawn at -> the size shown on screen. The DLSS rows below set it."},
@@ -2252,7 +2340,7 @@ static int vol_have(void) { return V.dll && V.vol_rows && V.vol_row && V.vol_val
 static void vol_rows_build(const char **lab, const char **val, const char **hint, char vbuf[][128])
 {
     int n = vol_have() ? V.vol_rows() : 0;
-    for (int i = 0; i < n && menu_n < MENU_MAX - 1; i++) {
+    for (int i = 0; i < n && menu_n < menu_cap - 1; i++) {
         const char *l = "", *h = "";
         int kind = 0;
         float f = -1;
@@ -2277,7 +2365,7 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     int any = 0;
     char v[128];
     if (!V.dll || !V.option) return 0;
-    if (list && menu_n < MENU_MAX - 1 && V.option(1999, 0, v, sizeof v)) {   /* first: all of them at once */
+    if (list && menu_n < menu_cap - 1 && V.option(1999, 0, v, sizeof v)) {   /* first: all of them at once */
         snprintf(vbuf[menu_n], 128, "%s", v);
         menu_ids[menu_n] = MO_SPRALL, lab[menu_n] = "All redrawn pictures", val[menu_n] = vbuf[menu_n];
         hint[menu_n] = "Turns every redrawn item picture on, or all of them off again. Each item also has its own row below.";
@@ -2286,7 +2374,7 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     for (int k = 0; k < 512; k++) {
         if (!V.option(1000 + k, 0, v, sizeof v)) continue;
         any = 1;
-        if (!list || menu_n >= MENU_MAX - 1) continue;
+        if (!list || menu_n >= menu_cap - 1) continue;
         snprintf(vbuf[menu_n], 128, "%s", v);
         if (!V.option(3000 + k, 0, spr_lab[menu_n], sizeof spr_lab[0])) snprintf(spr_lab[menu_n], sizeof spr_lab[0], "Object %03d", k);
         menu_ids[menu_n] = MO_SPR + k, lab[menu_n] = spr_lab[menu_n], val[menu_n] = vbuf[menu_n];
@@ -2328,7 +2416,7 @@ typedef struct { int id; const char *want; int own; } PresetRow;
 static const PresetRow PR_DISPLAY[] = {
     {MO_FOV, "85"}, {MO_SMOOTH, "On"}, {MO_FADE, "5 s"}, {MO_DOORSTEP, "On"}, {MO_DOORPICK, "On"}, {MO_DOORCUE, "On"},
     {MO_FONTSIZE, "*(80%)"}, {MO_MENUFONT, "Smooth"}, {MO_MENUBG, "Solid colour"}, {MO_MENUFAST, "On"}, {MO_INVFAST, "On"}, {MO_CONVFAST, "On"}, {MO_SYSPTR, "System"}, {MO_CONVFONT, "Smooth"}, {MO_LOGFONT, "Smooth"},
-    {MO_CHARSHEET, "Full"},
+    {MO_CHARSHEET, "Full"}, {MO_DIAL + 96, "Off"},
 };
 static const PresetRow PR_GRAPHICS[] = {   /* (uwview.c's S, render.c's and render_vk.c's statics) */
     {MO_DLSS, "On"}, {MO_DLSSMODE, "DLAA*"}, {MO_RT, "On"}, {MO_RR, "On"}, {MO_DLSS5, "On"}, {MO_STYLE, "B - Natural"},
@@ -2468,7 +2556,7 @@ static int tab_preset_now(int t, const char **val)
    menu_rows_build) and Default settings (Enter alone does it: vol_kind 4, as an action of the renderer's) */
 static void tab_head_rows(int t, const char **lab, const char **val, const char **hint, char vbuf[][128])
 {
-    if (display_mode == 1 || menu_n > MENU_MAX - 2 || tab_preset_count(t) <= 0) return;
+    if (display_mode == 1 || menu_n > menu_cap - 2 || tab_preset_count(t) <= 0) return;
     vbuf[menu_n][0] = 0;
     menu_ids[menu_n] = MO_PRESET, lab[menu_n] = "Preset", val[menu_n] = vbuf[menu_n];
     hint[menu_n] = "A ready-made set of this tab's settings. Left and Right pick one, and it is applied at once. Custom: your own mix, which matches none of them.", menu_n++;
@@ -2493,6 +2581,7 @@ static int key_ask = -1, key_ask_mod;
 static const char *key_name(int c)
 {
     static const struct { int c; const char *n; } K[] = {
+        {0x01, "Esc"}, {0x45, "Num Lock"},   /* (2026-12-04: the key card names Esc; Num Lock is the auto-run's key) */
         {0x10, "Q"}, {0x11, "W"}, {0x12, "E"}, {0x13, "R"}, {0x14, "T"}, {0x15, "Y"}, {0x16, "U"}, {0x17, "I"}, {0x18, "O"}, {0x19, "P"},
         {0x1E, "A"}, {0x1F, "S"}, {0x20, "D"}, {0x21, "F"}, {0x22, "G"}, {0x23, "H"}, {0x24, "J"}, {0x25, "K"}, {0x26, "L"},
         {0x2C, "Z"}, {0x2D, "X"}, {0x2E, "C"}, {0x2F, "V"}, {0x30, "B"}, {0x31, "N"}, {0x32, "M"},
@@ -2637,13 +2726,13 @@ static void key_rows_build(const char **lab, const char **val, const char **hint
     static char hints[200][224];
     int folded = 0;   /* under a folded "#+" heading: rows not shown */
     keys_load();
-    if (menu_n < MENU_MAX - 2) {
+    if (menu_n < menu_cap - 2) {
         snprintf(vbuf[menu_n], 128, "%s", "Enter");
         vol_kind[menu_n] = 4;
         menu_ids[menu_n] = MO_KEYDEFAULT, lab[menu_n] = "Default keys", val[menu_n] = vbuf[menu_n];
         hint[menu_n] = "Enter: every command goes back to the key it came with.", menu_n++;
     }
-    for (int i = 0; i < uwi_cmd_count() && i < 200 && menu_n < MENU_MAX - 1; i++) {
+    for (int i = 0; i < uwi_cmd_count() && i < 200 && menu_n < menu_cap - 1; i++) {
         const char *l = uwi_cmd_label(i);
         int k, sh, dk, dsh;
         char d[48];
@@ -2682,6 +2771,36 @@ static void key_rows_build(const char **lab, const char **val, const char **hint
     }
     if (menu_n && menu_ids[menu_n - 1] == MO_HEAD) menu_n--;
 }
+/* The row Menu order, A-Z (2026-12-04, the user: the Esc menu in alphabetical order with group tags and
+   type-to-find): one list of every row every tab shows now (az_rows_build), sorted by its label (menuaz.h), its tab
+   after it as a tag (after a \x1f: menu_draw.c draws it quieter). The rows are the very rows of Tabs order, built by
+   the same pass (menu_rows_pass with az_all), so they show, step and explain themselves as there. A tab that is a page
+   of its own (Keys, Fog and smoke, Sprites) is one entry, and a tab's Preset and Default settings rows are one entry
+   "<tab> presets": either opens that tab as Tabs order shows it (az_tab) over the list, and Esc comes back. Typed
+   letters keep the rows whose label holds them (az_find). Off in the original's display (its menu stays in tabs). */
+#include "menuaz.h"
+_Static_assert(UWAZ_MAX == MENU_MAX, "menuaz.h sorts as many rows as the menu holds");
+enum { MO_AZTAB = 4000, MO_AZPRESET = 4100 };   /* + the tab: its entry in the A-Z list (a page; its presets) */
+static int az_all;                /* menu_rows_pass lists every tab's rows (the A-Z list), not the open tab's */
+static int az_sec[MENU_MAX];      /* the A-Z pass: each row's tab */
+static int az_tab = -1;           /* a tab opened from the A-Z list, -1 the list */
+static int az_back_sel;           /* the list's chosen row when the tab was opened: chosen again on the way back */
+static char az_find[32];          /* the letters typed to find a row */
+static int az_on(void)            /* the menu in A-Z order (our display, the row Menu order A-Z) */
+{
+    if (display_mode == 1 || menu_page) return 0;
+    dials_load();
+    return dials_read && dial_val[94] == 1;
+}
+static int az_list(void) { return az_on() && az_tab < 0; }   /* the A-Z list itself (not a tab opened from it) */
+/* a tab that is a page of its own (the Keys, Fog and smoke, Sprites tabs): its one entry in the A-Z list */
+static void az_tab_entry(int sec, const char **lab, const char **val, const char **hint, char vbuf[][128])
+{
+    if (menu_n >= menu_cap) return;
+    snprintf(vbuf[menu_n], 128, "%s", "Enter");
+    az_sec[menu_n] = sec, menu_ids[menu_n] = MO_AZTAB + sec, lab[menu_n] = tab_name(sec), val[menu_n] = vbuf[menu_n];
+    hint[menu_n] = "Opens this tab, as the menu in tabs shows it. Esc comes back to this list.", menu_n++;
+}
 /* the rows of the open tab (menu_tab), and how many rows each tab shows now (tab_shown); menu_rows_build, below, is
    what the menu calls */
 static void menu_rows_pass(const char **lab, const char **val, const char **hint, char vbuf[][128])
@@ -2690,6 +2809,26 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
     menu_n = 0;
     memset(tab_shown, 0, sizeof tab_shown);
     for (int i = 0; i < MENU_MAX; i++) vol_kind[i] = 0, vol_frac[i] = -1;
+    if (menu_page == 3) {   /* the journal: the people, newest first */
+        for (int i = 0; i < jr_n && menu_n < MENU_MAX - 1; i++) {
+            const UwjPerson *p = &jr_people[i];
+            snprintf(vbuf[menu_n], 128, "%d talk%s, last on level %d, day %d", p->talks, p->talks == 1 ? "" : "s", p->level, p->day + 1);
+            menu_ids[menu_n] = MO_JR + i, lab[menu_n] = p->who[0] ? p->who : "(no name)", val[menu_n] = vbuf[menu_n];
+            hint[menu_n] = "Enter or a click: read every talk with them. Esc or the journal's key (T) closes the journal.", menu_n++;
+        }
+        if (!jr_n) {
+            vbuf[menu_n][0] = 0;
+            menu_ids[menu_n] = MO_JR_NONE, lab[menu_n] = "No conversations yet", val[menu_n] = vbuf[menu_n];
+            hint[menu_n] = port_journal_on() ? "Talk to someone: what is said is kept here, with your saved games."
+                                             : "The row Conversation journal (Game tab) is Off: nothing is kept.", menu_n++;
+        }
+        return;
+    }
+    if (menu_page == 4) {   /* the reader draws no rows (view_menu_draw: md_page); one, so the keys have a row */
+        vbuf[menu_n][0] = 0;
+        menu_ids[menu_n] = MO_JR_NONE, lab[menu_n] = "", val[menu_n] = vbuf[menu_n], hint[menu_n] = "", menu_n++;
+        return;
+    }
     if (menu_page) {
         static const char *SL[4] = {"Slot I", "Slot II", "Slot III", "Slot IV"};
         for (int i = 0; i < 4; i++) {
@@ -2702,7 +2841,7 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
         menu_ids[menu_n] = MO_BACK, lab[menu_n] = "Back", val[menu_n] = vbuf[menu_n], hint[menu_n] = "Back to the options.", menu_n++;
         return;
     }
-    for (int i = 0; i < MENU_NROWS && menu_n < MENU_MAX; i++) {
+    for (int i = 0; i < MENU_NROWS && menu_n < menu_cap; i++) {
         int id = MENU_ROWS[i].id;
         /* the original's display: everything of ours is off, so only the rows that still do something are shown (the
            game's own, the Display row to come back by, the window, the music and sound the original had, and this
@@ -2712,7 +2851,7 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
             && id != MO_CARDMUSIC && id != MO_CARDSPEECH && id != MO_MENUFONT && id != MO_MENUBG && id != MO_MENUFAST) continue;
         vbuf[menu_n][0] = 0;
         if (id == MO_HEAD) {   /* a section's heading: a tab (its name is in the strip, not in the list); the open tab's own two rows first */
-            if (++sec < MENU_TABS && sec == menu_tab) tab_head_rows(sec, lab, val, hint, vbuf);
+            if (++sec < MENU_TABS && sec == menu_tab && !az_all) tab_head_rows(sec, lab, val, hint, vbuf);   /* (A-Z: az_rows_build's own entries) */
             continue;
         } else if (sec < 0 || sec >= MENU_TABS) continue;
         else if (MENU_ROWS[i].opt >= 0) {
@@ -2750,18 +2889,23 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
         }
         else if (id == MO_KEYPAGE) {   /* the Keys tab: the commands' rows */
             tab_shown[sec]++;
-            if (sec == menu_tab) key_rows_build(lab, val, hint, vbuf);
+            if (az_all) az_tab_entry(sec, lab, val, hint, vbuf);   /* (A-Z: the tab one entry) */
+            else if (sec == menu_tab) key_rows_build(lab, val, hint, vbuf);
             continue;
         }
         else if (id == MO_VOLPAGE) {   /* the Fog and smoke tab: the renderer's rows, when it has them */
             if (vol_have()) {
                 tab_shown[sec]++;
-                if (sec == menu_tab) vol_rows_build(lab, val, hint, vbuf);
+                if (az_all) az_tab_entry(sec, lab, val, hint, vbuf);
+                else if (sec == menu_tab) vol_rows_build(lab, val, hint, vbuf);
             }
             continue;
         }
         else if (id == MO_SPRPAGE) {   /* the Sprites tab: our own object pictures that are there */
-            if (spr_rows_build(sec == menu_tab, lab, val, hint, vbuf)) tab_shown[sec]++;
+            if (spr_rows_build(sec == menu_tab && !az_all, lab, val, hint, vbuf)) {
+                tab_shown[sec]++;
+                if (az_all) az_tab_entry(sec, lab, val, hint, vbuf);
+            }
             continue;
         }
         else if (id == MO_FULL) snprintf(vbuf[menu_n], 128, "%s", live.fullscreen ? "On" : "Off");
@@ -2850,17 +2994,100 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
                      hv <= 0 ? "" : us == 0 ? " (Creature AI off)" : us == 2 ? " (no model)" : "");
         }
         tab_shown[sec]++;
-        if (sec != menu_tab) continue;   /* (another tab's row: counted, not listed) */
+        if (sec != menu_tab && !az_all) continue;   /* (another tab's row: counted, not listed; A-Z lists them all) */
+        az_sec[menu_n] = sec;
         menu_ids[menu_n] = id, lab[menu_n] = MENU_ROWS[i].label, val[menu_n] = vbuf[menu_n], hint[menu_n] = MENU_ROWS[i].hint, menu_n++;
     }
     menu_ntabs = sec + 1 > MENU_TABS ? MENU_TABS : sec + 1;
     if (menu_n && menu_ids[menu_n - 1] == MO_HEAD) menu_n--;
 }
+/* the A-Z list (az_list): every tab's rows (menu_rows_pass with az_all), an entry "<tab> presets" for each tab that has
+   presets, those that hold the letters typed (az_find) in A-Z order, each label with its tab after a \x1f */
+static void az_rows_build(const char **lab, const char **val, const char **hint, char vbuf[][128])
+{
+    static char tagged[MENU_MAX][112], preset_lab[MENU_TABS][48], none[64];
+    const char *l0[MENU_MAX], *v0[MENU_MAX], *h0[MENU_MAX];
+    int id0[MENU_MAX], s0[MENU_MAX], order[MENU_MAX], n;
+    az_all = 1, menu_cap = MENU_MAX;
+    menu_rows_pass(lab, val, hint, vbuf);
+    az_all = 0, menu_cap = MENU_TAB_MAX;
+    for (int t = 0; t < menu_ntabs && menu_n < MENU_MAX; t++) {   /* a tab's presets: one entry */
+        if (!tab_shown[t] || tab_preset_count(t) <= 0) continue;
+        snprintf(preset_lab[t], sizeof preset_lab[t], "%s presets", tab_name(t));
+        snprintf(vbuf[menu_n], 128, "%s", "Enter");
+        az_sec[menu_n] = t, menu_ids[menu_n] = MO_AZPRESET + t, lab[menu_n] = preset_lab[t], val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "Opens this tab at its Preset row: its ready-made sets and Default settings. Esc comes back to this list.", menu_n++;
+    }
+    for (int r = 0; r < menu_n; r++) l0[r] = lab[r], v0[r] = val[r], h0[r] = hint[r], id0[r] = menu_ids[r], s0[r] = az_sec[r];
+    n = uwaz_order(l0, menu_n, az_find, order);
+    for (int k = 0; k < n; k++) {
+        int r = order[k];
+        snprintf(tagged[k], sizeof tagged[k], "%s\x1f[%s]", l0[r], id0[r] >= MO_AZTAB ? "tab" : tab_name(s0[r]));   /* (an entry that opens a tab: [tab]) */
+        menu_ids[k] = id0[r], lab[k] = tagged[k], val[k] = v0[r], hint[k] = h0[r], az_sec[k] = s0[r];
+        vol_kind[k] = 0, vol_frac[k] = -1;
+    }
+    menu_n = n;
+    if (!n) {   /* nothing holds the letters: a heading says so (never chosen) */
+        snprintf(none, sizeof none, "#No row has \"%s\"", az_find);
+        vbuf[0][0] = 0;
+        menu_ids[0] = MO_HEAD, lab[0] = none, val[0] = vbuf[0], hint[0] = "", menu_n = 1;
+    }
+}
+/* an A-Z entry chosen: its tab opened over the list (Enter or Right; Left does nothing): 1 when it was one */
+static int az_step_entry(int id, int step)
+{
+    int t = id >= MO_AZPRESET && id < MO_AZPRESET + MENU_TABS ? id - MO_AZPRESET : id >= MO_AZTAB && id < MO_AZTAB + MENU_TABS ? id - MO_AZTAB : -1;
+    if (t < 0) return 0;
+    if (step > 0) az_back_sel = menu_sel, az_tab = t, menu_tab = t, menu_sel = 0, vol_edit_on = 0, vol_drag = -1;   /* (row 0: its Preset row, or the page's first) */
+    return 1;
+}
+/* from a tab opened from the A-Z list back to the list, the entry it was opened by chosen again */
+static void az_back(void)
+{
+    az_tab = -1, menu_sel = az_back_sel, vol_edit_on = 0, vol_drag = -1, key_ask = -1, key_conf.on = 0;
+}
+/* the A-Z list's keys (a press or repeat of set-1 code c): a letter or digit (Space once something is typed) added to
+   the find, Backspace takes the last away. 1 taken. Ctrl or Alt held: not typed (left to the menu's keys) */
+static int az_key(int c)
+{
+    int ch = uwaz_key_char(c), len = (int)strlen(az_find);
+    if (!az_list() || uwp_ctrl_down() || uwp_alt_down()) return 0;
+    if (c == 0x39 && len > 0) ch = ' ';
+    if (ch) {
+        if (len < (int)sizeof az_find - 1) az_find[len] = (char)ch, az_find[len + 1] = 0, menu_sel = 0;
+        return 1;
+    }
+    if (c == 0x0E) {   /* Backspace */
+        if (len > 0) az_find[len - 1] = 0, menu_sel = 0;
+        return 1;
+    }
+    return 0;
+}
+/* the menu's title: the save and load pages', the model picker's, the A-Z list's find, or Options */
+static const char *menu_title(void)
+{
+    static char t[64];
+    if (menu_page == 3) return "Conversation journal";
+    if (menu_page == 4) return jr_pick >= 0 && jr_pick < jr_n && jr_people[jr_pick].who[0] ? jr_people[jr_pick].who : "(no name)";
+    if (menu_page) return menu_page == 1 ? "Save game" : "Load game";
+    if (pick_prompt) return "Pick a model";
+    if (!az_list()) return "Options";
+    if (!az_find[0]) return "Options - type to find";
+    snprintf(t, sizeof t, "Find: %s_", az_find);
+    return t;
+}
 /* the rows the menu shows now: the open tab's (the first that has any, if it has none), and the Preset row's value */
 static void menu_rows_build(const char **lab, const char **val, const char **hint, char vbuf[][128])
 {
+    if (az_list()) { az_rows_build(lab, val, hint, vbuf); return; }   /* (the row Menu order, A-Z: one list) */
+    if (az_on()) menu_tab = az_tab;   /* (a tab opened from the A-Z list: as Tabs order shows it) */
     menu_rows_pass(lab, val, hint, vbuf);
     if (menu_page) return;
+    if (az_on() && (menu_tab < 0 || menu_tab >= menu_ntabs || !tab_shown[menu_tab])) {   /* (that tab shows nothing now: the list) */
+        az_back();
+        az_rows_build(lab, val, hint, vbuf);
+        return;
+    }
     if (menu_tab < 0 || menu_tab >= menu_ntabs || !tab_shown[menu_tab]) {   /* the open tab shows no row now: the first that does */
         for (int t = 0; t < menu_ntabs; t++) if (tab_shown[t]) { menu_tab = t, menu_sel = 0; break; }
         menu_rows_pass(lab, val, hint, vbuf);
@@ -2869,6 +3096,39 @@ static void menu_rows_build(const char **lab, const char **val, const char **hin
         int now = tab_preset_now(menu_tab, val);
         snprintf(vbuf[0], 128, "%s", now < 0 ? "Custom" : tab_preset_name(menu_tab, now));
     }
+}
+/* UWR_MENU_ROWS_DUMP=FILE (the checks, 2026-12-04: work\PLAN-menuaz.md mark (a)): as the menu opens, every tab's rows
+   in Tabs order ("tab<TAB>tab name<TAB>id<TAB>label", the open tab's own Preset rows too) and then the A-Z list with
+   nothing typed ("az<TAB>id<TAB>label  [tag]"), whatever the row Menu order says; the menu as it was left after */
+static void menu_rows_dump(void)
+{
+    static int was_open;
+    const char *path = getenv("UWR_MENU_ROWS_DUMP");
+    int open_now = menu_open && !menu_page;
+    if (!open_now || was_open || !path || !*path) { was_open = open_now; return; }
+    was_open = 1;
+    const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
+    static char vb[MENU_MAX][128], keep_find[sizeof az_find];
+    int keep_tab = menu_tab, keep_sel = menu_sel;
+    FILE *f = fopen(path, "w");
+    if (!f) { RLOG_E("front", "cannot open %s: %s", path, rlog_errno()); return; }
+    menu_rows_pass(lab, val, hint, vb);   /* (menu_ntabs, tab_shown) */
+    for (int t = 0, nt = menu_ntabs; t < nt; t++) {
+        menu_tab = t;
+        menu_rows_pass(lab, val, hint, vb);
+        for (int r = 0; r < menu_n; r++) fprintf(f, "tab\t%s\t%d\t%s\n", tab_name(t), menu_ids[r], lab[r]);
+    }
+    snprintf(keep_find, sizeof keep_find, "%s", az_find), az_find[0] = 0;
+    az_rows_build(lab, val, hint, vb);
+    for (int r = 0; r < menu_n; r++) {
+        const char *t = strchr(lab[r], '\x1f');
+        if (t) fprintf(f, "az\t%d\t%.*s  %s\n", menu_ids[r], (int)(t - lab[r]), lab[r], t + 1);
+        else fprintf(f, "az\t%d\t%s\n", menu_ids[r], lab[r]);
+    }
+    snprintf(az_find, sizeof az_find, "%s", keep_find);
+    if (fclose(f) != 0) RLOG_E("front", "cannot write %s: %s", path, rlog_errno());
+    menu_tab = keep_tab, menu_sel = keep_sel;
+    RLOG_I("front", "menu: every tab's rows and the A-Z list written to %s", path);
 }
 /* the tabs: another one opened (its first row chosen), the next or the one before that shows a row, and the shown
    tabs' names given to whoever draws the menu (before the rows) */
@@ -2891,7 +3151,10 @@ static void menu_tabs_give(void)
     const char *names[MENU_TABS];
     int open = 0;
     tab_nvis = 0;
-    if (!menu_page)
+    if (az_on()) {   /* A-Z: one name, "A-Z", and the tab opened from the list after it (a click on A-Z: back) */
+        names[tab_nvis] = "A-Z", tab_vis[tab_nvis++] = -1;
+        if (az_tab >= 0) names[tab_nvis] = tab_name(az_tab), tab_vis[tab_nvis++] = az_tab, open = 1;
+    } else if (!menu_page)
         for (int t = 0; t < menu_ntabs; t++)
             if (tab_shown[t]) {
                 if (t == menu_tab) open = tab_nvis;
@@ -2989,6 +3252,7 @@ static void menu_close(void)
 {
     if (menu_open) RLOG_I("front", "menu: closed at %lu ms", (unsigned long)(ms_now() - L.start));
     menu_open = 0, menu_page = 0, key_conf.on = 0;
+    az_tab = -1, az_find[0] = 0;   /* (the A-Z list opens again whole) */
     if (pick_prompt) {   /* the first start's picker: the model shown kept, so it never asks again */
         pick_prompt = 0;
         port_mind_keep();
@@ -3060,33 +3324,84 @@ static int menu_step_tab_row(int id, int step)
     }
     return 0;
 }
+/* the description our save page writes: the level and the time (the quick save writes the same) */
+static void save_desc_make(char *d, size_t n)
+{
+    UwgSnap sn;
+    time_t now = time(NULL);
+    struct tm *t = localtime(&now);
+    char when[24] = "";
+    if (t) strftime(when, sizeof when, "%m-%d %H:%M", t);
+    snprintf(d, n, "Level %d, %s", uwg_snapshot(&sn) ? sn.level : 0, when);
+}
+/* the journal's reader opened on person k of the list: every talk with them, copied now (the game is paused) */
+static void jr_read(int k)
+{
+    if (k < 0 || k >= jr_n) return;
+    if (!jr_text && !(jr_text = malloc(JR_TEXT))) { RLOG_E("front", "journal: out of memory (%u bytes) for the page", (unsigned)JR_TEXT); return; }
+    uwj_ui_text(jr_people[k].who, jr_people[k].cnv, jr_text, JR_TEXT);
+    jr_pick = k, jr_gen++, menu_page = 4;
+}
+/* the journal's key now (the Keys tab may have given it another), as a press would match it */
+static int jr_key_is(int c)
+{
+    for (int i = 0; i < uwi_cmd_count(); i++)
+        if (!strcmp(uwi_cmd_id(i), "journal")) {
+            int k, sh;
+            uwi_cmd_get(i, 0, &k, &sh);
+            return k && k == c;
+        }
+    return 0;
+}
+/* the reader's foot: how to move about it, the journal's key named as it is now */
+static const char *jr_foot(void)
+{
+    static char f[160];
+    char kt[48] = "none";
+    for (int i = 0; i < uwi_cmd_count(); i++)
+        if (!strcmp(uwi_cmd_id(i), "journal")) { int k, sh; uwi_cmd_get(i, 0, &k, &sh); key_text(k, sh, kt, sizeof kt); }
+    snprintf(f, sizeof f, "Wheel, Up / Down, PgUp / PgDn, Home / End: scroll.  Esc: the list.  %s: close.", kt);
+    return f;
+}
+static void jr_scroll(int lines)
+{
+    if (V.menu_page_scroll) V.menu_page_scroll(lines);
+    else if (soft_menu_up() && soft_menu->page_scroll) soft_menu->page_scroll(lines);
+}
 /* a row of the save and load pages, or one of ours with its own code (the devices, the dials, the enhancements,
    Quick fades, Log detail, the settings screen): 1 when it was one */
 static int menu_step_page_row(int id, int step)
 {
     if (id == MO_BACK) { menu_page = 0, menu_sel = 0; return 1; }
+    if (id == MO_JR_NONE) return 1;
+    if (id >= MO_JR && id < MO_JR + JR_MAX) { if (step > 0) jr_read(id - MO_JR); return 1; }   /* (Left, a right click: nothing) */
     if (id > MO_SLOT && id <= MO_SLOT + 4) {
         int slot = id - MO_SLOT;
         if (menu_page == 2 && !slot_used[slot - 1]) return 1;   /* nothing there to load */
+        /* (2026-12-04, review: the description goes with the command, uwi_cmd_text; a full ring is said, not lost) */
+        void port_scroll_note(const char *s);
         if (menu_page == 1) {
-            UwgSnap sn;
             char d[48];
-            time_t now = time(NULL);
-            struct tm *t = localtime(&now);
-            char when[24] = "";
-            if (t) strftime(when, sizeof when, "%m-%d %H:%M", t);
-            snprintf(d, sizeof d, "Level %d, %s", uwg_snapshot(&sn) ? sn.level : 0, when);
-            uwi_save_desc(d);
+            save_desc_make(d, sizeof d);
             menu_close();
-            uwi_cmd(UWI_OP_SAVE, slot, 0, 0);
+            if (!uwi_cmd_text(UWI_OP_SAVE, slot, 0, 0, d, "")) port_scroll_note("Save: busy, try again.\n");
         } else {
             menu_close();
-            uwi_cmd(UWI_OP_LOAD, slot, 0, 0);
+            if (!uwi_cmd(UWI_OP_LOAD, slot, 0, 0)) port_scroll_note("Load: busy, try again.\n");
         }
         return 1;
     }
     if (id == MO_ROOMINFO) return 1;   /* (read-only) */
     if (id == MO_CARDMUSIC || id == MO_CARDSPEECH) { card_step(id == MO_CARDSPEECH, step); return 1; }
+    if (id == MO_DIAL + 94) {   /* Menu order: the other order, its own row chosen again there (on the Display tab) */
+        const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
+        static char vb[MENU_MAX][128];
+        dial_step(94, step);
+        az_tab = -1, az_find[0] = 0, menu_tab = menu_tab_of(id), menu_sel = 0;
+        menu_rows_build(lab, val, hint, vb);
+        for (int i = 0; i < menu_n; i++) if (menu_ids[i] == id) menu_sel = i;
+        return 1;
+    }
     if (id >= MO_DIAL && id < MO_DIAL + SOUND_NDIALS) { dial_step(id - MO_DIAL, step); return 1; }
     if (id >= MO_ENH && id < MO_ENH + ENH_COUNT) {   /* an enhancement: at once, and kept in uw1port.cfg */
         uint32_t keep = 0, bit = 1u << (id - MO_ENH);
@@ -3160,6 +3475,7 @@ static void menu_step_own_row(int id, int step)
     switch (id) {
     case MO_RESUME: menu_close(); break;
     case MO_DISPLAY:                        /* the other display, kept */
+        if (az_on()) az_tab = -1, az_find[0] = 0, menu_tab = menu_tab_of(MO_DISPLAY);   /* (from the A-Z list: the original's display opens on the Display tab) */
         display_mode = !display_mode;
         if (display_mode == 1) look_off_due = 1;   /* the want's mouse-look given back off before "no wish" (look_publish) */
         display_apply();
@@ -3254,6 +3570,7 @@ static void menu_choose_step(int row, int step)
     if (row < 0 || row >= menu_n) return;
     int id = menu_ids[row];
     if (id == MO_HEAD) return;
+    if (az_step_entry(id, step)) return;   /* (an A-Z entry: its tab opened) */
     if (menu_step_tab_row(id, step)) return;
     if (menu_step_page_row(id, step)) return;
     if (menu_step_renderer_row(id, step)) return;
@@ -3322,12 +3639,28 @@ static int menu_event(int kind, int c, int down, int x, int y)
         if (key_conf.on && !menu_page) return key_conf_event(c, down);   /* the Keys tab asks: swap or keep */
         if (key_ask >= 0 && !menu_page) return key_ask_event(c, down);   /* the Keys tab asks: this key is the answer */
         if (!down) return 1;
+        if (menu_page >= 3 && down == 1 && jr_key_is(c)) { menu_close(); return 1; }   /* the journal's key: closed */
+        if (menu_page == 4) {   /* the reader: Esc back to the list; the keys scroll */
+            if (c == 0x01 || c == 0x0E) menu_page = 3, menu_sel = jr_pick;
+            else if (c == 0x148) jr_scroll(1);
+            else if (c == 0x150) jr_scroll(-1);
+            else if (c == 0x149) jr_scroll(15);
+            else if (c == 0x151) jr_scroll(-15);
+            else if (c == 0x147) jr_scroll(1 << 20);
+            else if (c == 0x14F) jr_scroll(-(1 << 20));
+            return 1;
+        }
+        if (menu_page == 3 && c == 0x01) { menu_close(); return 1; }   /* (opened by its key: Esc closes it) */
+        if (az_key(c)) return 1;   /* the A-Z list: a letter typed to find a row, Backspace */
         if (!menu_page && vol_key(c)) return 1;   /* a slider's row: a number typed in; a row that only Enter acts on */
         if (!menu_page && (c == 0x0F || c == 0x149 || c == 0x151)) {   /* Tab, PgDn: the next tab; Shift+Tab, PgUp: the one before */
+            if (az_on()) { if (az_tab >= 0) quit_armed = 0, az_back(); return 1; }   /* (A-Z: from a tab opened back to the list) */
             quit_armed = 0, menu_tab_go(c == 0x149 || (c == 0x0F && menu_shift) ? -1 : 1);
             return 1;
         }
-        if (c == 0x01) { if (menu_page) menu_page = 0, menu_sel = 0; else menu_close(); }   /* Esc: a page back to the options */
+        if (c == 0x01 && az_on() && az_tab >= 0) az_back();                       /* Esc, A-Z: a tab opened back to the list */
+        else if (c == 0x01 && az_list() && az_find[0]) az_find[0] = 0, menu_sel = 0;   /* then the letters typed cleared */
+        else if (c == 0x01) { if (menu_page) menu_page = 0, menu_sel = 0; else menu_close(); }   /* Esc: a page back to the options */
         else if (c == 0x148) quit_armed = 0, menu_sel = (menu_sel + menu_n - 1) % (menu_n ? menu_n : 1), menu_sel_fix(-1);   /* up (never onto a heading) */
         else if (c == 0x150) quit_armed = 0, menu_sel = (menu_sel + 1) % (menu_n ? menu_n : 1), menu_sel_fix(1);            /* down */
         else if (c == 0x14B) menu_choose_step(menu_sel, -1);                                /* left: less */
@@ -3347,11 +3680,16 @@ static int menu_event(int kind, int c, int down, int x, int y)
     }
     if (!menu_page && kind == UWI_BUTTON && down && c == PLAT_BUTTON_LEFT) {   /* a left press on a tab's name opens it */
         int t = soft_menu_up() ? (soft_menu->tab_at ? soft_menu->tab_at(x, y) : -1) : V.menu_tab_at ? V.menu_tab_at(x, y) : -1;
+        if (t >= 0 && t < tab_nvis && az_on()) { if (tab_vis[t] < 0 && az_tab >= 0) quit_armed = 0, az_back(); return 1; }   /* (A-Z: its "A-Z" back to the list) */
         if (t >= 0 && t < tab_nvis) { quit_armed = 0, vol_edit_on = 0, menu_tab_set(tab_vis[t]); return 1; }
     }
     if (!menu_page && vol_mouse(kind, c, down, x, y)) return 1;   /* the sliders (the Fog and smoke tab's) */
     /* the scrollbar's (the renderer's: a press on its track or thumb scrolls and drags, the release ends the drag) */
     if (kind == UWI_BUTTON && c == PLAT_BUTTON_LEFT && menu_click_pass(x, y, down ? 1 : 0)) return 1;
+    if (menu_page == 4) {   /* the reader has no rows: a right click back to the list */
+        if (kind == UWI_BUTTON && down && c == PLAT_BUTTON_RIGHT) menu_page = 3, menu_sel = jr_pick;
+        return 1;
+    }
     if (kind == UWI_BUTTON && down && c == PLAT_BUTTON_LEFT && menu_hover >= 0) menu_sel = menu_hover, menu_choose(menu_hover);
     else if (kind == UWI_BUTTON && down && c == PLAT_BUTTON_RIGHT && menu_hover >= 0) menu_choose_step(menu_hover, -1);
     return 1;
@@ -3460,6 +3798,7 @@ static void display_init(void)
     if (display_mode >= 0) return;
     char v[16];
     keys_load();                        /* the player's own keys (the Esc menu's Keys tab) */
+    uwi_quick_init();                   /* (the quick save keys: told of every save and restore from now on) */
     display_mode = plat_home() && port_config_get(plat_home(), "display", v, sizeof v) == 0 && !strcmp(v, "original") ? 1 : 0;
     log_detail_load();                  /* the saved Log detail (also without a renderer) */
 #ifndef UWPORT_PLAIN
@@ -3489,6 +3828,50 @@ static void display_init(void)
    load pages, P a screenshot, Shift+P a video, . and Shift+O the objects' shadows, C fight mode (a left click then
    attacks), I our panel, R the runes and , the character (the interface first), ' DLSS 5, ; ray tracing, ] DLSS 5's
    style, F6 the normal maps; Tab our panel (the original's interface in its display) */
+/* The quick save keys (2026-12-04, work\PLAN-quicksave.md, quicksave.h): the game's own save or load of the slot last
+   saved to or loaded from (uwinv.c's uwi_quick_slot: DoSaveRest's own word, whoever asked it), through the very path
+   our save and load pages take (the same description, UWI_OP_SAVE / UWI_OP_LOAD), only where F5 would open the save
+   page (our menu could open: the 3D view live, no menu, no settings screen) on the game's screen; the game's thread
+   then refuses a save in the air or a dead player's (uwinv.c quick_ok). No slot yet: nothing saved, and said.
+   Every outcome is a line in our message box (port_scroll_note, as Ctrl+L's notices; never coloured) */
+static void quick_save_load(int load)
+{
+    void port_scroll_note(const char *s);
+    QsMem m = {uwi_quick_slot()};
+    QsState st = {0};
+    char d[48], note[96];
+    dials_load();
+    st.on = dials_read ? dial_val[98] : SOUND_DIALS[98].dflt;
+    st.menu_ok = ((V.ok && V.menu_rows && full_live) || soft_live()) && !menu_open && !settings_open();
+    st.screen = screen_now(), st.conv = uwc_shown();
+    if (m.slot >= 1 && m.slot <= 4) {
+        slots_read();   /* (the slots' names as the load page shows them; the menu is closed, its pages not in use) */
+        st.slot_used = slot_used[m.slot - 1];
+    }
+    int why = qs_decide(&m, load, &st);
+    if (why != QS_GO) {
+        if (why != QS_OFF) port_scroll_note(qs_why_text(why, load)), port_scroll_note("\n");
+        RLOG_I("front", "quick %s refused (%d), slot %d", load ? "load" : "save", why, m.slot);
+        return;
+    }
+    /* (2026-12-04, review: the description and the note go with the command (uwi_cmd_text), so two quick saves in a
+       row each keep their own; a full ring is said, never a success claimed for a save that was not queued) */
+    int queued;
+    if (load) {
+        qs_done_text(note, sizeof note, 1, m.slot, slot_desc[m.slot - 1]);
+        queued = uwi_cmd_text(UWI_OP_LOAD, m.slot, 1, 0, "", note);
+    } else {
+        save_desc_make(d, sizeof d);
+        qs_done_text(note, sizeof note, 0, m.slot, d);
+        queued = uwi_cmd_text(UWI_OP_SAVE, m.slot, 1, 0, d, note);
+    }
+    if (!queued) {
+        port_scroll_note(qs_why_text(QS_BUSY, load)), port_scroll_note("\n");
+        RLOG_W("front", "quick %s: the command ring is full, nothing queued", load ? "load" : "save");
+        return;
+    }
+    RLOG_I("front", "quick %s: slot %d", load ? "load" : "save", m.slot);
+}
 static void our_action(int a, int down)
 {
     if (down != 1) return;
@@ -3517,6 +3900,22 @@ static void our_action(int a, int down)
         break;
     case UWI_A_MENU:                    /* F1, Ctrl+M/F/D/Q in our display: our menu (never the original's options panel) */
         if (((V.ok && V.menu_rows && full_live) || soft_live()) && !menu_open) menu_open_page(0);
+        break;
+    case UWI_A_QUICK_SAVE:              /* Shift+F5 / Shift+F9 (the Game tab's Quick save keys): quick_save_load */
+    case UWI_A_QUICK_LOAD:
+        if (a == UWI_A_QUICK_LOAD) uwi_autorun_stop(AR_EV_LOAD);   /* (auto-run: a game loaded stops it, asked or not) */
+        quick_save_load(a == UWI_A_QUICK_LOAD);
+        break;
+    case UWI_A_JOURNAL:                 /* T: the conversation journal's page (the row Off: nothing, as the original) */
+        if (port_journal_on() && ((V.ok && V.menu_rows && full_live) || soft_live()) && !menu_open) menu_open_page(3);
+        break;
+    case UWI_A_KEYCARD:                 /* F12 (the Game tab's Key card): the card shown or hidden (keycard_draw) */
+        if (kc_ate) break;              /* (that press hid the first start's card: it does not show it again) */
+        kc_manual = !kc_manual, kc_auto_t = 0;
+        RLOG_I("front", "key card %s", kc_manual ? "shown" : "hidden");
+        break;
+    case UWI_A_AUTORUN:                 /* Num Lock (the Game tab's Auto-run key): uwinput.c walks; told here for the log */
+        RLOG_I("front", "auto-run %s", uwi_autorun() ? "on" : "off");
         break;
     case UWI_A_SHOT: if (V.clip_shot) V.clip_shot(); break;
     case UWI_A_RECORD:                  /* Shift+P (no video: the screenshot, as before) */
@@ -3909,6 +4308,38 @@ static void capture_sync(void)
 
 /* each pass of the loop: held presses their owners may no longer keep let go (the screen changed, our menu opened),
    mouse-look's want, the capture */
+/* auto-run (2026-12-04, work\PLAN-keycard.md, autorun.h): the stops uwinput.c cannot see itself: a new level (the
+   game's PlayerLevel changed) and a game loaded (DoSaveRest's restore that succeeded, whoever asked it: uwinv.c
+   uwi_restore_count); and its stop said once in the log */
+static void autorun_watch(void)
+{
+    static int level = -1, was;
+    static unsigned restores;
+    int lv = uwg_player_level();
+    unsigned r = uwi_restore_count();
+    if (level >= 1 && lv != level) uwi_autorun_stop(AR_EV_LEVEL);
+    if (r != restores) uwi_autorun_stop(AR_EV_LOAD);
+    level = lv, restores = r;
+    if (was && !uwi_autorun()) RLOG_I("front", "auto-run stopped: %s", ar_event_name(uwi_autorun_why()));
+    was = uwi_autorun();
+}
+/* the key card's word: the row Key card on */
+static int kc_on(void) { return dials_read ? dial_val[99] : SOUND_DIALS[99].dflt; }
+/* the card may show: our display's play, the 3D view live, nothing over it (the menu, the settings screen, the
+   inventory, the original's interface, a conversation) */
+static int kc_in_play(void)
+{
+    return V.ok && full_live && display_mode == 0 && !iface && !menu_open && !inv_open && !settings_open() &&
+           screen_now() == PS_GAME && !uwc_shown();
+}
+/* the card hidden for good once a menu, the inventory, the map or a conversation opens (not shown again after it) */
+static void keycard_watch(void)
+{
+    if (!kc_manual && !kc_auto_t) return;
+    if (menu_open || inv_open || settings_open() || screen_now() != PS_GAME || uwc_shown() || iface || !kc_on())
+        kc_manual = 0, kc_auto_t = 0;
+    if (kc_auto_t && ms_now() - kc_auto_t >= 8000) kc_auto_t = 0;   /* (the first start's: 8 s) */
+}
 static void input_sync(void)
 {
     UwiState s;
@@ -3916,6 +4347,8 @@ static void input_sync(void)
     if (panel_wait && ms_now() - panel_t0 > 800 && uwl_left_panel() != 1) panel_wait = 0;
     input_state(&s);
     uwi_state(&s);
+    autorun_watch();
+    keycard_watch();
     look_publish();
     capture_sync();
 }
@@ -4241,6 +4674,75 @@ static const unsigned char *view_cut_layer(const unsigned char *layer, int ours,
         layer = uwc_frame_cut(src, sw, sh, V.uw, V.uh, ps == PS_DEATH), cut_now = layer != NULL;
     return layer;
 }
+/* The Mini-map row (2026-12-04, work\PLAN-minimap.md): the map the full map draws, as the game's thread copied it at
+   its last main-loop frame (uwgame.c uwg_minimap, under the snapshot's lock: the map only when it changed), drawn by
+   the renderer into the HUD's layer (uwv_minimap). Only while the row is on, in our play's HUD with neither this menu
+   nor the inventory open (the map screen, a conversation and the cutscenes have no HUD layer). A game gone (the
+   title, a new character, death) shows none till the game's thread has copied the new one's */
+static void view_minimap(void)
+{
+    static unsigned char pm[64 * 64];
+    static unsigned seq;
+    static long epoch;
+    int lev, tx, ty, facing;
+    if (epoch != view_epoch) epoch = view_epoch, uwg_minimap_reset();
+    if (uwg_minimap(pm, &seq, &lev, &tx, &ty, &facing)) hud_minimap_fn(pm, seq, lev, tx, ty, facing);
+}
+/* The key card (2026-12-04, work\PLAN-keycard.md, keycard.h): the first start shows it by itself once, after a second
+   of our play with nothing over it, for 8 s or until a key is pressed (handle_key); settings.txt's keycard_seen 1 is
+   written the moment it shows, so it never shows by itself again (as port_mind_keep writes llm_model). Not with the
+   row Key card Off (nor marked seen then), not in a replay, not off-screen (the checks; UWPORT_KEYCARDTEST=1 lets one
+   show it), not without the renderer's card */
+static void keycard_first(void)
+{
+    static int seen = -1;
+    static uint64_t play_t;
+    if (seen == 1 || !hud_keycard_fn) return;
+    dials_load();
+    if (!dials_read || !kc_on()) return;
+    if (seen < 0) {
+        char data[UWF_PATH];
+        const char *t = getenv("UWPORT_KEYCARDTEST");
+        uwf_our_data(data, sizeof data);
+        seen = uwaudio_setting(data, "keycard_seen", 0) == 1;
+#ifndef UWPORT_PLAIN
+        {
+            extern int16_t rp_request;
+            if (rp_request == 2) seen = 1;   /* (a replay: not shown, not marked) */
+        }
+#endif
+        if (!seen && offscreen() && !(t && *t == '1')) seen = 1;   /* (an off-screen run: not shown, not marked) */
+        if (seen) return;
+    }
+    if (!kc_in_play()) { play_t = 0; return; }
+    if (!play_t) play_t = ms_now();
+    if (ms_now() - play_t < 1000) return;   /* (after a second of play: the world seen first) */
+    seen = 1;
+    kc_auto_t = ms_now();
+    fx_setting_save("keycard_seen", 1);
+    RLOG_I("front", "key card: shown by itself at the first start (keycard_seen 1 written)");
+}
+/* a command the card leaves out now: its row Off */
+static int kc_shown(const char *id)
+{
+    if (!strcmp(id, "quicksave") || !strcmp(id, "quickload")) return dials_read ? dial_val[98] : SOUND_DIALS[98].dflt;
+    if (!strcmp(id, "autorun")) return dials_read ? dial_val[100] : SOUND_DIALS[100].dflt;
+    if (!strcmp(id, "journal")) return port_journal_on();   /* (the row Conversation journal Off: T does nothing) */
+    return 1;
+}
+/* the card (made from the key table as it is now: keycard.h) and the Auto-run note, laid into the HUD's layer by the
+   renderer, over everything else there */
+static void keycard_draw(void)
+{
+    if (hud_note_fn && uwi_autorun() && !menu_open && !inv_open) hud_note_fn("Auto-run");
+    keycard_first();
+    if (!hud_keycard_fn || !kc_on() || (!kc_manual && !kc_auto_t) || !kc_in_play()) return;
+    static KcCard c;
+    const char *lines[KC_MAX];
+    kc_build(&c, key_text, kc_shown);
+    for (int i = 0; i < c.n; i++) lines[i] = c.line[i];
+    hud_keycard_fn(lines, c.n, "Keys", c.foot);
+}
 /* full-screen play: the HUD only (the rune shelf, the spells, the gargoyle, the beakers), and our message box */
 static const unsigned char *view_hud_layer(const uint32_t *src, int sw, int sh)
 {
@@ -4263,7 +4765,9 @@ static const unsigned char *view_hud_layer(const uint32_t *src, int sw, int sh)
         }
     }
     layer = V.hud(src, sw, sh);   /* full-screen play: the HUD only */
+    if (layer && dials_read && dial_val[96] && !menu_open && !inv_open && hud_minimap_fn) view_minimap();
     if (layer) log_draw();
+    if (layer) keycard_draw();   /* (2026-12-04: the key card and the Auto-run note, over the rest) */
     return layer;
 }
 /* (the check's, inputcheck.py display: never expected) the original's 3D screen whole, in place of ours: a line at
@@ -4287,7 +4791,9 @@ static void view_host_pointer(void)
        panel draw the game's picture of it) */
     port_stack_whole = display_mode == 0;   /* our display: a stack whole, never the original's typed
                                                dialog; split in our panel (Shift + a click, ask_begin) */
-    host_pointer = 0, port_host_pointer = display_mode == 0 && inv_open ? 2 : 0;   /* our panel draws the pointer and the thing on it (the top is the original's screen: its cursor would show twice) */
+    /* (2026-12-04: only while our panel is shown, full_show: the map (M) opened with the panel up drew no pointer at
+       all, the game told not to draw its own and our panel not drawn on that screen; the user's report) */
+    host_pointer = 0, port_host_pointer = display_mode == 0 && inv_open && full_show() ? 2 : 0;   /* our panel draws the pointer and the thing on it (the top is the original's screen: its cursor would show twice) */
     if (display_mode == 0 && !sys_ptr_on && !uwp_cursor_hidden() && focused && !offscreen() && !settings_open()) {
         int cpx, cpy, crw, crh;
         if (uwp_pointer_pos(&cpx, &cpy) && uwp_window_size(&crw, &crh) && cpx >= 0 && cpy >= 0 && cpx < crw && cpy < crh)
@@ -4342,14 +4848,18 @@ static void view_menu_draw(void)
 {
     const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
     static char vbuf[MENU_MAX][128];
-    const char *title = menu_page == 1 ? "Save game" : menu_page == 2 ? "Load game" : pick_prompt ? "Pick a model" : "Options";
+    menu_rows_dump();   /* (UWR_MENU_ROWS_DUMP: the checks) */
     uint64_t t0 = plat_counter();
     menu_rows_build(lab, val, hint, vbuf);
+    const char *title = menu_title();   /* (after the rows: the A-Z list may have gone back from an empty tab) */
     uint64_t t1 = plat_counter();
     menu_sel_fix(1);
     menu_tabs_give();
     if (V.menu_sliders) V.menu_sliders(!menu_page ? vol_frac : NULL, !menu_page ? menu_n : 0);   /* (the sliders' rows: the Fog and smoke tab's) */
     uint64_t t2 = plat_counter();
+    if (menu_page == 4 && !V.menu_page) menu_page = 3, menu_sel = jr_pick;   /* (an older DLL: no reader) */
+    if (menu_page == 4) V.menu_page(title, jr_text ? jr_text : "", jr_gen, jr_foot(), menu_mx, menu_my), menu_hover = -1;
+    else
     menu_hover = V.menu_rows2 ? V.menu_rows2(title, lab, val, hint, menu_n, menu_sel, menu_mx, menu_my)
                               : V.menu_rows(title, lab, val, menu_n, menu_sel, menu_mx, menu_my);
     {   /* (a slow menu frame, the opening's: its parts in the log; the 2026-11-22 review's P3-2) */
@@ -4493,12 +5003,19 @@ static int fx_pan_fix = 1;   /* data\settings.txt fx_pan_fix (1 unless written 0
 static unsigned fx_ac_seen;   /* the renderer's acoustic epoch the audio has (0: none) */
 /* Our own files' folder (settings.txt, acoustics.txt, our maps): data\ beside the program. In a flat folder (the
    program beside the game's own UW.EXE, no game\ folder) it is uwr\, so that nothing of ours lands in
-   the game's DATA\. The renderer makes the same choice (src\uwview.c data_dirs). */
+   the game's DATA\. UWVIEW_DATA, when set, over both. The renderer makes the same choice (src\uwview.c data_dirs). */
 void uwf_our_data(char *out, size_t n)
 {
-    static const char *const old_way[2] = { "game/UW.EXE", "game/uw.exe" }, *const flat[2] = { "UW.EXE", "uw.exe" };
+    /* (2026-12-04, w1fix: also the game's UW.EXE one or two folders up, as main.c's gamefind.h finds it) */
+    static const char *const old_way[2] = { "game/UW.EXE", "game/uw.exe" },
+                      *const flat[6] = { "UW.EXE", "uw.exe", "../UW.EXE", "../uw.exe", "../../UW.EXE", "../../uw.exe" };
     static int is_flat = -1;
-    const char *base = plat_base_dir();
+    const char *base = plat_base_dir(), *e = getenv("UWVIEW_DATA");
+    if (e && *e) {   /* (2026-12-04, w1fix) a check's own data folder, as the renderer's data_dirs takes it: its
+                        settings.txt and the rest there, never the player's */
+        snprintf(out, n, "%s", e);
+        return;
+    }
     if (!base) base = "";
     if (is_flat < 0) {
         char p[UWF_PATH + 16];
@@ -4508,7 +5025,7 @@ void uwf_our_data(char *out, size_t n)
         for (k = 0; k < 2 && !f; k++) snprintf(p, sizeof p, "%s%s", base, old_way[k]), f = fopen(p, "rb");
         if (f) fclose(f);
         else {
-            for (k = 0; k < 2 && !f; k++) snprintf(p, sizeof p, "%s%s", base, flat[k]), f = fopen(p, "rb");
+            for (k = 0; k < 6 && !f; k++) snprintf(p, sizeof p, "%s%s", base, flat[k]), f = fopen(p, "rb");
             if (f) fclose(f), is_flat = 1;
         }
     }
@@ -4726,6 +5243,8 @@ const uint32_t *uwf_frame(int *swp, int *shp)
     int i, sw = L.w, sh = L.hgt;
     const uint32_t *src = L.rgb;
     fx_pump();
+    dials_load();   /* (2026-12-04) the journal records in our display with its row On (the original's: nothing of ours) */
+    port_journal_set(display_mode != 1 && (dials_read ? dial_val[97] : SOUND_DIALS[97].dflt));
     for (i = 0; i < 256; i++) {
         const uint8_t *c = L.pal + 3 * i;
         L.lut[i] = (uint32_t)((c[0] << 2) | (c[0] >> 4)) << 16 | (uint32_t)((c[1] << 2) | (c[1] >> 4)) << 8
@@ -4762,11 +5281,14 @@ const uint32_t *uwf_frame(int *swp, int *shp)
     if (menu_open && soft_menu_up()) {   /* our menu without our renderer: the backend draws it over this picture */
         const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
         static char vbuf[MENU_MAX][128];
-        const char *title = menu_page == 1 ? "Save game" : menu_page == 2 ? "Load game" : pick_prompt ? "Pick a model" : "Options";
+        menu_rows_dump();
         menu_rows_build(lab, val, hint, vbuf);
+        const char *title = menu_title();
         menu_sel_fix(1);
         menu_tabs_give();
-        menu_hover = soft_menu->rows(title, lab, val, hint, menu_n, menu_sel, menu_mx, menu_my);
+        if (menu_page == 4 && !soft_menu->page) menu_page = 3, menu_sel = jr_pick;
+        if (menu_page == 4) soft_menu->page(title, jr_text ? jr_text : "", jr_gen, jr_foot(), menu_mx, menu_my), menu_hover = -1;
+        else menu_hover = soft_menu->rows(title, lab, val, hint, menu_n, menu_sel, menu_mx, menu_my);
     }
     *swp = sw, *shp = sh;
     return src;
