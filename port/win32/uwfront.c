@@ -2146,8 +2146,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_GLOWSTONES, "Glowing stones", 80, "On: glowing rocks, orbs and orb rocks shine and light the floor about a foot round them. Off: as plain objects."},
     {MO_MOONLIGHT, "Moonstone light", 81, "The moonstone fills the room it lies in with a deep blue light. Off, or 5% to 50% of a candle. Default 10%."},
     {MO_ELEMLIGHT, "Fire elemental light", 82, "Fire elementals cast a smouldering orange light as they move. Off, or 10% to 100% of a candle. Default 30%."},
-    {MO_RCAMPSW, "Campfire swell", 103, "How much the campfires swell and shrink as they burn: 0.00 (steady) to 0.60. Default 0.35."},
-    {MO_RFLAMESW, "Flame swell", 104, "How much the other fires (torches, braziers, burning things) swell and shrink: 0.00 (steady) to 0.50. Default 0.15."},
+    {MO_RCAMPSW, "Campfire swell", 103, "How much the campfires swell and shrink as they burn: 0.00 (steady) to 0.60. Default 0.15."},
+    {MO_RFLAMESW, "Flame swell", 104, "How much the other fires (torches, braziers, burning things) swell and shrink: 0.00 (steady) to 0.50. Default 0.05."},
     {MO_HEAD, "#Fog and smoke", -1, ""},
     {MO_VOLPAGE, "", -1, ""},   /* (the renderer's rows: vol_rows_build) */
     {MO_HEAD, "#Sound", -1, ""},

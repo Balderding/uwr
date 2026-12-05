@@ -58,6 +58,8 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+- Calmer fires by default: Flame swell (torches, braziers) is now 0.05 and Campfire swell 0.15 (Esc, Effects).
+  A settings file that already has its own values keeps them.
 - The map with the inventory open: opening the map (M) while the inventory was up showed no pointer at all, so
   you could not see where to write a note or where Close was. The quill now shows there, as it always did
   from the 3D view.
