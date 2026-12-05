@@ -75,4 +75,13 @@ void uwg_gameview_replace(int on); /* the game's rasterization left out (1) or d
 int uwg_snapshot(UwgSnap *out);  /* the newest; 0 before the first 3D frame */
 int uwg_snapshot_back(int k, UwgSnap *out); /* k frames before the newest */
 int uwg_view_info(int *zoom, int *w, int *h); /* the last frame's zoom word and view size */
+/* (2026-12-04, auto-run: work\PLAN-keycard.md) the game's PlayerLevel now (a read of one word from the window's thread:
+   a new level is seen a frame late at worst) */
+int uwg_player_level(void);
+/* the mini-map (2026-12-04): the game's thread copies the map the full map draws (64 x 64, [y][x]), the level, the
+   player's tile and facing at each main-loop frame while uwg_minimap_on; uwg_minimap gives them (0 none since the
+   last reset), the map only when *seq is not the capture's (then *seq becomes it) */
+extern volatile int uwg_minimap_on;
+int uwg_minimap(unsigned char map[64 * 64], unsigned *seq, int *level, int *tx, int *ty, int *facing);
+void uwg_minimap_reset(void);   /* forgotten till the next copy (the row turned on, a game gone) */
 #endif

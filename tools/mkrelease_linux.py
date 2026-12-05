@@ -8,10 +8,16 @@
 import os, sys, shutil, zipfile, subprocess
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from uwr_paths import ROOT, TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
-DIST = os.path.join(ROOT, 'dist', 'uwr')
+import keylist                      # keybindings.txt from the key table (tools\keylist.py)
+# (2026-12-04) UWR_RELEASE_OUT: the folder the package and its zip go to (default <repo>/release); UWR_BUILD_ROOT: the
+# checkout whose built files (dist/uwr, build/, underworld-exhumed's build) are packed (default this repository), so a
+# worktree can make a trial package from the main checkout's build without writing there. The texts come from here.
+BUILD = os.environ.get('UWR_BUILD_ROOT') or ROOT
+# (2026-12-04) UWR_DIST: the one-folder build to pack, when dist\uwr is in use (default <build>/dist/uwr)
+DIST = os.environ.get('UWR_DIST') or os.path.join(BUILD, 'dist', 'uwr')
 if len(sys.argv) != 4: sys.exit('usage: tools/mkrelease_linux.py NAME README PUBLIC_COMMIT')
 NAME, README, PUBLIC = sys.argv[1], sys.argv[2], sys.argv[3]
-OUTD = os.path.join(ROOT, 'release', NAME)
+OUTD = os.path.join(os.environ.get('UWR_RELEASE_OUT') or os.path.join(ROOT, 'release'), NAME)
 ZIP = OUTD + '.zip'
 if os.path.exists(OUTD) or os.path.exists(ZIP): sys.exit('refused: %s exists' % OUTD)
 OUT = os.path.join(OUTD, 'uwr')
@@ -24,12 +30,13 @@ def put(src, rel):
     os.makedirs(os.path.dirname(dst), exist_ok=True)
     shutil.copyfile(src, dst)
 
-put(os.path.join(ROOT, 'underworld-exhumed', 'uw1', 'build', 'port-linux', 'uw1port'), 'uwr-linux')   # (not 'uwr': that is our files' folder)
+put(os.path.join(BUILD, 'underworld-exhumed', 'uw1', 'build', 'port-linux', 'uw1port'), 'uwr-linux')   # (not 'uwr': that is our files' folder)
 put(os.path.join(SYSLIB, 'libSDL3.so.0'), 'libSDL3.so.0')
 put(os.path.join(SYSLIB, 'libsndio.so.7'), 'libsndio.so.7')
-put(os.path.join(ROOT, 'build', 'munt-linux', 'libmt32emu.so.2'), 'libmt32emu.so.2')
-put(os.path.join(ROOT, 'build', 'linux', 'libuwview.so'), 'libuwview.so')
-put(os.path.join(DIST, 'keybindings.txt'), 'keybindings.txt')
+put(os.path.join(BUILD, 'build', 'munt-linux', 'libmt32emu.so.2'), 'libmt32emu.so.2')
+put(os.path.join(BUILD, 'build', 'linux', 'libuwview.so'), 'libuwview.so')
+# (2026-12-04) the keys from the program's own key table, not dist's old hand-written Windows list
+open(os.path.join(OUT, 'keybindings.txt'), 'w', encoding='utf-8', newline='\n').write(keylist.text(ROOT))
 put(os.path.join(TOOLS, 'steam-audio', '4.8.1', 'extracted', 'steamaudio', 'lib', 'linux-x64', 'libphonon.so'), r'bin\libphonon.so')
 put(os.path.join(DIST, 'bin', 'steamaudio-thirdparty.md'), r'bin\steamaudio-thirdparty.md')
 for f in ('libnvidia-ngx-dlss.so.310.9.16', 'libnvidia-ngx-dlssd.so.310.9.16'):
@@ -38,14 +45,14 @@ put(os.path.join(DIST, 'dlss', 'nvidia-dlss-sdk-license.txt'), r'dlss\nvidia-dls
 for f in sorted(os.listdir(os.path.join(DIST, 'freefonts'))):
     put(os.path.join(DIST, 'freefonts', f), os.path.join('freefonts', f))
 # the map maker (Linux) and its presets (src/mapsmake.h: <root>/laigter/laigter-cli)
-put(os.path.join(ROOT, 'build', 'linux', 'laigter-cli'), r'laigter\laigter-cli')
+put(os.path.join(BUILD, 'build', 'linux', 'laigter-cli'), r'laigter\laigter-cli')
 for f in ('creature.preset', 'item.preset', 'sprite_op.preset', 'texture.preset'):
     put(os.path.join(ROOT, 'tools', 'laigter-cli', f), os.path.join('laigter', f))
 lic = [p for p in (os.path.join(ROOT, 'tools', 'laigter-cli', 'LICENSE'), os.path.join(ROOT, 'tools', 'laigter-cli', 'license-gpl3.txt'))
        if os.path.exists(p)]
 if lic: put(lic[0], os.path.join('laigter', 'license-gpl3.txt'))   # (the GPL text in the repository, as mkrelease.py)
 else:   # (the first release's copy of the GPL text)
-    z0 = zipfile.ZipFile(os.path.join(ROOT, 'release', 'uwr-preview-2026-11-17.zip'))
+    z0 = zipfile.ZipFile(os.path.join(BUILD, 'release', 'uwr-preview-2026-11-17.zip'))
     open(os.path.join(OUT, 'laigter', 'license-gpl3.txt'), 'wb').write(z0.read('uwr/laigter/license-gpl3.txt'))
 t = open(os.path.join(ROOT, 'tools', 'public', 'laigter', 'readme.txt'), encoding='utf-8').read()
 t = t.replace("It reads the pictures from YOUR OWN copy of the game in game\\\nand writes the maps to data\\laigter\\.",
@@ -57,11 +64,21 @@ open(os.path.join(OUT, 'laigter', 'readme.txt'), 'w', encoding='utf-8', newline=
 put(os.path.join(ROOT, 'tools', 'public', 'settings.txt'), r'uwr\settings.txt')
 put(os.path.join(ROOT, 'tools', 'public', 'put-your-roms-here.txt'), r'roms\put-your-roms-here.txt')
 put(os.path.join(ROOT, 'LICENSE'), 'LICENSE.txt')
-put(os.path.join(ROOT, 'THIRD-PARTY-NOTICES.md'), 'THIRD-PARTY-NOTICES.md')
+# (2026-12-04) the package's own notices (what this zip holds and where each licence is; the repository's file is
+# about the source tree), and the licence texts that were missing: Munt's and Nuked OPL3's (in uwr-linux) LGPL 2.1,
+# and SDL3's (zlib and the rest) and sndio's (ISC) as the Debian packages these two libraries come from list them
+NOTICES = os.path.join(ROOT, 'tools', 'public', 'THIRD-PARTY-NOTICES-package.md')
+put(NOTICES, 'THIRD-PARTY-NOTICES.md')
+put(os.path.join(ROOT, 'external', 'mt32emu', 'COPYING.LESSER.txt'), os.path.join('uwr', 'licenses', 'munt-LGPL-2.1.txt'))
+put(os.path.join(ROOT, 'external', 'mt32emu', 'AUTHORS.txt'), os.path.join('uwr', 'licenses', 'munt-AUTHORS.txt'))
+put(os.path.join(ROOT, 'external', 'nuked-opl3', 'LICENSE'), os.path.join('uwr', 'licenses', 'nuked-opl3-LGPL-2.1.txt'))
+SYSDOC = os.path.join(TOOLS, 'linux-sysroot', 'usr', 'share', 'doc')
+put(os.path.join(SYSDOC, 'libsdl3-0', 'copyright'), os.path.join('uwr', 'licenses', 'SDL3-copyright.txt'))
+put(os.path.join(SYSDOC, 'libsndio7.0', 'copyright'), os.path.join('uwr', 'licenses', 'sndio-copyright.txt'))
 put(os.path.join(ROOT, 'docs', 'ESC_MENU.md'), 'esc-menu.md')
 STEPS = os.path.join(DIST, 'uwr', 'steps')
 if not os.path.isfile(os.path.join(STEPS, 'CREDITS.txt')): sys.exit('refused: %s has no CREDITS.txt' % STEPS)
-if b'## The recorded footsteps' not in open(os.path.join(ROOT, 'THIRD-PARTY-NOTICES.md'), 'rb').read():
+if b'## The recorded footsteps' not in open(NOTICES, 'rb').read():
     sys.exit('refused: THIRD-PARTY-NOTICES.md has no section for the recorded footsteps')
 nsteps = 0
 for d, ds, fs in os.walk(STEPS):
@@ -74,7 +91,7 @@ if not nsteps: sys.exit('refused: no recorded footsteps in %s' % STEPS)
 # never without the notices' section (KEMAR is the default head; without it the game falls back to Steam's own)
 HRTF = os.path.join(DIST, 'uwr', 'hrtf')
 HEADS = ('KEMAR head (SADIE II).sofa', 'KU100 head (SADIE II).sofa')
-if b'## The SADIE II heads' not in open(os.path.join(ROOT, 'THIRD-PARTY-NOTICES.md'), 'rb').read():
+if b'## The SADIE II heads' not in open(NOTICES, 'rb').read():
     sys.exit('refused: THIRD-PARTY-NOTICES.md has no section for the SADIE II heads')
 for f in HEADS + ('README.txt',):
     if not os.path.isfile(os.path.join(HRTF, f)): sys.exit('refused: missing %s' % os.path.join(HRTF, f))
@@ -92,9 +109,12 @@ if [ -f uwr/logs/uwr.log ] && [ "$(wc -c < uwr/logs/uwr.log)" -gt 5242880 ]; the
 fi
 LD_LIBRARY_PATH="$here${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}" ./uwr-linux "$@" 2>&1 | tee -a uwr/logs/uwr.log
 ''')
-open(os.path.join(OUT, 'readme.txt'), 'w', encoding='utf-8', newline='\n').write(open(README, encoding='utf-8').read())
-head = subprocess.run(['git', '-C', ROOT, 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
-exh = subprocess.run(['git', '-C', os.path.join(ROOT, 'underworld-exhumed'), 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
+# (2026-12-04) tools/public/readme-linux.txt names the preview as @PREVIEW@: NAME's date (uwr-preview-<date>-linux)
+readme = open(README, encoding='utf-8').read().replace('@PREVIEW@', NAME.replace('uwr-preview-', '').replace('-linux', ''))
+assert '@PREVIEW@' not in readme
+open(os.path.join(OUT, 'readme.txt'), 'w', encoding='utf-8', newline='\n').write(readme)
+head = subprocess.run(['git', '-C', BUILD, 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
+exh = subprocess.run(['git', '-C', os.path.join(BUILD, 'underworld-exhumed'), 'log', '-1', '--format=%h'], capture_output=True, text=True).stdout.strip()
 open(os.path.join(OUT, 'VERSION.txt'), 'w', encoding='utf-8', newline='\n').write(
     'uwr, %s (Linux)\nBuilt from uwr %s (public repository snapshot %s), underworld-exhumed uw-new %s.\n'
     'Source: https://github.com/Balderding/uwr\n' % (NAME, head, PUBLIC, exh))

@@ -21,6 +21,7 @@
 #include <stdlib.h>
 #include <string.h>
 #include "uwinv.h"
+#include "quicksave.h"
 #include "rlog.h"
 
 void far pull_chain(int how);   /* INTERACT.C */
@@ -232,17 +233,22 @@ static void reveal(const UwiSnap *t, int obj)
    back. The game's side effects stay the original's (FixPlayerEquips: light, armour, weapon; UseObj; ReturnObject;
    add_rune). ---- */
 #define CMDN 32
-static struct { int op, a, b, c; } cmds[CMDN];
+static struct { int op, a, b, c; char desc[40], note[96]; } cmds[CMDN];   /* (desc, note: UWI_OP_SAVE / LOAD's) */
 static atomic_int cmd_w, cmd_r;
-/* queues a command for the game's thread; 0 when the queue is full */
-int uwi_cmd(int op, int a, int b, int c)
+/* queues a command for the game's thread with its texts (a save's description, a quick one's note: none, ""); 0 when
+   the queue is full */
+int uwi_cmd_text(int op, int a, int b, int c, const char *desc, const char *note)
 {
     int w = atomic_load_explicit(&cmd_w, memory_order_relaxed);
     if (w - atomic_load_explicit(&cmd_r, memory_order_acquire) >= CMDN) return 0;
     cmds[w % CMDN].op = op, cmds[w % CMDN].a = a, cmds[w % CMDN].b = b, cmds[w % CMDN].c = c;
+    snprintf(cmds[w % CMDN].desc, sizeof cmds[0].desc, "%s", desc ? desc : "");
+    snprintf(cmds[w % CMDN].note, sizeof cmds[0].note, "%s", note ? note : "");
     atomic_store_explicit(&cmd_w, w + 1, memory_order_release);
     return 1;
 }
+/* queues a command for the game's thread; 0 when the queue is full */
+int uwi_cmd(int op, int a, int b, int c) { return uwi_cmd_text(op, a, b, c, 0, 0); }
 /* how many commands are still waiting */
 int uwi_cmd_pending(void) { return atomic_load(&cmd_w) - atomic_load(&cmd_r); }
 
@@ -583,10 +589,39 @@ static int inv_dbg(void)   /* UWPORT_INVDBG (the checks), read once */
     if (v < 0) v = getenv("UWPORT_INVDBG") != 0;
     return v;
 }
-/* our save screen (plat_win32.c's menu pages): the description for the next save, and the game's own save and restore */
+/* our save screen (plat_win32.c's menu pages): the description for the save being run, and the game's own save and
+   restore. (2026-12-04, review: it and quick_note come with their command (uwi_cmd_text) and are copied here on the
+   game's thread as it is taken from the ring: two saves queued in a row each keep their own, and the window's thread
+   never writes a buffer the game's thread is reading) */
 static char save_desc[40];
-/* keeps the description typed for the next save */
-void uwi_save_desc(const char *d) { snprintf(save_desc, sizeof save_desc, "%s", d ? d : ""); }
+/* the quick save keys (2026-12-04, work\PLAN-quicksave.md, quicksave.h): the slot last saved to or restored from
+   with success (GAMEWRAP.C DoSaveRest's port_saverest_hook, whoever asked it), and the line said once a quick save or
+   load has gone through. The hook and the command run on the game's thread; uwi_quick_slot is read by the window's */
+static QsMem qs_mem;
+static char quick_note[96];
+extern void (*port_saverest_hook)(int restore, int slot, int msg);
+static int saverest_msg;   /* the last DoSaveRest's outcome (string 0xA0 + it) */
+static volatile long restores;   /* (2026-12-04, auto-run) one more at each restore that succeeded */
+static void saverest_seen(int restore, int slot, int msg)
+{
+    saverest_msg = msg;
+    qs_remember(&qs_mem, restore, slot, msg);
+    if (restore && msg == 2) restores++;
+}
+unsigned uwi_restore_count(void) { return (unsigned)restores; }
+void uwi_quick_init(void) { port_saverest_hook = saverest_seen; }
+int uwi_quick_slot(void) { return qs_mem.slot; }
+void port_scroll_note(const char *s);
+/* a quick save's or load's last look on the game's thread, at the moment it would run: not in the air (the save keeps
+   no motion: set_player_phys_params' in-air test), not dead; 1 go, else the refusal said */
+static int quick_ok(int load, int slot)
+{
+    QsState st = {1, 1, QS_PS_GAME, 0, PN.acc[2] != 0 || PN.vel[2] != 0, ThePlayer && ThePlayer->hp <= 0, 1};
+    QsMem m = {slot};
+    int why = qs_decide(&m, load, &st);
+    if (why != QS_GO) port_scroll_note(qs_why_text(why, load)), port_scroll_note("\n");
+    return why == QS_GO;
+}
 extern char *port_save_desc;               /* GAMEWRAP.C, uw-new: SaveGame's description given, no prompt */
 void far DoSaveRest(int restore, int slot); /* GAMEWRAP.C: save or restore slot 1..4 and say how it went */
 static int cmd_busy;   /* (a command's own prompt, AskHowMany, draws frames: no commands inside it) */
@@ -599,6 +634,8 @@ static void cmds_run(void)
         int r = atomic_load_explicit(&cmd_r, memory_order_relaxed), op, a, b, c;
         if (r >= atomic_load_explicit(&cmd_w, memory_order_acquire)) break;
         op = cmds[r % CMDN].op, a = cmds[r % CMDN].a, b = cmds[r % CMDN].b, c = cmds[r % CMDN].c;
+        if (op == UWI_OP_SAVE || op == UWI_OP_LOAD)   /* (its texts copied before its place in the ring is given back) */
+            memcpy(save_desc, cmds[r % CMDN].desc, sizeof save_desc), memcpy(quick_note, cmds[r % CMDN].note, sizeof quick_note);
         atomic_store_explicit(&cmd_r, r + 1, memory_order_release);
         if (OpenBag != 0 && RightPanel == PANEL_INV) FixBagArea();   /* the original's panel kept on the pack (never used) */
         if (dbg) RLOG_I("inv", "cmd %d (%d, %d, %d) panel %d cursor %p", op, a, b, c, (int)RightPanel, (void *)CursorObjPtr);
@@ -634,11 +671,19 @@ static void cmds_run(void)
         case UWI_OP_CAST: port_key_rune(' '); break;
         case UWI_OP_TARGET3D: port_target_at(a, b); break;
         case UWI_OP_AIM3D: port_aim_at(a, b); break;
-        case UWI_OP_SAVE:
-            if (a >= 1 && a <= 4) { port_save_desc = save_desc; DoSaveRest(0, a); port_save_desc = 0; }
+        case UWI_OP_SAVE:   /* (b 1: a quick save, checked again here and said when done) */
+            if (a >= 1 && a <= 4 && (!b || quick_ok(0, a))) {
+                saverest_msg = 0;
+                port_save_desc = save_desc; DoSaveRest(0, a); port_save_desc = 0;
+                if (b && saverest_msg == 5) port_scroll_note(quick_note);
+            }
             break;
         case UWI_OP_LOAD:
-            if (a >= 1 && a <= 4) { DoSaveRest(1, a); punt_fightmode(); }   /* (as the autoload: no weapon drawn) */
+            if (a >= 1 && a <= 4 && (!b || quick_ok(1, a))) {
+                saverest_msg = 0;
+                DoSaveRest(1, a); punt_fightmode();   /* (as the autoload: no weapon drawn) */
+                if (b && saverest_msg == 2) port_scroll_note(quick_note);
+            }
             break;
         case UWI_OP_TARGET:
             if (GameInputMode == GIM_TARGET) {   /* mous_in_inv's GIM_TARGET: the thing clicked is the target, else cancelled */

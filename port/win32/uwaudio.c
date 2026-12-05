@@ -358,9 +358,9 @@ static float gain = 1.0f;          /* the menu's Sound volume */
      acoustics_steam_speakers 1  High, on speakers: the sound itself by Steam Audio too (panned), with its muffling
                                  and paths (0: OpenAL's on speakers, as before)
      acoustics_echo_order 1      High: the echoes' direction detail, 1 or 2 (from the next start of the echoes)
-     acoustics_head 1            High, headphones: the head the sound is made for: 0 Steam Audio's own, N the Nth
-                                 .sofa file in our data's hrtf folder (uwaudio_heads; 1: KEMAR head (SADIE II), since
-                                 2026-11-29: a torso, so "below" is heard; no file: Steam Audio's own)
+     acoustics_head 2            High, headphones: the head the sound is made for: 0 Steam Audio's own, N the Nth
+                                 .sofa file in our data's hrtf folder (uwaudio_heads: KEMAR first; 2: KU100 head
+                                 (SADIE II), the default since 2026-12-01; no such file: Steam Audio's own)
    (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md)
      fx_hear_curve 1             the distance fall: 1 Real (uwnear_fall), 0 Original (play_effect's line)
      fx_close_louder 0           High: the sound itself (not its echoes) up to 3 x louder inside a tile (not your own)
@@ -546,6 +546,8 @@ static int mt_render_as(int slot, int n, int vel, int shift)
     while (done < cap && !M.quit) {
         unsigned k = 1024, peak = 0;
         if (done < hold && hold - done < k) k = hold - done;
+        if (cap - done < k) k = cap - done;   /* (2026-12-04, w1fix) the last block kept inside mono: a 30 s hold
+                                                 and a 4 s release that never goes quiet end past 34 s by part of one */
         if (done == hold) mt_msg(0x81, (unsigned)note, 0);
         M.mt32emu_render_bit16s(M.ctx, blk, k);
         for (unsigned i = 0; i < k; i++) {
@@ -754,23 +756,38 @@ static void setting_log(const char *key, double val, int from_file)
     if (n < 400) snprintf(seen[n++], sizeof seen[0], "%s", key);
     fprintf(stderr, "settings: audio %s %g (%s)\n", key, val, from_file ? "file" : "default");
 }
+/* settings.txt's key as its text in out (the last line with it wins): 1 found, 0 not there. (2026-12-04, w1fix) Then
+   UWVIEW_SETTINGS=FILE over it when set, as the renderer reads its own rows (src\uwview.c read_settings): a check's
+   options there, its writes there too (uwfront.c fx_setting_save) */
+static int setting_text(const char *datadir, const char *key, char out[64])
+{
+    char p[MAX_PATH], line[256], k[64], v[64];
+    const char *e = getenv("UWVIEW_SETTINGS");
+    int got = 0;
+    FILE *f;
+    for (int pass = 0; pass < 2; pass++) {
+        if (pass == 0) snprintf(p, sizeof p, "%s" UWOS_SEP "settings.txt", datadir ? datadir : ".");
+        else if (e && *e) snprintf(p, sizeof p, "%s", e);
+        else break;
+        if ((f = fopen(p, "r")) != NULL) {
+            while (fgets(line, sizeof line, f))
+                if (sscanf(line, "%63s %63s", k, v) == 2 && !strcmp(k, key)) memcpy(out, v, sizeof v), got = 1;
+            fclose(f);
+        } else if (errno != ENOENT) {
+            static _Atomic int said;
+            if (!said++) RLOG_W("audio", "cannot read %s: %s (the sound's settings as they come)", p, rlog_errno());
+        }
+    }
+    return got;
+}
 /* settings.txt's key as a whole number (the last line with it wins), dflt without one; the checks' environment
    variables over fx_audio, fx_pan_fix and fx_hrtf */
 static int setting_get(const char *datadir, const char *key, int dflt)
 {
-    char p[MAX_PATH], line[256], k[64], v[64];
-    int val = dflt, got = 0;
+    char v[64];
+    int val = dflt, got = setting_text(datadir, key, v);
     const char *e;
-    FILE *f;
-    snprintf(p, sizeof p, "%s" UWOS_SEP "settings.txt", datadir ? datadir : ".");
-    if ((f = fopen(p, "r")) != NULL) {
-        while (fgets(line, sizeof line, f))
-            if (sscanf(line, "%63s %63s", k, v) == 2 && !strcmp(k, key)) val = atoi(v), got = 1;
-        fclose(f);
-    } else if (errno != ENOENT) {
-        static _Atomic int said;
-        if (!said++) RLOG_W("audio", "cannot read %s: %s (the sound's settings as they come)", p, rlog_errno());
-    }
+    if (got) val = atoi(v);
     /* UWPORT_FX_AUDIO=0 / 1, UWPORT_FX_PANFIX=0 / 1 (the checks): whatever the settings say */
     if (!strcmp(key, "fx_audio") && (e = getenv("UWPORT_FX_AUDIO")) != NULL && *e) val = atoi(e);
     if (!strcmp(key, "fx_pan_fix") && (e = getenv("UWPORT_FX_PANFIX")) != NULL && *e) val = atoi(e);
@@ -934,22 +951,13 @@ static struct {
     unsigned char copy_muted[NSRC];  /* ... 1: Steam Audio took this sound; its copy plays only into the reverb's send */
 } AC;
 
-/* settings.txt's key as a number (the last line with it wins), dflt without one */
+/* settings.txt's key as a number (the last line with it wins; UWVIEW_SETTINGS over it: setting_text), dflt without one */
 static float setting_float(const char *datadir, const char *key, float dflt)
 {
-    char p[MAX_PATH], line[256], k[64], v[64];
+    char v[64];
     float val = dflt;
-    int got = 0;
-    FILE *f;
-    snprintf(p, sizeof p, "%s" UWOS_SEP "settings.txt", datadir ? datadir : ".");
-    if ((f = fopen(p, "r")) != NULL) {
-        while (fgets(line, sizeof line, f))
-            if (sscanf(line, "%63s %63s", k, v) == 2 && !strcmp(k, key)) val = (float)atof(v), got = 1;
-        fclose(f);
-    } else if (errno != ENOENT) {
-        static _Atomic int said;
-        if (!said++) RLOG_W("audio", "cannot read %s: %s (the sound's settings as they come)", p, rlog_errno());
-    }
+    int got = setting_text(datadir, key, v);
+    if (got) val = (float)atof(v);
     setting_log(key, val, got);
     return val;
 }
@@ -1433,11 +1441,15 @@ static void ac_reverb_defaults(void)
 static void ac_reverb_apply(int force)
 {
     static const int id[5] = {AL_EAXREVERB_DECAY_TIME, AL_EAXREVERB_DECAY_HFRATIO, AL_EAXREVERB_DECAY_LFRATIO, AL_EAXREVERB_REFLECTIONS_DELAY, AL_EAXREVERB_LATE_REVERB_DELAY};
+    /* (2026-12-04, w1fix) the same five among the classic preset's fields (eax_fields' order): what Measured gives
+       OpenAL is kept in pset too, so a Classic preset taken later is compared with what OpenAL really holds */
+    static const int pi[5] = {5, 6, 7, 9, 11};
     int changed = force, layer = ac_layer();
     if (AC.style == 1 && AC.preset >= 0) changed |= ac_reverb_full(force);
     else
         for (int i = 0; i < 5; i++)
-            if (force || fabsf(AC.cur[i] - AC.set[i]) > 0.01f * AC.set[i] + 1e-4f) AC.alEffectf(AC.effect, id[i], AC.cur[i]), AC.set[i] = AC.cur[i], changed = 1;
+            if (force || fabsf(AC.cur[i] - AC.set[i]) > 0.01f * AC.set[i] + 1e-4f)
+                AC.alEffectf(AC.effect, id[i], AC.cur[i]), AC.set[i] = AC.pset[pi[i]] = AC.cur[i], changed = 1;
     if (force) AC.alEffectf(AC.effect, AL_EAXREVERB_GAIN, ac_eax_gain());
     /* (at acoustics_wet 0 the reverb is taken off the slot: its level alone leaves a tail already ringing to ring on) */
     if (changed) AC.alAuxiliaryEffectSloti(AC.slot, AL_EFFECTSLOT_EFFECT, layer || AC.wet > 0 ? (int)AC.effect : 0);
@@ -1464,6 +1476,7 @@ static void ac_room(void)
         else if (AC.cand_t >= 1.0f) take = 1;
         if (take) {
             const UweaxPreset *p = uweax_get(id);
+            int first = AC.preset < 0;   /* (the first preset since Measured or the start: every field given, below) */
             if (!p) p = &UWEAX_GENERIC;
             eax_fields(p, AC.ptgt);
             AC.hflim = p->hf_limit;
@@ -1480,7 +1493,8 @@ static void ac_room(void)
             if (!AC.have_room) {
                 memcpy(AC.cur, AC.tgt, sizeof AC.cur), AC.have_room = 1;   /* (the measured five valid from the start) */
                 ac_reverb_apply(1);
-            }
+            } else if (first) ac_reverb_apply(1);   /* (2026-12-04, w1fix) taken without force, a field equal to the
+                                                       stale pset was skipped and OpenAL kept Measured's (or its own) */
         }
         return;
     }
@@ -1791,8 +1805,8 @@ static void tune_read(const char *datadir)
         {
             static char names[32][96];
             char p[800] = "";
-            /* (2026-11-29) 1 unless written: the first head, a KEMAR one when there is one (uwaudio_heads' order); no head
-               files at all: Steam Audio's own */
+            /* (2026-11-29) unless written: the second head, 2 (since 2026-12-01: KU100 head (SADIE II); the first is
+               KEMAR, uwaudio_heads' order); fewer files: none (Steam Audio's own) */
             int h = (int)setting_float(datadir, "acoustics_head", 2), n = uwaudio_heads(datadir, names, 32);
             if (h >= 1 && h <= n) snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[h - 1]);
             uwst_head(p);

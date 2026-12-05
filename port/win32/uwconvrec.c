@@ -7,6 +7,7 @@
 #include <string.h>
 #include "rlog.h"
 #include "uwconvrec.h"
+#include "uwjournal.h"   /* (2026-12-04) the conversation journal: fed from these hooks, records only */
 
 extern uint16_t cnv_id;         /* CONVERSE.C: the conversation (its CNV.ARK slot; STRINGS.PAK block 0x0E00 + it) */
 
@@ -59,6 +60,7 @@ void port_conv_player(const char *name, int head)
     R.nopts = R.chosen = R.waiting = R.asking = 0;
     R.serial++;
     unlock();
+    uwj_rec_begin(cnv_id);
     if (logging()) RLOG_I("conv", "open %u player \"%s\" head %d", (unsigned)cnv_id, name ? name : "", head);
 }
 
@@ -71,6 +73,7 @@ void port_conv_npc(const char *name, int gr, int idx)
     R.npc_gr = gr, R.npc_idx = idx;
     R.serial++;
     unlock();
+    uwj_rec_who(name);
     if (logging()) RLOG_I("conv", "npc \"%s\" %s %d", name ? name : "", gr == 0 ? "charhead" : "genhead", idx);
 }
 
@@ -86,6 +89,7 @@ void port_conv_text(int mode, const char *s)
     R.total++;
     R.serial++;
     unlock();
+    if (mode == UWCR_NPC) uwj_rec_piece(s);   /* (the NPC's scroll: its words, the answers chosen, narration) */
     logtext(mode == UWCR_NPC ? "text npc" : mode == UWCR_PLAY ? "text play" : "text main", -1, s);
 }
 
@@ -168,6 +172,7 @@ void port_conv_ask(int on, const char *typed)
     R.total++;
     R.serial++;
     unlock();
+    uwj_rec_typed(typed);
     logtext("asked", -1, typed);
 }
 
@@ -194,6 +199,7 @@ void port_conv_close(void)
     R.nopts = R.waiting = R.asking = 0;
     R.serial++;
     unlock();
+    uwj_rec_end();
     if (logging()) RLOG_I("conv", "close");
 }
 

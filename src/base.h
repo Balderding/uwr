@@ -49,6 +49,10 @@ bool file_exists(const char *path);
 void file_memory_root(const char *dir);
 bool file_in_memory_root(const char *path);
 int file_memory_count(size_t *bytes);
+/* (2026-12-04, w1fix) the relief maps' folder (the one holding laigter\) when our data folder could not be written
+ * and mapsmake.h made them in %LOCALAPPDATA%\uwr instead: maps_dir(data) is that folder when set, else data */
+void maps_dir_set(const char *dir);
+const char *maps_dir(const char *data_dir);
 
 /* --- text ----------------------------------------------------------------------------------- */
 void logf_(const char *fmt, ...);           /* to stdout, unbuffered */
