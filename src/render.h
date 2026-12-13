@@ -58,7 +58,7 @@ void render_set_lights(const Light *l, int n, const u32 *tiles);
 /* placed light k moved (it keeps the tiles render_set_lights gave it) */
 void render_set_light_pos(int k, const float pos[3]);
 /* the picture cards (world.c): up to RENDER_MAX_SPRITE_VERTS vertices, whenever they change */
-#define RENDER_MAX_SPRITE_VERTS (6 * 4096)
+#define RENDER_MAX_SPRITE_VERTS (6 * 32768)   /* (2026-12-07: was 4096 cards; the 3D items near the eye: ~2400 vertices each on average) */
 void render_set_sprites(const Vertex *v, int n);
 /* the interface overlay: its size (a whole factor, scale, smaller than the window) and this frame's pixels */
 void render_ui_size(int *w, int *h, int *scale);

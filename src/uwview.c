@@ -97,6 +97,8 @@ int uwv_conv_font_original;             /* uwconv_draw.c's text: settings.txt co
 /* the inventory's character sheet (uwinv_draw.c): settings.txt char_sheet, full (1, the default:
  * our first engine's sheet, every number the rules use) or original (0: the game's statistics page) */
 int uwv_sheet_full = 1;
+int uwv_doll_new = 1;   /* (2026-12-09) the doll's armour: our redrawn pictures where there are (uwinv_draw.c doll_draw) */
+int uwv_doll_body = 1;  /* (2026-12-09) the doll's body and the character sheet's face: ours where there are (uwinv_draw.c) */
 /* our message box's text (uwv_log; smaller and easier to read): settings.txt log_font, smooth (0,
  * the default: smoothtext.c) or original (1: the game's letters, as it was) */
 static int log_font_original;
@@ -123,6 +125,7 @@ static char ui_face_name[64] = "Calibri";   /* (the user's, since 2026-12-01; a 
 /* the fires' swells as settings.txt has them (render.c's defaults: 0.35 and 0.15), for their Esc rows */
 static float camp_swell = 0.15f, flame_swell = 0.05f;   /* (2026-12-04: the user: 0.15 and 0.05, were 0.35 and 0.15) */
 /* settings.txt (or a check's UWVIEW_SETTINGS file): each "key value" line into the settings above; unknown keys skipped */
+static u8 spr_3d_set[512];   /* (2026-12-06) settings.txt sprite_3d_NNN: object NNN shows its 3D-made picture */
 static void read_settings(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -182,6 +185,16 @@ static void read_settings(const char *path)
         else if (!strncmp(key, "sprite_new_", 11)) {   /* the Sprites tab: object NNN's picture ours (spr_option) */
             int k = atoi(key + 11);
             if (k >= 0 && k < 512) level_new_sprite[k] = ui_new_sprite[k] = (int)v != 0;
+        }
+        else if (!strcmp(key, "world_items_3d")) world_items_3d = (int)v != 0;   /* (2026-12-06) items lying as 3D meshes */
+        else if (!strcmp(key, "world_items_3d_size")) world_items_3d_size = v < 1.0f ? 1.0f : v > 2.5f ? 2.5f : v;   /* and their size */
+        else if (!strcmp(key, "world_items_3d_phys")) world_items_3d_phys = (int)v != 0;   /* and their physics */
+        else if (!strcmp(key, "world_items_tex")) world_items_tex = (int)v != 0;   /* (2026-12-09) the plate set textured */
+        else if (!strcmp(key, "doll_new")) uwv_doll_new = (int)v != 0;   /* (2026-12-09) the doll's armour redrawn */
+        else if (!strcmp(key, "doll_body")) uwv_doll_body = (int)v != 0;   /* (2026-12-09) the doll's body and face redrawn */
+        else if (!strncmp(key, "sprite_3d_", 10)) {   /* (2026-12-06) and its 3D-made one (data\newsprites3d): see spr_3d_apply */
+            int k = atoi(key + 10);
+            if (k >= 0 && k < 512) spr_3d_set[k] = (int)v != 0;
         }
         else if (!strcmp(key, "normal_map_res")) map_res[0] = map_res_of(v);   /* -1 as the textures, 0, 256, 512 */
         else if (!strcmp(key, "ao_map_res")) map_res[1] = map_res_of(v);
@@ -410,12 +423,18 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
             const char *e = getenv("UWVIEW_SETTINGS");
             if (e && *e) read_settings(e);
         }
+        for (int k = 0; k < 512; k++)   /* (2026-12-06) sprite_3d_NNN 1 over sprite_new_NNN 1: the 3D-made picture (2) */
+            if (spr_3d_set[k] && level_new_sprite[k]) level_new_sprite[k] = ui_new_sprite[k] = 2;
         if (ui_font() > 0 && ui_face_name[0]) {   /* the face kept by name (settings.txt ui_font_name, spaces as _) */
             int k = st_face_find(ui_face_name);
             if (k >= 0) ui_set_font(k + 1);
         }
         settings_env();
-        RLOG_I("view", "settings read from %s", p);
+        {
+            const char *e = getenv("UWVIEW_SETTINGS");
+            if (e && *e) RLOG_I("view", "settings read from %s, then UWVIEW_SETTINGS %s", p, e);
+            else RLOG_I("view", "settings read from %s", p);
+        }
         settings_log();
         /* the first run of a package without our relief maps (mapsmake.h): made here, before the title
            (level_build asks again, for a renderer that had no game folder yet) */
@@ -478,6 +497,8 @@ static Camera cam = {{32, 1, 32}, 0, 0, 1.15f};
  * run); the game's files: the folder the program was given (uwv_game_dir) */
 static char game_dir[MAX_PATH];
 UWV_API void uwv_game_dir(const char *dir) { snprintf(game_dir, sizeof game_dir, "%s", dir ? dir : ""); }
+/* (2026-12-09) the player's sex (0 male, 1 female) each frame: the textured plate set's pictures by it */
+UWV_API void uwv_player_sex(int female) { world_player_female = female != 0; }
 static void data_dirs(char *data, char *game)
 {
     const char *e = getenv("UWVIEW_DATA");
@@ -558,6 +579,9 @@ static bool level_build(int n)
         maps_make_if_missing(root, data, game, g_hwnd, first_progress);   /* the first run of a package without our relief maps (mapsmake.h) */
         RLOG_I("view", "reading the game's 3D models");
         models_load(game);   /* the original's 3D models (game\UW.EXE), for world_model_quads */
+        snprintf(world_items_dir, sizeof world_items_dir, "%s/models3d/objects", data);   /* (2026-12-06) the items' own 3D meshes ("/": Windows and Linux) */
+        RLOG_I("view", "world items 3D: %d models from %s (World items 3D %s, physics %s)", world_items_count(), world_items_dir,
+               world_items_3d ? "on" : "off", world_items_3d_phys ? "on" : "off");
         lv_mark = arena_mark();
         arena_ready = true;
     }
@@ -588,6 +612,7 @@ static bool level_build(int n)
     render_set_lights(lights, nl, tiles);
     render_set_dlss(S.dlss != 0);
     fx_level_change(n);   /* the old level's particles gone */
+    world_items_reset();  /* (2026-12-06) the 3D items' bodies: the new level's settle as they lie */
     lv_number = n, cam_reset = true;
     lv_shape = shape_hash(block);
     doors_find();
@@ -1803,6 +1828,12 @@ static void things_update(void)
        once, it would be built from a block the game is still reading a new level into) */
     if (shape != lv_shape) return;
     level_from_block(&lv, lv_block);      /* the objects where the game has them now */
+    {   /* (2026-12-06) the 3D items' physics: a frame of its time (world_sprites moves the bodies) */
+        static unsigned long long phys_t;
+        unsigned long long now = GetTickCount64();
+        world_items_tick(phys_t ? (float)(now - phys_t) / 1000.0f : 0);
+        phys_t = now;
+    }
     unsigned sig = burning_find();
     if (sig != burn_sig) {
         burn_sig = sig;
@@ -1810,7 +1841,10 @@ static void things_update(void)
         static int last_n = -1;
         if (nburning != last_n) RLOG_I("view", "%d burning things give light", nburning), last_n = nburning;
     }
-    int n = world_sprites(&lv, &m, lights, nlights, cards, RENDER_MAX_SPRITE_VERTS - 84 * 128);
+    memcpy(world_items_eye, cam.pos, sizeof world_items_eye);   /* (the 3D items near the eye as meshes) */
+    /* (room kept: 128 doors of 84 vertices; and 4096 cards' worth for the original's models, the animations and the
+       creatures after, however many 3D items there are) */
+    int n = world_sprites(&lv, &m, lights, nlights, cards, RENDER_MAX_SPRITE_VERTS - 84 * 128 - 6 * 4096);
     n += door_quads(cards + n, RENDER_MAX_SPRITE_VERTS - n);
     n += world_model_quads(&lv, &m, cards + n, RENDER_MAX_SPRITE_VERTS - n);   /* the original's 3D models: the shrine's ankh, benches, boulders... */
     n += animo_cards(cards + n, RENDER_MAX_SPRITE_VERTS - n);
@@ -1874,8 +1908,14 @@ UWV_API int uwv_pick(float fx, float fy, int *out, int max)
             int tile = tz * 64 + tx2;
             for (int i = lv.tile[tile].first_object, guard = 0; i > 0 && i < 1024 && guard < 1024 && nh < 64; i = lv.obj[i].next, guard++) {
                 const Object *o = &lv.obj[i];
-                float pos[3], t = -1;
-                if (world_item_shown(o) && o->item < MAX_SPRITES && m.sprite_w[o->item]) {
+                float pos[3], t = -1, bc[3], br;
+                int pic = (o->item & 0x1E0) == 0xE0 && (o->item & 0x18) && m.sprite_w[0xE0] ? 0xE0 : o->item;   /* (as world_sprites: the rune stones one model) */
+                if (world_item_shown(o) && o->item < MAX_SPRITES && world_item_drawn(i, pic, bc, &br)) {
+                    /* (2026-12-06, World items 3D physics on) where its body lies drawn: that only chooses which
+                       object the pointer means; what may be done with it, and its reach, stay the game's own */
+                    br *= 0.75f;
+                    t = pick_card(cam.pos, d, bc, -br, br, -br, br);
+                } else if (world_item_shown(o) && o->item < MAX_SPRITES && m.sprite_w[o->item]) {
                     float hw = m.sprite_w[o->item] * sprite_unit(&m, o->item) * 0.5f;
                     world_object_pos(&lv, tx2, tz, o, pos);
                     t = pick_card(cam.pos, d, pos, -hw, hw, 0, m.sprite_h[o->item] * sprite_unit(&m, o->item));
@@ -3098,41 +3138,88 @@ static void settings_save(const char *key, const char *value)
  * sprite_new_NNN 1; the original's picture unless set. Looked for once a run. Presentation only: the picture in the
  * world (level.c) and in our inventory and on the crosshair (ui_item_pic); the original's own panel keeps its own. */
 static signed char spr_have[512];   /* 0 not looked for yet, 1 the file is there, -1 it is not */
+/* (2026-12-06, MCP for the user) the 3D-made pictures beside the redrawn ones: data\newsprites3d\objects\NNN.png, the
+   same rules; spr_have3d as spr_have (filled together). level_new_sprite 2: the 3D-made one (else the redrawn one) */
+static signed char spr_have3d[512];
 /* (2026-12-04, w1fix) every object's answer at once, by one listing of the folder, at the first level's build (or the
    menu's first rows, whichever comes first): the first Esc menu opened made up to 512 file opens of its own (part of
    its 1.4 s). Without a listing (no such folder): each file asked for as before, all in this one go */
-static void spr_fill(void)
+static void spr_fill_dir(const char *data, const char *dir, signed char *have)
 {
-    static bool filled;
-    char data[MAX_PATH], game[MAX_PATH], p[MAX_PATH + 64];
+    char p[MAX_PATH + 64];
     WIN32_FIND_DATAA fd;
     HANDLE h;
-    if (filled) return;
-    filled = true;
-    data_dirs(data, game);
-    snprintf(p, sizeof p, "%s\\newsprites\\objects\\*.png", data);
+    snprintf(p, sizeof p, "%s\\%s\\*.png", data, dir);
     if ((h = FindFirstFileA(p, &fd)) != INVALID_HANDLE_VALUE) {
-        for (int k = 0; k < 512; k++) spr_have[k] = -1;
+        for (int k = 0; k < 512; k++) have[k] = -1;
         do {   /* NNN.png only (three digits) */
             const char *s = fd.cFileName;
             if (s[0] >= '0' && s[0] <= '9' && s[1] >= '0' && s[1] <= '9' && s[2] >= '0' && s[2] <= '9' && s[3] == '.'
                 && !_stricmp(s + 3, ".png")) {
                 int k = (s[0] - '0') * 100 + (s[1] - '0') * 10 + (s[2] - '0');
-                if (k < 512) spr_have[k] = 1;
+                if (k < 512) have[k] = 1;
             }
         } while (FindNextFileA(h, &fd));
         FindClose(h);
         return;
     }
     for (int k = 0; k < 512; k++) {
-        snprintf(p, sizeof p, "%s\\newsprites\\objects\\%03d.png", data, k);
-        spr_have[k] = file_exists(p) ? 1 : -1;
+        snprintf(p, sizeof p, "%s\\%s\\%03d.png", data, dir, k);
+        have[k] = file_exists(p) ? 1 : -1;
     }
 }
-static int spr_there(int k)
+static void spr_fill(void)
+{
+    static bool filled;
+    char data[MAX_PATH], game[MAX_PATH];
+    if (filled) return;
+    filled = true;
+    data_dirs(data, game);
+    spr_fill_dir(data, "newsprites\\objects", spr_have);
+    spr_fill_dir(data, "newsprites3d\\objects", spr_have3d);
+}
+static int spr_there_new(int k)   /* object k has a redrawn picture */
 {
     if (!spr_have[k]) spr_fill();
     return spr_have[k] > 0;
+}
+static int spr_there_3d(int k)    /* object k has a 3D-made picture */
+{
+    if (!spr_have[k]) spr_fill();
+    return spr_have3d[k] > 0;
+}
+static int spr_there(int k)       /* either: object k has a row */
+{
+    return spr_there_new(k) || spr_there_3d(k);
+}
+/* what object k shows now: 0 the original's, 1 the redrawn one, 2 the 3D-made one (as level.c and ui_item_pic pick:
+   2 without its file falls back to the redrawn one, either without its file to the original's) */
+static int spr_shown(int k)
+{
+    int v = level_new_sprite[k];
+    if (v >= 2) {
+        if (spr_there_3d(k)) return 2;
+        v = 1;
+    }
+    return v && spr_there_new(k) ? 1 : 0;
+}
+/* the best object k can show of want (2 the 3D-made one, 1 the redrawn one, 0 the original's) */
+static int spr_best(int k, int want)
+{
+    if (want >= 2 && spr_there_3d(k)) return 2;
+    return want && spr_there_new(k) ? 1 : 0;
+}
+/* object k's picture set to `to` and kept in settings.txt (sprite_new_NNN; sprite_3d_NNN when it has a 3D-made one) */
+static void spr_set(int k, int to)
+{
+    char key[24];
+    level_new_sprite[k] = ui_new_sprite[k] = (u8)to;
+    snprintf(key, sizeof key, "sprite_new_%03d", k);
+    settings_save(key, to ? "1" : "0");
+    if (to == 2 || spr_there_3d(k)) {
+        snprintf(key, sizeof key, "sprite_3d_%03d", k);
+        settings_save(key, to == 2 ? "1" : "0");
+    }
 }
 /* object k's name for its row: STRINGS.PAK block 4 as extracted (data\strings\block0004.txt, "k: a_hand axe&hand
  * axes"): the singular without its article, a capital first; 0 when there is none */
@@ -3173,44 +3260,51 @@ static int spr_label(int k, char *value, int n)
     snprintf(value, (size_t)n, "%s", name[k]);
     return 1;
 }
-/* the Sprites tab's row for object k: its value (New / Original); step != 0 switches it and builds the scene again */
+/* the Sprites tab's row for object k: its value (Original / New / 3D, as shown now); step != 0 goes to the next picture
+   it has (step < 0 the one before) and builds the scene again */
 static int spr_option(int k, int step, char *value, int n)
 {
+    static const char *const name[3] = {"Original", "New", "3D"};
     if (k < 0 || k >= 512 || !spr_there(k)) return 0;
     if (step) {
-        char key[24];
-        level_new_sprite[k] = ui_new_sprite[k] = !level_new_sprite[k];
-        snprintf(key, sizeof key, "sprite_new_%03d", k);
-        settings_save(key, level_new_sprite[k] ? "1" : "0");
+        int to = spr_shown(k);
+        do to = (to + (step < 0 ? 2 : 1)) % 3; while (to && spr_best(k, to) != to);
+        spr_set(k, to);
         lv_number = 0;   /* the scene is built again with the other picture (uwv_level, the front end's next frame) */
     }
-    snprintf(value, (size_t)n, "%s", level_new_sprite[k] ? "New" : "Original");
+    snprintf(value, (size_t)n, "%s", name[spr_shown(k)]);
     return 1;
 }
-/* the Sprites tab's first row: every redrawn picture at once. Its value says how many are on; step != 0 turns them
-   all on when any is off, else all off, and builds the scene again. 0 when there is no picture of ours at all */
+/* the Sprites tab's first row: every picture of ours at once. Its value says what is shown; step != 0 goes on to all
+   original, all redrawn (New), all 3D-made where there is one (the rest New), in turn (from a mix: all New), and
+   builds the scene again. 0 when there is no picture of ours at all */
 static int spr_all_option(int step, char *value, int n)
 {
-    int there = 0, on = 0;
-    for (int k = 0; k < 512; k++)
-        if (spr_there(k)) there++, on += level_new_sprite[k] != 0;
-    if (!there) return 0;
-    if (step) {
-        int to = on < there;
-        for (int k = 0; k < 512; k++) {
-            char key[24];
-            if (!spr_there(k) || (level_new_sprite[k] != 0) == to) continue;
-            level_new_sprite[k] = ui_new_sprite[k] = (u8)to;
-            snprintf(key, sizeof key, "sprite_new_%03d", k);
-            settings_save(key, to ? "1" : "0");
-        }
-        on = to ? there : 0;
-        lv_number = 0;   /* the scene is built again (as spr_option) */
-        RLOG_I("view", "sprites: all %d redrawn pictures turned %s", there, to ? "on" : "off");
+    int there = 0, any3d = 0, cnt[3] = {0, 0, 0}, all1 = 1, all2 = 1, mode, modes;
+    for (int k = 0; k < 512; k++) {
+        int s;
+        if (!spr_there(k)) continue;
+        s = spr_shown(k), there++, cnt[s]++, any3d |= spr_there_3d(k);
+        all1 &= s == spr_best(k, 1), all2 &= s == spr_best(k, 2);
     }
-    if (on == there) snprintf(value, (size_t)n, "All new (%d)", there);
-    else if (!on) snprintf(value, (size_t)n, "All original");
-    else snprintf(value, (size_t)n, "%d of %d new", on, there);
+    if (!there) return 0;
+    modes = any3d ? 3 : 2;
+    mode = cnt[0] == there ? 0 : any3d && all2 ? 2 : all1 ? 1 : -1;
+    if (step) {
+        int to = mode < 0 ? 1 : (mode + (step < 0 ? modes - 1 : 1)) % modes;
+        for (int k = 0; k < 512; k++)
+            if (spr_there(k) && level_new_sprite[k] != spr_best(k, to)) spr_set(k, spr_best(k, to));
+        mode = to, cnt[0] = cnt[1] = cnt[2] = 0;
+        for (int k = 0; k < 512; k++)
+            if (spr_there(k)) cnt[spr_shown(k)]++;
+        lv_number = 0;   /* the scene is built again (as spr_option) */
+        RLOG_I("view", "sprites: all %d pictures of ours: %d original, %d new, %d 3D", there, cnt[0], cnt[1], cnt[2]);
+    }
+    if (mode == 0) snprintf(value, (size_t)n, "All original");
+    else if (mode == 1) snprintf(value, (size_t)n, "All new (%d)", cnt[1]);
+    else if (mode == 2) snprintf(value, (size_t)n, "All 3D (%d)", cnt[2]);
+    else if (!cnt[2]) snprintf(value, (size_t)n, "%d of %d new", cnt[1], there);
+    else snprintf(value, (size_t)n, "%d new, %d 3D, %d original", cnt[1], cnt[2], cnt[0]);
     return 1;
 }
 /* the field of view (radians, vertical), the one our full-screen view uses */
@@ -3804,6 +3898,69 @@ UWV_API int uwv_option(int id, int step, char *value, int n)
     int r;
     if (!started) return 0;
     if (id == 1999) return spr_all_option(step, value, n);                       /* the Sprites tab: every picture at once */
+    if (id == 1998) {   /* (2026-12-06) the Sprites tab: World items 3D, there when any item has a mesh */
+        if (!world_item_mesh_any()) return 0;
+        if (step) {
+            world_items_3d = !world_items_3d;
+            world_items_reset();   /* (review: with the physics on, every item would drop at once; they settle at once) */
+            settings_save("world_items_3d", world_items_3d ? "1" : "0");
+            RLOG_I("view", "world items 3D %s", world_items_3d ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", world_items_3d ? "On" : "Off");
+        return 1;
+    }
+    if (id == 1996) {   /* (2026-12-06) the Sprites tab: World items 3D physics (falling, tumbling, settling) */
+        if (!world_item_mesh_any()) return 0;
+        if (step) {
+            world_items_3d_phys = !world_items_3d_phys;
+            world_items_reset();   /* (the bodies placed anew: what is in view settles at once, as at a level's load) */
+            settings_save("world_items_3d_phys", world_items_3d_phys ? "1" : "0");
+            RLOG_I("view", "world items 3D physics %s", world_items_3d_phys ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", world_items_3d_phys ? "On" : "Off");
+        return 1;
+    }
+    if (id == 1997) {   /* (2026-12-06) the Sprites tab: World items 3D size, 1.0 to 2.5 in steps of 0.1 */
+        if (!world_item_mesh_any()) return 0;
+        if (step) {
+            char t[16];
+            int k = (int)(world_items_3d_size * 10.0f + 0.5f) + (step < 0 ? -1 : 1);
+            world_items_3d_size = (float)(k < 10 ? 10 : k > 25 ? 25 : k) / 10.0f;
+            snprintf(t, sizeof t, "%.1f", world_items_3d_size);
+            settings_save("world_items_3d_size", t);
+        }
+        snprintf(value, (size_t)n, "%.1fx", world_items_3d_size);
+        return 1;
+    }
+    if (id == 1994) {   /* (2026-12-09) the Sprites tab: Textured plate set, there when one of them has its NNN_tex.obj */
+        if (!world_item_tex_any()) return 0;
+        if (step) {
+            world_items_tex = !world_items_tex;
+            world_items_reset();   /* (their bodies take the other mesh's shape: placed anew, settled at once) */
+            settings_save("world_items_tex", world_items_tex ? "1" : "0");
+            RLOG_I("view", "textured plate set %s", world_items_tex ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", world_items_tex ? "On" : "Off");
+        return 1;
+    }
+    if (id == 1993) {   /* (2026-12-09) the Sprites tab: the doll's body and the face redrawn (uwinv_draw.c) */
+        if (step) {
+            uwv_doll_body = !uwv_doll_body;
+            settings_save("doll_body", uwv_doll_body ? "1" : "0");
+            RLOG_I("view", "doll bodies and faces redrawn %s", uwv_doll_body ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", uwv_doll_body ? "New" : "Original");
+        return 1;
+    }
+    if (id == 1995) {   /* (2026-12-09) the Sprites tab: the doll's armour redrawn (uwinv_draw.c doll_draw) */
+        if (step) {
+            uwv_doll_new = !uwv_doll_new;
+            settings_save("doll_new", uwv_doll_new ? "1" : "0");
+            RLOG_I("view", "doll armour redrawn %s", uwv_doll_new ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", uwv_doll_new ? "New" : "Original");
+        return 1;
+    }
     if (id >= 1000 && id < 1512) return spr_option(id - 1000, step, value, n);   /* the Sprites tab: a picture's row */
     if (id >= 3000 && id < 3512) return spr_label(id - 3000, value, n);          /* and the row's name */
     if ((r = opt_rendering(id, step, value, n)) >= 0) return r;

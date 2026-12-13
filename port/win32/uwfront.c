@@ -570,6 +570,7 @@ static struct view {
     unsigned (*pointer)(unsigned *out, int cap, int *w, int *h, int *hx, int *hy);   /* our panels' pointer picture (uwv_pointer) */
     void (*panel_allow)(int on);   /* the inventory's panel on the GPU allowed this frame (uwv_panel_allow) */
     void (*quit_fast)(void);       /* the quit with the process ended at once (uwv_quit_fast) */
+    void (*player_sex)(int female);   /* (2026-12-09) the player's sex, for the textured plate set (uwv_player_sex; optional) */
     void (*pointer_front)(int on); /* the system's cursor shown over the panels this frame (uwv_pointer_front) */
     int (*inv_hit)(const UwiSnap *s, int mx, int my, int sheet, float *fx, float *fy);
     void (*inv_wheel)(int notches);           /* the open bags' rows scrolled (the wheel over our panel: up positive) */
@@ -718,6 +719,7 @@ static void view_open(const char *dll)
     V.pointer = (unsigned (*)(unsigned *, int, int *, int *, int *, int *))uwp_lib_sym(V.dll, "uwv_pointer");
     V.panel_allow = (void (*)(int))uwp_lib_sym(V.dll, "uwv_panel_allow");
     V.quit_fast = (void (*)(void))uwp_lib_sym(V.dll, "uwv_quit_fast");
+    V.player_sex = (void (*)(int))uwp_lib_sym(V.dll, "uwv_player_sex");
     V.pointer_front = (void (*)(int))uwp_lib_sym(V.dll, "uwv_pointer_front");
     V.inv_hit = (int (*)(const UwiSnap *, int, int, int, float *, float *))uwp_lib_sym(V.dll, "uwv_inv_hit");
     V.inv_wheel = (void (*)(int))uwp_lib_sym(V.dll, "uwv_inv_wheel");
@@ -1607,7 +1609,7 @@ enum { MO_VOLPAGE = 105, MO_PRESET = 106, MO_DEFAULTS = 107, MO_VOL = 400 };
 enum { MO_KEYPAGE = 108, MO_KEYDEFAULT = 109, MO_KEY = 2000, MO_KEYFOLD = 2400 };   /* MO_KEYFOLD + a "#+" heading's command: its group shown / folded */
 /* the Sprites tab (spr_rows_build): MO_SPRPAGE stands in MENU_ROWS where the rows of our own object pictures go
    (MO_SPR + the object: one for each picture that is in uwr\newsprites\objects, none when there is none) */
-enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999 };   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
+enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999, MO_ITEMS3D = 3998, MO_ITEMS3DSIZE = 3997, MO_ITEMS3DPHYS = 3996, MO_DOLLNEW = 3995, MO_ITEMSTEX = 3994, MO_DOLLBODY = 3993 };   /* MO_ITEMS3D: World items 3D (uwv_option 1998, 2026-12-06) */   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
 static int menu_page;
 /* (2026-12-04) the conversation journal's two pages: 3 the people talked to (rows MO_JR + their number, newest first),
    4 the reader (every talk with the one chosen: menu_draw.c md_page, not rows). Opened by its key (T); Esc steps back
@@ -2368,7 +2370,43 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     if (list && menu_n < menu_cap - 1 && V.option(1999, 0, v, sizeof v)) {   /* first: all of them at once */
         snprintf(vbuf[menu_n], 128, "%s", v);
         menu_ids[menu_n] = MO_SPRALL, lab[menu_n] = "All redrawn pictures", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "Turns every redrawn item picture on, or all of them off again. Each item also has its own row below.";
+        hint[menu_n] = "Every item at once, in turn: all original, all redrawn (New), all made from 3D models (3D, where there is one). Each item also has its own row below.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1998, 0, v, sizeof v)) {   /* (2026-12-06) items lying as 3D meshes */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_ITEMS3D, lab[menu_n] = "World items 3D", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "On: items lying on the floor that have a 3D model are drawn as that model, lying flat. Your pack keeps the pictures. Off: the pictures everywhere. Default Off.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1997, 0, v, sizeof v)) {   /* (2026-12-06) and their size */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_ITEMS3DSIZE, lab[menu_n] = "World items 3D size", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "How large the 3D items lying on the floor are drawn: 1.0x to 2.5x, in steps of 0.1. Default 1.7x, about as long as the pictures.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1996, 0, v, sizeof v)) {   /* (2026-12-06) and their physics */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_ITEMS3DPHYS, lab[menu_n] = "World items 3D physics", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "On (with World items 3D): the 3D items fall, tumble, bounce and settle on the floor, slopes and steps, and a thrown one turns in the air. Only how they look: where the game has them stays the same. Default Off.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1995, 0, v, sizeof v)) {   /* (2026-12-09) the doll's armour */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_DOLLNEW, lab[menu_n] = "Doll armour", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default New.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1993, 0, v, sizeof v)) {   /* (2026-12-09) the doll's body and face */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_DOLLBODY, lab[menu_n] = "Doll bodies & faces", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default New.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1994, 0, v, sizeof v)) {   /* (2026-12-09) the plate set textured */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_ITEMSTEX, lab[menu_n] = "Textured plate set", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "On (with World items 3D): plate armour lying on the floor is drawn as its textured 3D model, looking like the armour on the inventory figure: worn or new as the item is, for your character's sex. Off: the plain 3D models. Default On.";
         menu_n++;
     }
     for (int k = 0; k < 512; k++) {
@@ -2378,7 +2416,7 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
         snprintf(vbuf[menu_n], 128, "%s", v);
         if (!V.option(3000 + k, 0, spr_lab[menu_n], sizeof spr_lab[0])) snprintf(spr_lab[menu_n], sizeof spr_lab[0], "Object %03d", k);
         menu_ids[menu_n] = MO_SPR + k, lab[menu_n] = spr_lab[menu_n], val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "This item's picture, lying in the world and in your pack. Original: the game's own. New: ours, redrawn at twice the detail. Changes at once. Default New.";
+        hint[menu_n] = "This item's picture, lying in the world and in your pack. Original: the game's own. New: ours, redrawn at twice the detail. 3D: made from a 3D model, when there is one. Changes at once. Default New.";
         menu_n++;
     }
     return any;
@@ -3286,6 +3324,30 @@ static int menu_step_tab_row(int id, int step)
         if (vol_have()) V.vol_value(id - MO_VOL, step, v, sizeof v);
         return 1;
     }
+    if (id == MO_ITEMS3DSIZE) {   /* the Sprites tab: World items 3D size, Left smaller, Right / Enter larger */
+        if (V.option) V.option(1997, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_ITEMSTEX) {   /* the Sprites tab: Textured plate set on or off */
+        if (V.option) V.option(1994, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_DOLLBODY) {   /* the Sprites tab: the doll's body and face, New or Original */
+        if (V.option) V.option(1993, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_DOLLNEW) {   /* the Sprites tab: the doll's armour, New or Original */
+        if (V.option) V.option(1995, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_ITEMS3DPHYS) {   /* the Sprites tab: World items 3D physics on or off */
+        if (V.option) V.option(1996, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_ITEMS3D) {   /* the Sprites tab: World items 3D on or off */
+        if (V.option) V.option(1998, step ? step : 1, v, sizeof v);
+        return 1;
+    }
     if (id == MO_SPRALL) {   /* the Sprites tab's first row: every picture on, or all off */
         if (V.option) V.option(1999, step ? step : 1, v, sizeof v);
         return 1;
@@ -3943,6 +4005,8 @@ static void our_action(int a, int down)
         send_key(0x3F), RLOG_I("front", "fight mode %s asked", fight_mode ? "off" : "on");
         break;
     case UWI_A_TAB:     /* Tab: our panel in our display; the original's interface (full-screen play and back) in its */
+        if (display_mode < 0) break;   /* (2026-12-09) before the first frame (display_init): not yet known which; a Tab
+                                          then set iface in our display and the classic screen stayed */
         if (display_mode == 0) inv_toggle();
         else interface_toggle();
         break;
@@ -4246,7 +4310,7 @@ static void input_state(UwiState *s)
     /* (nor while an instrument is played: SOUND.C play_instrument's loop ends only at Esc; uwlog.c knows it from the
        game's messages.) */
     s->esc_menu = (V.ok && V.menu ? full_live : soft_live()) && !s->settings && uwl_left_panel() != 1 && !uwlog_instrument();
-    s->tab_ours = view_full_ok() && !s->settings;
+    s->tab_ours = view_full_ok() && !s->settings && display_mode >= 0;   /* (2026-12-09: not before the first frame) */
     s->look_ours = display_mode == 0;   /* (the want's mouse-look: ` swallowed; the original's display: ` its toggle) */
 }
 
@@ -4975,6 +5039,7 @@ static void view_present(const uint32_t *src, int sw, int sh)
     if (L.shot == 1 && live.window_shot_path && V.want_shot) V.want_shot();
     if (screen_now() == PS_DEATH && fade_state && layer && V.ui) layer = view_death_fade(layer);
     uint64_t t2 = plat_counter();
+    if (V.player_sex) V.player_sex(uwi_player_female());   /* (2026-12-09) the textured plate set's pictures by it */
     int frame_ok = V.frame(layer);
     if (V.recording) view_record_title();
     view_timing(t0, t1, t2);

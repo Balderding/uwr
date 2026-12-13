@@ -14,6 +14,28 @@ bool world_item_shown(const Object *o);
 /* the cards (6 vertices each) of the level's items and the wall torches; returns the vertex count */
 int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex *out, int cap);
 extern int world_glow_things;   /* 1: a glowing rock and an orb are drawn glowing (uwview.c, the Esc row Glowing stones) */
+/* (2026-12-06) items lying about as 3D meshes: world_items_3d 1 (the Esc row World items 3D, Off by default) draws
+   item k from world_items_dir\NNN.obj (data\models3d\objects) in place of its card, where there is one */
+extern int world_items_3d;
+extern float world_items_3d_size;   /* their size: 1 = a unit a pixel of the 32 x 32 picture; 1.7 by default (MCP's review: as long as the card) */
+extern char world_items_dir[600];
+int world_item_mesh_any(void);   /* 1 when any item (0-0x13F) has a mesh */
+/* (2026-12-09, MCP) the plate set's textured meshes (NNN_tex.obj with vt, its pictures NNN_{m,f}_{0..3}.png placed
+   by level.c): world_items_tex 1 (the Esc row Textured plate set, On by default) draws them where all are there, the
+   picture by the player's sex (world_player_female, uwv_player_sex) and the item's condition, on the mesh made for those
+   pictures (a female player's NNN_tex_f.obj with the _f_ ones when there, else NNN_tex.obj with the _m_ ones); else the flat NNN.obj */
+extern int world_items_tex;
+extern int world_player_female;
+int world_item_tex_any(void);   /* 1 when any of them has its NNN_tex.obj or NNN_tex_f.obj */
+/* (2026-12-06) World items 3D physics (the Esc row, Off by default): the meshes fall, tumble and settle as rigid
+   bodies (src/itemphys.h), presentation only (the game's positions stay the original's). The view ticks it each
+   frame (dt seconds) and resets it with each level; never ticked, the meshes lie as without it */
+extern int world_items_3d_phys;
+extern float world_items_eye[3];   /* (2026-12-07) the eye: items near it as meshes, further as pictures */
+void world_items_tick(float dt);
+void world_items_reset(void);
+int world_item_drawn(int slot, int item, float c[3], float *radius);
+int world_items_count(void);
 /* where an object stands in the world (x, y of its bottom, z) */
 void world_object_pos(const Level *lv, int tile_x, int tile_z, const Object *o, float pos[3]);
 /* wall decorations (writing, gravestones): their picture's sprite cell (TMOBJ.GR), or -1; and where they hang:

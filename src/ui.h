@@ -46,9 +46,11 @@ void ui_draw(const Pic *p, int x, int y, int scale);
  * 1) when its file is there, else the original's. *div: 2 when it is at twice the detail (over 16 a side), else 1 */
 extern u8 ui_new_sprite[512];
 const Pic *ui_item_pic(int item, int *div);
+const Pic *ui_item_pic_ours(int item);   /* ours as switched (2026-12-06: 2 the 3D-made one), 0 when none */
 /* a picture at 1 / div of its size, top left at the overlay's (x, y): div 2 at the window's own pixels (the text
  * layer), so that none of its detail is lost */
 void ui_draw_fine(const Pic *p, int x, int y, int div);
+void ui_fine_clear(int x, int y, int w, int h);
 void ui_set_scale(int s);
 void ui_fill(int x, int y, int w, int h, u8 r, u8 g, u8 b, u8 a);
 /* text in the game's font; returns its width; colour rgb */

@@ -26,6 +26,8 @@ typedef struct {
     int prot;            /* an armour's protection */
     int dmg[3];          /* a weapon's damage: slash, bash, stab */
     int runebag;         /* the rune bag (our rune page opens on it) */
+    int quality;         /* (2026-12-09) the object's quality, 0-63 (obj->qn.f.quality): the doll's armour picture is
+                            its type + 15 x (quality >> 4) (INVPANEL.C DisplayInvSpecial) */
 } UwiThing;
 
 /* everything carried in the pack and in the bags in it (and bags in those), for our Bagnon-like grid: each thing, its
@@ -92,6 +94,7 @@ typedef struct {
 } UwiSnap;
 
 void uwi_capture(void);            /* the game's thread: take the snapshot (uwgame.c, at each 3D frame) */
+int uwi_player_female(void);       /* (2026-12-09) the player's sex as last captured: 1 female */
 int uwi_snapshot(UwiSnap *out);    /* the newest, 0 before one */
 /* the player's health, mana and poison now, for our HUD's beakers (read only, any thread: the snapshot is taken only
    while the panel is open); v[0] health, v[1] max health, v[2] mana, v[3] max mana, v[4] poison (0 none) */

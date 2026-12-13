@@ -17,6 +17,10 @@ BUILD = os.path.join(HERE, 'build')
 # UWR_AREA=NAME: from a session's private build area (tools/portwin32.py, tools/buildview.cmd)
 AREA = os.environ.get('UWR_AREA', '').strip()
 if AREA: PORT, BUILD = PORT + '-' + AREA, os.path.join(BUILD, 'areas', AREA)
+# (2026-12-09, MCP, after a ship that copied another session's exe: makeflat was run without the area the build was
+# made in) no area: refused, unless --shared says the shared build\port is meant
+if not AREA and '--shared' not in sys.argv:
+    sys.exit('makeflat.py: no UWR_AREA: set the area the build was made in (UWR_AREA=NAME), or --shared for build\\port; nothing written')
 OLD = os.path.join(HERE, 'dist', 'UW1')
 GAME = os.path.join(HERE, 'game')
 OUT = os.path.join(HERE, 'dist', 'uwr')
@@ -54,7 +58,7 @@ for d in ('dlss', 'bin', 'roms', 'fonts', 'freefonts') + (('llm',) if '--llm' in
     if os.path.isdir(os.path.join(OLD, d)): tree(os.path.join(OLD, d), os.path.join(OUT, d))
 # our own files: uwr\ (dist\UW1\data's own, not the extracted copies), and the user's home
 OURS = os.path.join(OUT, 'uwr')
-for d in ('laigter', 'upscaled', 'sfx', 'lights', 'newsprites', 'hrtf'):   # (hrtf: the Head shape row's SOFA heads, KEMAR the default since 2026-11-29)
+for d in ('laigter', 'upscaled', 'sfx', 'lights', 'newsprites', 'newsprites3d', 'models3d', 'hrtf'):   # (newsprites3d: 2026-12-06, the 3D-made item pictures)   # (hrtf: the Head shape row's SOFA heads, KEMAR the default since 2026-11-29)
     if os.path.isdir(os.path.join(OLD, 'data', d)): tree(os.path.join(OLD, 'data', d), os.path.join(OURS, d))
 # the recorded footsteps (2026-11-28, tools\make_steps.py; their makers in THIRD-PARTY-NOTICES.md): from the repository
 if os.path.isdir(os.path.join(HERE, 'sounds', 'steps')): tree(os.path.join(HERE, 'sounds', 'steps'), os.path.join(OURS, 'steps'))
@@ -77,6 +81,11 @@ def no_paths(src, dst):
         return 1
     return 0
 
+import hashlib
+md5 = lambda f: hashlib.md5(open(f, 'rb').read()).hexdigest()
+BIN = [(a, z) for a, z in jobs if os.path.basename(z).lower() in ('uwr.exe', 'uwview.dll', 'uwview_vk.dll', 'uw_nvngx.dll')]
+print('makeflat.py: area %s (%s)' % (AREA or 'shared', PORT))
+for a, z in BIN: print('makeflat.py:   %s %s <- %s' % (md5(a), os.path.basename(z), a))
 total = sum(os.path.getsize(a) for a, _ in jobs)
 print('makeflat.py: %d files, %d MB' % (len(jobs), total >> 20))
 if total > LIMIT: sys.exit('makeflat.py: more than %d MB: something is wrong, nothing written' % (LIMIT >> 20))
@@ -100,3 +109,6 @@ for a, z in jobs:
     copied += 1
 if os.path.exists(CFG) and no_paths(CFG, CFG): print('makeflat.py: the remembered data= and mt32-roms= taken out of', CFG)
 print("makeflat.py: %s: %d copied, %d already there, %d of the player's own left as they are" % (OUT, copied, same, kept))
+bad = [os.path.basename(z) for a, z in BIN if not os.path.exists(z) or md5(z) != md5(a)]   # (the program in the folder is the area's)
+if bad: sys.exit('makeflat.py: FAIL: in %s not the area\'s build: %s' % (OUT, ', '.join(bad)))
+print('makeflat.py: the program and renderers in the folder are the area\'s build (md5 checked)')

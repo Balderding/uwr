@@ -42,6 +42,14 @@ float4 hmaps_at(float4 rect, float2 w) {
     float f = texres.x;
     return hatlas.Load(int3(int2(rect.xy * f + min(w * f, rect.zw * f - 0.001)) + int2(int(1024 * f), 0), 0));
 }
+// the normal atlas at its 4x; it covers only the atlas's texture rows (0..1023), so a picture's rect below them
+// (a door's, an item's) reads 0, the same on Vulkan without robustImageAccess2 as D3D12 gives out of range
+float4 natlas_load(float4 rect, float2 w) {
+    int2 p = int2(rect.xy * 4 + min(w * 4, rect.zw * 4 - 0.001));
+    uint nw, nh; natlas.GetDimensions(nw, nh);
+    if (any(p < 0) || p.x >= int(nw) || p.y >= int(nh)) return float4(0, 0, 0, 0);
+    return natlas.Load(int3(p, 0));
+}
 float4 natlas_at(float4 rect, float2 q) {
     float2 w = q - rect.zw * floor(q / rect.zw);
     if (texres.y > 0 && rect.y < 960) {
@@ -50,7 +58,7 @@ float4 natlas_at(float4 rect, float2 q) {
         return float4(h.rg, sqrt(saturate(1 - dot(n, n))) * 0.5 + 0.5, h.a);
     }
     // (the atlas's blue is the occlusion, texao_at: the normal's z from its x, y)
-    float4 t = natlas.Load(int3(int2(rect.xy * 4 + min(w * 4, rect.zw * 4 - 0.001)), 0));
+    float4 t = natlas_load(rect, w);
     float2 n = t.rg * 2 - 1;
     return float4(t.rg, sqrt(saturate(1 - dot(n, n))) * 0.5 + 0.5, t.a);
 }
@@ -59,7 +67,7 @@ float texao_at(float4 rect, float2 q) {
     if (texres.y > 0 && rect.y < 960) return hmaps_at(rect, q - rect.zw * floor(q / rect.zw)).b;
     // the original textures': the normal atlas's blue, at its 4x (the user, 2026-11-16: 256 maps on the 64 texel walls)
     float2 w = q - rect.zw * floor(q / rect.zw);
-    return natlas.Load(int3(int2(rect.xy * 4 + min(w * 4, rect.zw * 4 - 0.001)), 0)).b;
+    return natlas_load(rect, w).b;
 }
 
 // --- the tile grid ---------------------------------------------------------------------------------

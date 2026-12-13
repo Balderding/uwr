@@ -1,8 +1,299 @@
 #include "world.h"
 #include "models.h"
+#include "rlog.h"
+#include "itemphys.h"
 
 #include <math.h>
+#include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
+#include <sys/stat.h>
+#include <time.h>
+
+/* ---- (2026-12-06) items lying about as 3D meshes (MCP's plan, the user's wish: "real 3D items in the game world").
+   A Wavefront OBJ per item from the blender art session: v x y z, f a b c ... (1-based, v/vt/vn forms taken),
+   usemtl c_RRGGBB (the face's colour, the sprite's own palette, sRGB as models_palette gives). Units: one pixel of
+   the 32 x 32 picture; -y is the side the sprite shows, laid face up. Flat: a normal per face from its winding
+   (counter-clockwise seen from outside). Read once per item, kept for the run. ---- */
+int world_items_3d = 0;
+int world_items_tex = 1;        /* (2026-12-09) the plate set's textured meshes, where they and their pictures are */
+int world_player_female = 0;    /* (2026-12-09) the player's sex, for their pictures (uwv_player_sex) */
+float world_items_3d_size = 1.7f;
+int world_items_3d_phys = 0;
+char world_items_dir[600];
+float world_items_eye[3] = {-1, 0, -1};   /* (2026-12-07) where the eye is (x < 0: unknown, every item a mesh) */
+#define WORLD_ITEMS_NEAR 10.0f              /* tiles: items further than this from the eye drawn as their picture */
+typedef struct {
+    int ntri;
+    float (*p)[3][3];   /* the triangles, model units */
+    float (*c)[3];      /* their colours */
+    float (*uv)[3][2];  /* (2026-12-09) a textured mesh's (NNN_tex.obj): each corner's vt (0..1, v up); NULL: flat */
+    float lo[3], hi[3];
+    IpModel model;            /* (the physics) its hull and boxes in the lying frame about the box's centre */
+    IpShape shape;            /* and as a body at the size last drawn */
+} ItemMesh;
+/* [0]: the flat mesh NNN.obj, [1]: (2026-12-09) the textured one NNN_tex.obj (the male pictures), [2]: (MCP) the
+   female pictures' own NNN_tex_f.obj (the female doll's outline differs too much to share one mesh) */
+static ItemMesh *item_mesh[3][0x140];
+static signed char item_mesh_tried[3][0x140];
+static time_t item_mesh_mtime[3][0x140], item_mesh_checked[3][0x140];   /* (a file replaced: that item read again) */
+#define ITEM_MESH_MAX_TRI 4096
+static void item_mesh_free(ItemMesh *im)
+{
+    if (im) free(im->p), free(im->c), free(im->uv), free(im);
+}
+static void item_mesh_path(char *path, size_t n, int k, int tex)
+{
+    snprintf(path, n, tex == 2 ? "%s/%03d_tex_f.obj" : tex ? "%s/%03d_tex.obj" : "%s/%03d.obj", world_items_dir, k);
+}
+static ItemMesh *item_mesh_read(int k, int tex)
+{
+    char path[700], line[512];
+    FILE *f;
+    float (*v)[3] = NULL, (*vt)[2] = NULL, col[3] = {1, 1, 1};
+    int nv = 0, capv = 0, nvt = 0, capvt = 0;
+    ItemMesh *im;
+    if (!world_items_dir[0]) return NULL;
+    item_mesh_path(path, sizeof path, k, tex);
+    if (!(f = fopen(path, "rb"))) return NULL;
+    {
+        struct stat st;
+        item_mesh_mtime[tex][k] = stat(path, &st) ? 0 : st.st_mtime;
+    }
+    im = calloc(1, sizeof *im);
+    if (!im) { fclose(f); return NULL; }
+    im->p = malloc(sizeof *im->p * ITEM_MESH_MAX_TRI), im->c = malloc(sizeof *im->c * ITEM_MESH_MAX_TRI);
+    if (tex) im->uv = malloc(sizeof *im->uv * ITEM_MESH_MAX_TRI);
+    if (!im->p || !im->c || (tex && !im->uv)) goto bad;
+    while (fgets(line, sizeof line, f)) {
+        if (line[0] == 'v' && line[1] == ' ') {
+            if (nv == capv) {
+                float (*nvp)[3] = realloc(v, sizeof *v * (size_t)(capv = capv ? capv * 2 : 256));
+                if (!nvp) goto bad;
+                v = nvp;
+            }
+            if (sscanf(line + 2, "%f %f %f", &v[nv][0], &v[nv][1], &v[nv][2]) == 3) nv++;
+        } else if (tex && line[0] == 'v' && line[1] == 't' && line[2] == ' ') {   /* (a texture coordinate: u, v) */
+            if (nvt == capvt) {
+                float (*np)[2] = realloc(vt, sizeof *vt * (size_t)(capvt = capvt ? capvt * 2 : 256));
+                if (!np) goto bad;
+                vt = np;
+            }
+            if (sscanf(line + 3, "%f %f", &vt[nvt][0], &vt[nvt][1]) == 2) nvt++;
+        } else if (!strncmp(line, "usemtl c_", 9)) {
+            unsigned rgb = (unsigned)strtoul(line + 9, NULL, 16);
+            col[0] = (float)(rgb >> 16 & 255) / 255.0f, col[1] = (float)(rgb >> 8 & 255) / 255.0f, col[2] = (float)(rgb & 255) / 255.0f;
+        } else if (line[0] == 'f' && line[1] == ' ') {
+            int idx[64], tdx[64], ni = 0;
+            char *s = line + 2;
+            while (*s && ni < 64) {
+                char *e;
+                long a;
+                while (*s == ' ' || *s == '\t') s++;
+                a = strtol(s, &e, 10);
+                if (e == s) break;
+                if (a < 0) a = nv + 1 + a;   /* (negative: from the end) */
+                if (a < 1 || a > nv) goto bad;
+                idx[ni] = (int)a - 1, tdx[ni] = -1;
+                s = e;
+                if (tex && *s == '/' && s[1] != '/') {   /* (2026-12-09) a/at: its texture coordinate */
+                    long b = strtol(s + 1, &e, 10);
+                    if (e != s + 1) {
+                        if (b < 0) b = nvt + 1 + b;
+                        if (b < 1 || b > nvt) goto bad;
+                        tdx[ni] = (int)b - 1;
+                    }
+                }
+                if (tex && tdx[ni] < 0) goto bad;   /* (a textured mesh: every corner has its vt) */
+                ni++;
+                while (*s && *s != ' ' && *s != '\t') s++;   /* (the /vt/vn part) */
+            }
+            for (int i = 1; i + 1 < ni; i++) {   /* a fan: the faces are flat quads and triangles */
+                if (im->ntri >= ITEM_MESH_MAX_TRI) goto bad;
+                memcpy(im->p[im->ntri][0], v[idx[0]], 12), memcpy(im->p[im->ntri][1], v[idx[i]], 12), memcpy(im->p[im->ntri][2], v[idx[i + 1]], 12);
+                memcpy(im->c[im->ntri], col, 12);
+                if (tex) memcpy(im->uv[im->ntri][0], vt[tdx[0]], 8), memcpy(im->uv[im->ntri][1], vt[tdx[i]], 8), memcpy(im->uv[im->ntri][2], vt[tdx[i + 1]], 8);
+                im->ntri++;
+            }
+        }
+    }
+    fclose(f), f = NULL;
+    free(v), v = NULL;
+    free(vt), vt = NULL;
+    if (!im->ntri) goto bad;
+    memcpy(im->lo, im->p[0][0], 12), memcpy(im->hi, im->p[0][0], 12);
+    for (int t = 0; t < im->ntri; t++)
+        for (int j = 0; j < 3; j++)
+            for (int a = 0; a < 3; a++) {
+                if (im->p[t][j][a] < im->lo[a]) im->lo[a] = im->p[t][j][a];
+                if (im->p[t][j][a] > im->hi[a]) im->hi[a] = im->p[t][j][a];
+            }
+    {   /* the shape (itemphys.h): the corners in the lying frame (as item_mesh_place: x across, -y up, -z along) */
+        float (*pt)[3] = malloc(sizeof *pt * (size_t)im->ntri * 3);
+        float cx = (im->lo[0] + im->hi[0]) * 0.5f, cy = (im->lo[1] + im->hi[1]) * 0.5f, cz = (im->lo[2] + im->hi[2]) * 0.5f;
+        if (!pt) goto bad;
+        for (int t = 0; t < im->ntri; t++)
+            for (int j = 0; j < 3; j++)
+                pt[t * 3 + j][0] = im->p[t][j][0] - cx, pt[t * 3 + j][1] = cy - im->p[t][j][1], pt[t * 3 + j][2] = -(im->p[t][j][2] - cz);
+        ip_model_build((const float (*)[3])pt, im->ntri * 3, &im->model);
+        free(pt);
+    }
+    return im;
+bad:
+    if (f) fclose(f);
+    free(v), free(vt);
+    item_mesh_free(im);
+    RLOG_W("world", "item mesh %s unreadable or too large (over %d triangles%s): %s", path, ITEM_MESH_MAX_TRI,
+           tex ? ", or a corner without its vt" : "", tex ? "its flat model or picture instead" : "the picture stays");
+    return NULL;
+}
+/* item k's flat mesh (tex 0), textured one (tex 1) or female textured one (tex 2), NULL when it has none */
+static ItemMesh *item_mesh_get(int k, int tex)
+{
+    if (k < 0 || k >= 0x140) return NULL;
+    /* (MCP: one item's file replaced, that item read again, not the set) every 2 s or so its file's time looked at */
+    time_t now = time(NULL);
+    if (item_mesh_tried[tex][k] && now - item_mesh_checked[tex][k] >= 2 && world_items_dir[0]) {
+        char path[700];
+        struct stat st;
+        item_mesh_checked[tex][k] = now;
+        item_mesh_path(path, sizeof path, k, tex);
+        time_t mt = stat(path, &st) ? 0 : st.st_mtime;
+        if (mt != item_mesh_mtime[tex][k]) {
+            ip_forget(k);   /* (its bodies point at the old shape) */
+            item_mesh_free(item_mesh[tex][k]), item_mesh[tex][k] = NULL;
+            item_mesh_tried[tex][k] = 0, item_mesh_mtime[tex][k] = mt;
+            RLOG_I("world", "item mesh %03d%s %s: read again", k, tex == 2 ? "_tex_f" : tex ? "_tex" : "", mt ? "changed" : "gone");
+        }
+    }
+    if (!item_mesh_tried[tex][k]) item_mesh_tried[tex][k] = 1, item_mesh[tex][k] = item_mesh_read(k, tex), item_mesh_checked[tex][k] = now;
+    return item_mesh[tex][k];
+}
+static ItemMesh *item_mesh_of(int k) { return item_mesh_get(k, 0); }
+int world_item_mesh_any(void)
+{
+    for (int k = 0; k < 0x140; k++)
+        if (item_mesh_of(k)) return 1;
+    return world_item_tex_any();
+}
+int world_item_tex_any(void)
+{
+    for (int i = 0; i < ITEX_N; i++)
+        if (item_mesh_get(itex_item(i), 1) || item_mesh_get(itex_item(i), 2)) return 1;
+    return 0;
+}
+/* (2026-12-06) the physics (itemphys.h): the level the bodies fall in */
+static float phys_floor(void *ctx, float x, float z)
+{
+    if (x < 0 || z < 0 || x >= 64 || z >= 64) return 0;
+    return level_floor_y((const Level *)ctx, x, z);
+}
+static int phys_solid(void *ctx, float x, float z)
+{
+    if (x < 0 || z < 0 || x >= 64 || z >= 64) return 1;
+    return level_solid_at((const Level *)ctx, x, z);
+}
+void world_items_tick(float dt) { ip_tick(dt); }
+void world_items_reset(void) { ip_reset(); }
+/* (the pointer) object slot's 3D item (item: its model) as drawn this frame: the centre and reach of its body; 0 when the physics is
+   off or it has none (then the pointer goes by the game's position alone, as without it) */
+static unsigned item_mesh_frame[IP_SLOTS];   /* (the pointer) the frame each slot's mesh was last drawn in, + 1 */
+int world_item_drawn(int slot, int item, float c[3], float *radius)
+{
+    /* (review) only as a mesh drawn this frame: a picture (far, or no room) is picked as a picture */
+    if (!world_items_3d || !world_items_3d_phys || !ip_frame_no || item_mesh_frame[slot & (IP_SLOTS - 1)] != ip_frame_no + 1) return 0;
+    return ip_drawn(slot, item, c, radius);
+}
+
+/* item k's mesh lying at pos (its lowest point on pos's height), turned by heading (eighths of a turn: along it the
+   item's length), a model unit = one pixel of the 32 x 32 picture (half the original's); lit as the models' flat
+   faces are (kind 1). With World items 3D physics on (and the view ticking it), as its body lies or flies instead
+   (slot: the object's index). The vertex count, 0 when it has none or it does not fit. draw: 1 drawn; 0 near but no
+   room (its body kept, posed, nothing drawn); -1 far from the eye (no body: (review) a level's every item settled
+   together at once was too slow; it settles at once as it comes near, as at a level's load, not dropped) */
+static unsigned item_far_frame[IP_SLOTS];
+static short item_far_k[IP_SLOTS];
+/* (2026-12-09) m, quality: a plate item with its textured mesh and all its pictures in m's atlas (the Esc row Textured
+   plate set on) is drawn textured, the picture by the player's sex and the item's condition (the doll's: (quality >> 4)
+   & 3), lit as a door's picture (kind 5.2: the walls' light, no wall relief; a texel's alpha under 128 cut away, scene.hlsl's
+   discard and the shadow rays' test, as a door's); else its flat mesh as before. (MCP) The mesh follows the pictures drawn:
+   a female player's, NNN_tex_f.obj with the _f_ pictures; a male's, NNN_tex.obj with the _m_ ones; a sex without its
+   own set (e.g. 037: female only) the flat mesh, never the other sex's pictures. The body's hull is the drawn mesh's */
+static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const float pos[3], int heading, Vertex *out, int cap, int draw)
+{
+    ItemMesh *im = NULL;
+    int ti = itex_index(k);
+    float rect[4] = {0, 0, 0, 0};
+    int sx = 0;
+    if (world_items_tex && m && ti >= 0 &&   /* (each sex on its own: a female with no _f_ set never borrows the male's, nor back) */
+        (world_player_female ? m->itex_ok[ti][1] && (im = item_mesh_get(k, 2)) != NULL && (sx = 1)
+                             : m->itex_ok[ti][0] && (im = item_mesh_get(k, 1)) != NULL)) {
+        int c = (quality >> 4) & 3;
+        rect[0] = m->itex_x[ti][sx][c], rect[1] = m->itex_y[ti][sx][c], rect[2] = m->itex_w[ti][sx][c], rect[3] = m->itex_h[ti][sx][c];
+    } else
+        im = item_mesh_of(k);
+    const float s = SPRITE_SCALE * 0.5f * world_items_3d_size, lift = 0.002f;
+    float a = (float)heading * 0.785398f, ca = cosf(a), sa = sinf(a);
+    float cx, cy, cz, ytop, P[3] = {0, 0, 0}, R[9] = {0}, Pp[3] = {0, 0, 0}, Rp[9] = {0};
+    int n = 0, phys;
+    if (!im) return 0;
+    phys = world_items_3d_phys && ip_frame_no && im->model.nh > 0;
+    if (draw < 0) {
+        item_far_frame[slot & (IP_SLOTS - 1)] = ip_frame_no, item_far_k[slot & (IP_SLOTS - 1)] = (short)k;
+        return 0;
+    }
+    if (phys) {
+        if (im->shape.s != s || im->shape.m != &im->model) ip_shape_init(&im->shape, &im->model, s);
+        /* far last frame (or this): come into range, it lies settled */
+        ip_settle_new = item_far_k[slot & (IP_SLOTS - 1)] == k && item_far_frame[slot & (IP_SLOTS - 1)] + 1 >= ip_frame_no;
+        ip_pose(slot, k, pos, heading, &im->shape, P, R, Pp, Rp);
+        ip_settle_new = 0;
+    }
+    if (draw <= 0 || im->ntri * 3 > cap) return 0;
+    item_mesh_frame[slot & (IP_SLOTS - 1)] = ip_frame_no + 1;
+    cx = (im->lo[0] + im->hi[0]) * 0.5f, cy = (im->lo[1] + im->hi[1]) * 0.5f, cz = (im->lo[2] + im->hi[2]) * 0.5f, ytop = im->hi[1];
+    for (int t = 0; t < im->ntri; t++) {
+        float w[3][3], wp[3][3], e1[3], e2[3], nrm[3], l;
+        for (int j = 0; j < 3; j++) {
+            if (phys) {   /* the body's frame: about the box's centre, the same lying axes */
+                float L[3] = {(im->p[t][j][0] - cx) * s, (cy - im->p[t][j][1]) * s, -(im->p[t][j][2] - cz) * s}, r[3];
+                ip_mv(R, L, r), w[j][0] = P[0] + r[0], w[j][1] = P[1] + r[1], w[j][2] = P[2] + r[2];
+                ip_mv(Rp, L, r), wp[j][0] = Pp[0] + r[0], wp[j][1] = Pp[1] + r[1], wp[j][2] = Pp[2] + r[2];
+                continue;
+            }
+            /* model (x, y, z) -> lying: x across, -y up (the sprite's side up), -z along (a proper turn, not a
+               mirror: the winding and so the normals stay outward); then turned about the vertical by heading */
+            float ax = (im->p[t][j][0] - cx) * s, up = (ytop - im->p[t][j][1]) * s, al = -(im->p[t][j][2] - cz) * s;
+            w[j][0] = pos[0] + ax * ca + al * sa;
+            w[j][1] = pos[1] + lift + up;
+            w[j][2] = pos[2] - ax * sa + al * ca;
+            memcpy(wp[j], w[j], 12);
+        }
+        for (int i = 0; i < 3; i++) e1[i] = w[1][i] - w[0][i], e2[i] = w[2][i] - w[0][i];
+        nrm[0] = e1[1] * e2[2] - e1[2] * e2[1], nrm[1] = e1[2] * e2[0] - e1[0] * e2[2], nrm[2] = e1[0] * e2[1] - e1[1] * e2[0];
+        l = sqrtf(nrm[0] * nrm[0] + nrm[1] * nrm[1] + nrm[2] * nrm[2]);
+        if (l < 1e-12f) continue;
+        nrm[0] /= l, nrm[1] /= l, nrm[2] /= l;
+        for (int j = 0; j < 3; j++) {
+            Vertex *vx = &out[n++];
+            memset(vx, 0, sizeof *vx);
+            memcpy(vx->pos, w[j], 12), memcpy(vx->prev, wp[j], 12), memcpy(vx->nrm, nrm, 12);
+            if (im->uv && rect[2] > 0) {   /* (2026-12-09) textured: vt (0..1, v up) to texels of its picture; just past an edge (an exporter's 1.0000001) kept on it, not wrapped */
+                float u = im->uv[t][j][0] * rect[2], vv = (1.0f - im->uv[t][j][1]) * rect[3];
+                if (im->uv[t][j][0] >= -0.01f && im->uv[t][j][0] <= 1.01f) u = u < 0 ? 0 : u > rect[2] - 0.001f ? rect[2] - 0.001f : u;
+                if (im->uv[t][j][1] >= -0.01f && im->uv[t][j][1] <= 1.01f) vv = vv < 0 ? 0 : vv > rect[3] - 0.001f ? rect[3] - 0.001f : vv;
+                vx->uv[0] = u, vx->uv[1] = vv;
+                memcpy(vx->rect, rect, 16);
+                vx->color[0] = vx->color[1] = vx->color[2] = 1;
+                vx->color[3] = 5.2f;   /* a door's picture's light (scene.hlsl: 4.5-5.5): no wall relief read at its rows */
+                continue;
+            }
+            memcpy(vx->color, im->c[t], 12);
+            vx->color[3] = 1;   /* lit as the walls: the models' flat faces (world_model_quads' kind_flat) */
+        }
+    }
+    return n;
+}
 
 /* object numbers (item ids): 0x40-0x7F creatures, 0x140-0x15F doors and 3D things, 0x160-0x17F wall
  * decorations, switches and special things, 0x180-0x1FF traps and triggers (invisible) */
@@ -55,9 +346,11 @@ void world_object_pos(const Level *lv, int tx, int tz, const Object *o, float po
     }
 }
 
-/* a card: its bottom middle at pos, the picture k of the atlas, s tiles a pixel; kind 3 lit, 4 glowing */
-static int card(Vertex *out, const float pos[3], int k, int w, int h, float s, float kind) {
+/* a card: its bottom middle at pos, the picture k of the atlas, s tiles a pixel; kind 3 lit, 4 glowing. An object
+   picture (k < 512) at its place in the atlas (Mesh.sprite_x / sprite_y: a big one beside the doors), else its cell */
+static int card(const Mesh *m, Vertex *out, const float pos[3], int k, int w, int h, float s, float kind) {
     float rect[4] = {(float)(k % 32 * 32), (float)(1024 + k / 32 * 32), (float)w, (float)h};
+    if (m && k >= 0 && k < 512) rect[0] = (float)m->sprite_x[k], rect[1] = (float)m->sprite_y[k];
     float hw = w * s * 0.5f, ht = h * s;
     static const float CX[6] = {-1, 1, 1, -1, 1, -1}, CY[6] = {0, 0, 1, 0, 1, 1};
     for (int i = 0; i < 6; i++) {
@@ -76,12 +369,12 @@ static int card(Vertex *out, const float pos[3], int k, int w, int h, float s, f
 int world_animo_card(const Mesh *m, int frame, const float pos[3], Vertex *out, bool glow) {
     if (frame < 0 || frame >= 64 || !m->animo_w[frame]) return 0;
     /* glow: self-lit (kind 4, as a burning torch on a wall): sparks, explosions, spell effects */
-    return card(out, pos, ANIMO_CELL + frame, m->animo_w[frame], m->animo_h[frame], SPRITE_SCALE, glow ? 4 : 3);
+    return card(m, out, pos, ANIMO_CELL + frame, m->animo_w[frame], m->animo_h[frame], SPRITE_SCALE, glow ? 4 : 3);
 }
 
 int world_item_card(const Mesh *m, int item, const float pos[3], Vertex *out) {
     if (item < 0 || item >= MAX_SPRITES || !m->sprite_w[item]) return 0;
-    return card(out, pos, item, m->sprite_w[item], m->sprite_h[item], sprite_unit(m, item), 3);
+    return card(m, out, pos, item, m->sprite_w[item], m->sprite_h[item], sprite_unit(m, item), 3);
 }
 
 /* a world quad: corners a, b (bottom) and their tops at height top; u along a -> b in texels, v from the top */
@@ -299,12 +592,25 @@ int world_creature_card_mv(const Mesh *m, int k, int fr, const float pos[3], con
 
 int world_glow_things = 1;
 int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex *out, int cap) {
-    int n = 0;
+    int n = 0, left = 0, fell_back = 0;
+    static const Level *warned_lv;
+    ip_world((void *)lv, phys_floor, phys_solid);
+    /* (2026-12-07, the user saw no items at all with World items 3D on: the meshes, ~100 vertices each against a
+       card's 6, used the room up partway through the level and every item after got nothing) the room kept: 6 for
+       every card still to come (the items, the wall decorations, the wall torches), so a mesh never takes another's */
+    for (int t = 0; t < 64 * 64; t++)
+        for (int i = lv->tile[t].first_object, guard = 0; i > 0 && i < 1024 && guard < 1024; i = lv->obj[i].next, guard++) {
+            const Object *o = &lv->obj[i];
+            int cell = world_decal_cell(o);
+            if ((world_item_shown(o) && o->item < MAX_SPRITES && m->sprite_w[o->item]) || (cell >= 0 && cell < 512 && m->sprite_w[cell])) left++;
+        }
+    left += nl;
     for (int tz = 0; tz < 64; tz++)
         for (int tx = 0; tx < 64; tx++) {
             int i = lv->tile[tz * 64 + tx].first_object, guard = 0;
             while (i > 0 && i < 1024 && guard++ < 1024) {
                 const Object *o = &lv->obj[i];
+                if (world_item_shown(o) && o->item < MAX_SPRITES && m->sprite_w[o->item] && left > 0) left--;   /* (this one's own) */
                 /* an arrow or a bolt (0x11, 0x12) is a 3D model in the original (render type 2: world_model_quads) */
                 if (world_item_shown(o) && o->item != 0x11 && o->item != 0x12 && o->item < MAX_SPRITES && m->sprite_w[o->item] && n + 6 <= cap) {
                     /* do_obj: the rune stones 0xE8-0xFF all draw as the one rune stone (ITEM_RUNESTONE 0xE0) in the
@@ -320,7 +626,19 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
                     /* glass (ale, the potions, water, port, wine 0x0BA-0x0BF, an oil flask 0x12D): light through it,
                        tinted (the shadow rays, kind 3.3) */
                     bool glass = (o->item >= 0x0BA && o->item <= 0x0BF) || o->item == 0x12D;
-                    n += card(out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : 3);
+                    /* (2026-12-06) its 3D mesh lying there, when the row World items 3D is on and it has one (not what
+                       glows: the light's card stays). Room kept for its own card and every card after it */
+                    if (world_items_3d && !glow && o->item != 0xAD) {
+                        /* (2026-12-07) as a mesh within WORLD_ITEMS_NEAR tiles of the eye; further its picture (small
+                           and dark there), its body kept all the same (it does not fall again as the eye comes near) */
+                        float ex = pos[0] - world_items_eye[0], ez = pos[2] - world_items_eye[2];
+                        int near = world_items_eye[0] < 0 || ex * ex + ez * ez < WORLD_ITEMS_NEAR * WORLD_ITEMS_NEAR;
+                        int room = cap - n - 6 - 6 * left;
+                        int mv = item_mesh_place(m, pic, o->quality, i, pos, o->heading, out + n, room, !near ? -1 : room > 0);
+                        if (mv) { n += mv; i = o->next; continue; }
+                        if (near && item_mesh_of(pic)) fell_back++;   /* (it has a mesh: no room for it) */
+                    }
+                    n += card(m, out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : 3);
                     if (o->item == 0xAD)   /* the ankh's picture brighter, gold (its pixels are dark) */
                         for (int k = n - 6; k < n; k++) out[k].color[0] = 2.2f, out[k].color[1] = 1.9f, out[k].color[2] = 1.1f;
                 }
@@ -351,9 +669,24 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
            explosion, an ankh, a lantern lying lit) flicker as LIGHT_WALL_TORCH too but are drawn by themselves */
         if (l[k].facing[0] == 0.0f && l[k].facing[1] == 0.0f) continue;
         float s = SPRITE_SCALE * 1.6f, pos[3] = {l[k].pos[0], l[k].pos[1] - m->sprite_h[lit_torch] * s * 0.8f, l[k].pos[2]};
-        n += card(out + n, pos, lit_torch, m->sprite_w[lit_torch], m->sprite_h[lit_torch], s, 4);
+        n += card(m, out + n, pos, lit_torch, m->sprite_w[lit_torch], m->sprite_h[lit_torch], s, 4);
     }
+    if (fell_back && warned_lv != lv)
+        warned_lv = lv, RLOG_W("world", "world items 3D: %d items drawn as pictures, no room for their meshes (%d vertices)", fell_back, cap);
     return n;
+}
+/* (2026-12-07, MCP: so it cannot stay silent) how many item meshes (NNN.obj) the folder has */
+int world_items_count(void)
+{
+    char path[700];
+    struct stat st;
+    int got = 0;
+    if (!world_items_dir[0]) return 0;
+    for (int k = 0; k < 0x140; k++) {
+        snprintf(path, sizeof path, "%s/%03d.obj", world_items_dir, k);
+        if (!stat(path, &st)) got++;
+    }
+    return got;
 }
 
 /* ---- the original's 3D models (models.h) ---- */
