@@ -590,6 +590,19 @@ static bool sprite_relief_path(const char *picture, int k, char *path, size_t n)
     else snprintf(path, n, "%.*s\\laigter%.*s_%c.png", (int)(at - picture), picture, (int)(dot - at), at, SFX[k]);
     return true;
 }
+/* (2026-12-06) object picture k of w x h: up to 32 x 32 it keeps its cell (sprite_x / sprite_y as filled); bigger (up
+   to BIG_W x BIG_H) it goes on the big pictures' shelves beside the doors (*bx, *by: where the next goes, *bh: the
+   shelf's height so far). false when it is too big, or the area is full: the picture is not drawn */
+static bool sprite_cell(Mesh *m, int k, int w, int h, int *bx, int *by, int *bh) {
+    if (w <= 0 || h <= 0 || w > BIG_W || h > BIG_H) return false;
+    if (w <= 32 && h <= 32) return true;
+    if (*bx + w > ATLAS_SIZE) *bx = BIG_X, *by += *bh, *bh = 0;   /* the next shelf */
+    if (*by + h > DOOR_ROW + 64) return false;
+    m->sprite_x[k] = (u16)*bx, m->sprite_y[k] = (u16)*by;
+    *bx += w;
+    if (h > *bh) *bh = h;
+    return true;
+}
 static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, int h) {
     char path[600];
     for (int k = 0; k < 3; k++) {
@@ -616,6 +629,82 @@ static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, i
 /* the textures' relief meshes as geometry (uw.exe); off: the original's flat faces, the normal maps alone */
 bool level_relief = true;
 u8 level_new_sprite[512];
+extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the items' own 3D meshes and their pictures) */
+
+/* (2026-12-09, MCP: the plate set's textured meshes) each item's pictures NNN_{m,f}_{0..3}.png from world_items_dir, each
+   sex on its own: its 4 all or none (a missing one, or one over ITEX_MAX a side: that sex keeps the flat model, said in
+   the log; MCP may pass one sex only, e.g. 037 the female's), packed on shelves into the rows at the atlas's foot (at
+   most ITEX_ROWS); itex_top: the first of them, ATLAS_H when none. Their normal and occlusion stay flat (the fill), as
+   any picture without maps */
+static void level_item_textures(Mesh *m) {
+    char path[700];
+    int pw[ITEX_N][8], ph[ITEX_N][8], px[ITEX_N][8], py[ITEX_N][8], sx = 0, sy = 0, sh = 0;
+    bool ok[ITEX_N][2] = {{0}};
+    m->itex_top = ATLAS_H;
+    memset(m->itex_ok, 0, sizeof m->itex_ok);
+    if (!world_items_dir[0]) return;
+    for (int i = 0; i < ITEX_N; i++)
+        for (int x2 = 0; x2 < 2; x2++) {   /* each sex: its sizes, and its places counted from the area's top */
+            int found = 0, good = 0;
+            for (int j = x2 * 4; j < x2 * 4 + 4; j++) {
+                size_t mark = arena_mark();
+                Image img;
+                snprintf(path, sizeof path, "%s/%03d_%c_%d.png", world_items_dir, itex_item(i), "mf"[j / 4], j % 4);
+                if (png_exists(path)) {
+                    found++;
+                    if (png_read(path, &img) && img.w > 0 && img.h > 0 && img.w <= ITEX_MAX && img.h <= ITEX_MAX)
+                        pw[i][j] = img.w, ph[i][j] = img.h, good++;
+                    else logf_("level: textured item %03d: %s unreadable or over %d a side\n", itex_item(i), path, ITEX_MAX);
+                }
+                arena_reset(mark);
+            }
+            if (!found) continue;   /* (no pictures for this sex: no textured mesh meant, nothing said) */
+            if (good < 4) {
+                logf_("level: textured item %03d: %d of its 4 %s pictures (NNN_%c_0..3): its flat model\n", itex_item(i), good,
+                      x2 ? "female" : "male", "mf"[x2]);
+                continue;
+            }
+            int x = sx, y = sy, h = sh;
+            bool fits = true;
+            for (int j = x2 * 4; j < x2 * 4 + 4 && fits; j++) {
+                if (x + pw[i][j] > ATLAS_SIZE) x = 0, y += h, h = 0;
+                if (y + ph[i][j] > ITEX_ROWS) fits = false;
+                else px[i][j] = x, py[i][j] = y, x += pw[i][j], h = MAX(h, ph[i][j]);
+            }
+            if (!fits) {
+                logf_("level: textured item %03d %s: no room left in the atlas (%d rows): its flat model\n", itex_item(i),
+                      x2 ? "female" : "male", ITEX_ROWS);
+                continue;
+            }
+            sx = x, sy = y, sh = h, ok[i][x2] = true;
+        }
+    if (sy + sh == 0) return;
+    int base = ATLAS_H - (sy + sh), n = 0;
+    for (int i = 0; i < ITEX_N; i++)
+        for (int x2 = 0; x2 < 2; x2++) {
+            if (!ok[i][x2]) continue;
+            bool all = true;
+            for (int j = x2 * 4; j < x2 * 4 + 4 && all; j++) {   /* read again, now into its place */
+                size_t mark = arena_mark();
+                Image img;
+                snprintf(path, sizeof path, "%s/%03d_%c_%d.png", world_items_dir, itex_item(i), "mf"[j / 4], j % 4);
+                all = png_read(path, &img) && img.w == pw[i][j] && img.h == ph[i][j];
+                if (all) {
+                    int x0 = px[i][j], y0 = base + py[i][j];
+                    for (int y = 0; y < img.h; y++)
+                        memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
+                    m->itex_x[i][j / 4][j % 4] = (u16)x0, m->itex_y[i][j / 4][j % 4] = (u16)y0;
+                    m->itex_w[i][j / 4][j % 4] = (u16)img.w, m->itex_h[i][j / 4][j % 4] = (u16)img.h;
+                }
+                arena_reset(mark);
+            }
+            m->itex_ok[i][x2] = all;
+            if (all) n++;
+            else logf_("level: textured item %03d %s: a picture changed while read: its flat model\n", itex_item(i), x2 ? "female" : "male");
+        }
+    m->itex_top = base;
+    logf_("level: %d textured item sexes (of %d: %d items' male and female), their pictures in atlas rows %d-%d\n", n, 2 * ITEX_N, ITEX_N, base, ATLAS_H - 1);
+}
 /* a wall's or floor's grey map (its height, its occlusion) stretched smooth to the normal atlas's cell (4x the
  * texture's, the texture repeating at its edges) into one channel of it. 2026-11-17: worked out once for each texture
  * and kept for the run (outside the arena), copied in for every level after: they are the same every level, and
@@ -859,7 +948,10 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
     free(cells), free(par_cells);
     if (missing) logf_("level: %d textures could not be read (drawn magenta)\n", missing);
     lm_t[lm_n++] = clock();
-    /* the object pictures, at their own size in 32 x 32 cells below the textures */
+    /* the object pictures, at their own size in 32 x 32 cells below the textures (a bigger one beside the doors:
+       sprite_cell; 2026-12-06, the junk 218-220 were 36-40 wide and not drawn at all) */
+    int big_x = BIG_X, big_y = DOOR_ROW, big_h = 0, big_n = 0;
+    for (int k = 0; k < 512; k++) m->sprite_x[k] = (u16)(k % 32 * 32), m->sprite_y[k] = (u16)(1024 + k / 32 * 32);
     for (int k = 0; k < MAX_SPRITES; k++) {
         size_t mark = arena_mark();
         Image img;
@@ -867,26 +959,31 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
          * twice the detail (sprite_div 2: world.h's sprite_unit draws it at half a pixel's size). It has no relief
          * maps of its own: flat, as any picture without them */
         bool ours = false;
-        if (level_new_sprite[k]) {
-            snprintf(path, sizeof path, "%s\\newsprites\\objects\\%03d.png", data_dir, k);
-            ours = png_exists(path) && png_read(path, &img) && img.w > 0 && img.h > 0 && img.w <= 32 && img.h <= 32;
+        /* (2026-12-06) level_new_sprite 2: the 3D-made one (data\newsprites3d) first, then the redrawn one */
+        for (int f = level_new_sprite[k] == 2 ? 0 : 1; level_new_sprite[k] && f < 2 && !ours; f++) {
+            snprintf(path, sizeof path, "%s\\%s\\objects\\%03d.png", data_dir, f ? "newsprites" : "newsprites3d", k);
+            ours = png_exists(path) && png_read(path, &img) && img.w > 0 && img.h > 0 && img.w <= BIG_W && img.h <= BIG_H;
         }
+        if (ours && !sprite_cell(m, k, img.w, img.h, &big_x, &big_y, &big_h)) ours = false;   /* (no room: the original's) */
         if (ours) {
-            int x0 = k % 32 * 32, y0 = 1024 + k / 32 * 32;
+            int x0 = m->sprite_x[k], y0 = m->sprite_y[k];
+            if (img.w > 32 || img.h > 32) big_n++;
             for (int y = 0; y < img.h; y++) memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
             m->sprite_w[k] = (u8)img.w, m->sprite_h[k] = (u8)img.h, m->sprite_div[k] = img.w > 16 || img.h > 16 ? 2 : 1;
             arena_reset(mark);
             continue;
         }
         snprintf(path, sizeof path, "%s\\sprites\\objects\\%03d.png", data_dir, k);
-        if (png_read(path, &img) && img.w <= 32 && img.h <= 32) {
-            int x0 = k % 32 * 32, y0 = 1024 + k / 32 * 32;
+        if (png_read(path, &img) && sprite_cell(m, k, img.w, img.h, &big_x, &big_y, &big_h)) {
+            int x0 = m->sprite_x[k], y0 = m->sprite_y[k];
+            if (img.w > 32 || img.h > 32) big_n++;
             for (int y = 0; y < img.h; y++) memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
             sprite_normal(m, path, x0, y0, img.w, img.h);
             m->sprite_w[k] = (u8)img.w, m->sprite_h[k] = (u8)img.h;
         }
         arena_reset(mark);
     }
+    if (big_n) logf_("level: %d object pictures bigger than 32 beside the doors (shelves to x %d, row %d)\n", big_n, big_x, big_y + big_h);
     lm_t[lm_n++] = clock();
     /* the switches' pictures (TMFLAT.GR: 0x170 + k is picture k) in the free cells from TMFLAT_CELL */
     for (int j = 0; j < 16; j++) {
@@ -918,6 +1015,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         arena_reset(mark);
     }
     lm_t[lm_n++] = clock();
+    level_item_textures(m);   /* (2026-12-09) the textured item meshes' pictures, at the atlas's foot: before the creatures */
     /* the creatures on this level: anim.txt and the page-0 frames into 80 x 80 cells from CRIT_ROW */
     {
         bool want[64] = {0};
@@ -995,10 +1093,11 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
                 for (int fr = 0; fr < m->crit[k].nframes && fits; fr++) {
                     int w = m->crit[k].w[fr] + 1, h = m->crit[k].h[fr] + 1;
                     if (sx + w > ATLAS_SIZE) sx = 0, sy += sh, sh = 0;
-                    if (sy + h > ATLAS_H) fits = false;
+                    if (sy + h > m->itex_top) fits = false;   /* (2026-12-09: above the textured items' pictures) */
                     else m->crit[k].fx[fr] = (u16)sx, m->crit[k].fy[fr] = (u16)sy, sx += w, sh = MAX(sh, h);
                 }
                 if (!fits) {
+                    logf_("level: creature kind %d does not fit in the atlas (rows %d-%d): not drawn\n", k, CRIT_ROW, m->itex_top - 1);
                     m->crit[k].nframes = 0;
                     continue;
                 }
@@ -1006,6 +1105,8 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             }
             cell += m->crit[k].nframes;
         }
+        logf_("level: creatures in atlas rows %d-%d, free %d-%d (the textured items from %d)\n", CRIT_ROW, shelf_y + shelf_h - 1,
+              shelf_y + shelf_h, m->itex_top - 1, m->itex_top);
         /* (2026-11-17) the kinds' frames are read in a second round, after every kind's table and places are known (as
          * before: a kind's frames change neither): so that all their pictures and relief maps, and the effects' and
          * doors' pictures read after them, are named to png_prefetch at once, as the walls' above */

@@ -37,7 +37,38 @@ static void capital(char *d, const char *s, size_t n)
     if (d[0] >= 'a' && d[0] <= 'z') d[0] = (char)(d[0] - 32);
 }
 
-/* a thing in a hole of w x h: its picture, centred, and its count */
+/* (2026-12-10) a stack's count as the original's displayInventoryArray draws it (INVPANEL.C): the small font
+   (font4x5p.sys), colour 0x60 (white), its top left 3 right of the thing's 16 x 16 picture's left edge and 1 below its
+   top (string_to_screen at InvDisplay x + 3, y - 1, y counted up), the pen moving by each glyph's own width. Drawn at
+   the window's finer pixels (ui_draw_fine), so that it lies over our redrawn pictures there as the original's over its
+   own */
+static void count_at(int qty, int x, int y)
+{
+    static u8 px[2 * 32 * 2 * 8 * 4];
+    char q[12];
+    int n, i, w, h, row, pw = 0, ph = 0;
+    Pic p;
+    n = snprintf(q, sizeof q, "%d", qty);
+    for (i = 0; i < n; i++) {
+        ui_glyph(FONT_SMALL, q[i], &w, &h, &row);
+        pw += w, ph = h;
+    }
+    if (pw <= 0 || pw > 32 || ph <= 0 || ph > 8) return;
+    memset(px, 0, sizeof px);
+    for (i = 0, pw = 0; i < n; i++) {
+        const u8 *gl = ui_glyph(FONT_SMALL, q[i], &w, &h, &row);
+        for (int r = 0; gl && r < h; r++)
+            for (int c = 0; c < w && c < row * 8; c++)
+                if (gl[r * row + c / 8] & (0x80 >> (c % 8)))
+                    for (int k = 0; k < 4; k++)   /* (each pixel 2 x 2: drawn at half size) */
+                        memset(px + (((size_t)(2 * r + k / 2) * 64) + 2 * (pw + c) + k % 2) * 4, 255, 4);
+        pw += w;
+    }
+    p.w = 64, p.h = 2 * ph, p.rgba = px;
+    ui_draw_fine(&p, x, y, 2);
+}
+
+/* a thing in a hole of w x h: its picture, centred, and its count (on the 16 x 16 picture's place, see count_at) */
 static void thing_in(const UwiThing *t, int x, int y, int w, int h)
 {
     const Pic *pic;
@@ -45,11 +76,7 @@ static void thing_in(const UwiThing *t, int x, int y, int w, int h)
     if (t->item < 0) return;
     pic = ui_item_pic(t->item, &div);   /* (ours when the Sprites tab says so: twice the detail in the same place) */
     if (pic) ui_draw_fine(pic, x + (w - pic->w / div) / 2, y + (h - pic->h / div) / 2, div);
-    if (t->qty > 1) {
-        char q[12];
-        snprintf(q, sizeof q, "%d", t->qty);
-        ui_text(FONT_NORMAL, q, x + w - 1 - ui_text_width(FONT_NORMAL, q), y + h - 7, 255, 230, 120);
-    }
+    if (t->qty > 1) count_at(t->qty, x + (w - 16) / 2 + 3, y + (h - 16) / 2 + 1);
 }
 
 /* the item tooltip: lines on the parchment, each its own colour, beside
@@ -352,6 +379,21 @@ static void sheet_tip(const UwiSnap *s, int x, int y, int mx, int my)
    game's words, each piece with its tooltip. FW wide; its height from the rows */
 #define FW 120
 static int full_hot;              /* what the pointer is on (sheet_tip_k's key), -100 nothing */
+/* (2026-12-09) our finer picture NNN in dir (a whole 2..8 times orig's size both ways), *div its scale; NULL when
+   there is none, it is not such a size, or the Sprites tab's Doll bodies & faces is Original (uwv_doll_body) */
+extern int uwv_doll_body;
+static const Pic *fine_of(const char *dir, const Pic *orig, int i, int *div)
+{
+    const Pic *p;
+    int d;
+    if (!uwv_doll_body || !orig || orig->w <= 0 || orig->h <= 0 || i < 0) return NULL;
+    p = ui_pic(dir, i);
+    if (!p) return NULL;
+    d = p->w / orig->w;
+    if (d < 2 || d > 8 || p->w != orig->w * d || p->h != orig->h * d) return NULL;
+    *div = d;
+    return p;
+}
 static int fmx, fmy;              /* the pointer, overlay pixels */
 /* the full sheet's height */
 static int full_h(void) { int lh = ui_font_height(FONT_NORMAL) + 1; return 11 * lh + 10 * lh + 7; }   /* (tight: less wasted room) */
@@ -373,7 +415,10 @@ static void sheet_full_draw(const UwiSnap *s, int x, int y, int mx, int my)
     ui_parchment(x, y, FW, full_h());
     {   /* the face (HEADS.GR: 0-4 male, 5-9 female) */
         const Pic *face = ui_pic("ui\\heads", (s->female ? 5 : 0) + (s->body % 5));
-        if (face) ui_draw(face, x + FW - face->w - 2, y + 2, 1);
+        int fd = 1;
+        const Pic *fine = fine_of("newsprites\\heads", face, (s->female ? 5 : 0) + (s->body % 5), &fd);   /* (2026-12-09) ours, finer */
+        if (fine) ui_draw_fine(fine, x + FW - face->w - 2, y + 2, fd);
+        else if (face) ui_draw(face, x + FW - face->w - 2, y + 2, 1);
     }
     capital(c, s->cls, sizeof c);
     snprintf(a, sizeof a, "%s the %s", s->name, c);
@@ -491,6 +536,114 @@ static void blit_cache(int h, int dx, int dy)
             u8 *d = o->px + ((size_t)ty * o->w + tx) * 4;
             d[0] = (u8)(c >> 16), d[1] = (u8)(c >> 8), d[2] = (u8)c, d[3] = 255;
         }
+}
+
+/* ---- the doll's armour redrawn (2026-12-09) ----
+   Our pictures of the doll's armour (PixelLab, a whole number of times the detail (2-8), the same place): data\newsprites\doll_male\NNN.png
+   and doll_female\NNN.png, NNN the original's picture in ARMOR_M.GR / ARMOR_F.GR (the item's type + 15 x
+   (quality >> 4), types above 14 always 3: INVPANEL.C DisplayInvSpecial). When a worn piece has one, the figure is
+   built again as DisplayInvSpecial builds it: the panel's empty art (MAIN.png) where the figure is, the body
+   (BODIES.GR female x 5 + body), then display positions 1..5 in its order (legs, head, torso, gloves, boots) at
+   InvDisplay's places, each ours (at 1/N of its pixel, N = its size / the original's) or the original's. The Esc menu's Sprites tab switches it
+   (uwv_doll_new, settings.txt doll_new). */
+extern int uwv_doll_new;   /* uwview.c, settings.txt doll_new: 1 ours (default), 0 the original's */
+/* InvDisplay's picture corners (x, y counted up from the screen's bottom) for the body (0) and positions 1..5 */
+static const int DOLL_AT[6][2] = {{0x104, 0xBC}, {0x10C, 0xAF}, {0x10B, 0xBD}, {0x106, 0xB0}, {0x105, 0x9D}, {0x10A, 0x85}};
+#define DOLL_X0 0x104   /* the screen box the figure can cover: the body's and the five pieces' pictures */
+#define DOLL_Y0 (199 - 0xBD)
+#define DOLL_X1 (0x104 + 0x24 - 1)
+#define DOLL_Y1 (199 - 0x85 + 0xD)
+/* (2026-12-10) InvDisplay's picture corners (x, y counted up) of display positions 6..11 (shoulders, hands, rings): the
+   original draws the thing's 16 x 16 picture there (displayInventoryArray), not in the hole's hit rectangle (s->rect:
+   a ring's is wider and lower, x 0xF1..0x10C and 0x11E..0x138, and reaches over the figure's hands) */
+static const int HOLE_AT[6][2] = {{0xF5, 0xBA}, {0x126, 0xBA}, {0xF2, 0xA4}, {0x128, 0xA4}, {0xFF, 0x94}, {0x11D, 0x94}};
+#define HOLE_X(k) HOLE_AT[(k) - 6][0]
+#define HOLE_Y(k) (199 - HOLE_AT[(k) - 6][1])
+static int in_doll(int x, int y) { return x >= DOLL_X0 && x <= DOLL_X1 && y >= DOLL_Y0 && y <= DOLL_Y1; }
+/* 1 when the thing in hole k (6..11) has a redrawn picture to show (the Esc menu's Sprites tab) */
+static int hole_ours(const UwiSnap *s, int k)
+{
+    int it = s->t[k].item;
+    return it >= 0 && it < 512 && ui_new_sprite[it] && ui_item_pic_ours(it);
+}
+
+/* the original's picture number for a worn thing, -1 when it is not armour */
+static int doll_index(const UwiThing *t)
+{
+    int type;
+    if (t->item < 0x20 || t->item >= 0x40) return -1;
+    type = t->item & 0x1F;
+    return type + 15 * (type > 14 ? 3 : (t->quality >> 4) & 3);
+}
+/* our picture for display position k's piece and its scale (*div: its size over the original's, a whole 2..8 both
+   ways), NULL when there is none, it is not such a size, or the Sprites tab has it off */
+static const Pic *doll_ours(const UwiSnap *s, int k, int *div)
+{
+    int i = doll_index(&s->t[k]), d;
+    const Pic *p, *o;
+    if (!uwv_doll_new || i < 0) return NULL;
+    p = ui_pic(s->female ? "newsprites\\doll_female" : "newsprites\\doll_male", i);
+    o = ui_pic(s->female ? "ui\\armour_female" : "ui\\armour_male", i);
+    if (!p || !o || o->w <= 0 || o->h <= 0) return NULL;
+    d = p->w / o->w;
+    if (d < 2 || d > 8 || p->w != o->w * d || p->h != o->h * d) return NULL;
+    if (div) *div = d;
+    return p;
+}
+/* the figure again (see above), the panel's top left (dx, dy) being the screen's (OX, OY); fine_only: over the kept
+   top, which has the empty art and the body (the original's pieces drawn again too, in order, so that one drawn after
+   ours covers it as in the live top). Nothing when no worn piece has a picture of ours. Called before the holes 6..11
+   are drawn: where the figure's box meets them, the original's screen (scr) again afterwards (the original draws the
+   body first, the holes' things over it). Returns 1 when it drew. */
+static int doll_draw(const UwiSnap *s, const Pic *main, const unsigned *scr, int dx, int dy, int top_h, int fine_only)
+{
+    int k, any = 0, bdiv = 1;
+    const Pic *body = ui_pic("ui\\bodies", (s->female ? 5 : 0) + s->body % 5);
+    /* (2026-12-10, pixellabs.work/MCP) a helmet worn: our hairless "helmet on" body (newsprites\\doll_body_helm, the same
+       canvas and place) when there is one, so the new bodies' long hair does not show beside the helmet; else ours as
+       before. New only: fine_of gives nothing with Doll bodies & faces Original */
+    const Pic *bfine = doll_index(&s->t[2]) >= 0 ? fine_of("newsprites\\doll_body_helm", body, (s->female ? 5 : 0) + s->body % 5, &bdiv) : NULL;
+    if (!bfine) bfine = fine_of("newsprites\\doll_body", body, (s->female ? 5 : 0) + s->body % 5, &bdiv);   /* (2026-12-09) ours */
+    for (k = 1; k <= 5; k++) any |= doll_ours(s, k, NULL) != NULL;
+    any |= bfine != NULL;
+    for (k = 6; k <= 11; k++) any |= hole_ours(s, k);   /* (a redrawn ring: the figure under it again, without the original's) */
+    if (!any || !main) return 0;
+    if (bfine && fine_only) ui_draw_fine(bfine, dx + DOLL_AT[0][0] - OX, dy + 199 - DOLL_AT[0][1] - OY, bdiv);   /* (opaque: covers the kept one) */
+    if (!fine_only) {
+        int y;
+        for (y = DOLL_Y0 > OY ? DOLL_Y0 : OY; y <= DOLL_Y1 && y < OY + top_h; y++)   /* the empty art (the holes' things: below) */
+            blit_pic(main, DOLL_X0, y, DOLL_X1 - DOLL_X0 + 1, 1, dx + DOLL_X0 - OX, dy + y - OY);
+        if (body) ui_draw(body, dx + DOLL_AT[0][0] - OX, dy + 199 - DOLL_AT[0][1] - OY, 1);   /* (also under ours: the kept top has a body) */
+        if (bfine) ui_draw_fine(bfine, dx + DOLL_AT[0][0] - OX, dy + 199 - DOLL_AT[0][1] - OY, bdiv);
+    }
+    for (k = 1; k <= 5; k++) {
+        int i = doll_index(&s->t[k]), x = dx + DOLL_AT[k][0] - OX, y = dy + 199 - DOLL_AT[k][1] - OY;
+        int div = 2;
+        const Pic *p = doll_ours(s, k, &div);
+        if (i < 0) continue;
+        if (p) ui_draw_fine(p, x, y, div);
+        else ui_draw(ui_pic(s->female ? "ui\\armour_female" : "ui\\armour_male", i), x, y, 1);
+    }
+    for (k = 6; k <= 11; k++) {   /* the holes' things over the figure, as the original draws them after it (2026-12-10:
+                                     only the thing's own pixels at its picture's place, HOLE_AT; the figure stays whole) */
+        const UwiThing *t = &s->t[k];
+        const Pic *op;
+        int hx = HOLE_X(k), hy = HOLE_Y(k), px, py;
+        if (t->item < 0) continue;
+        if (hole_ours(s, k)) {   /* ours: drawn after (the main draw's holes 6..11); again here over the kept top */
+            if (fine_only) thing_in(t, dx + hx - OX, dy + hy - OY, 16, 16);
+            continue;
+        }
+        if (!(op = ui_pic("sprites\\objects", t->item))) continue;
+        for (py = 0; py < op->h; py++)
+            for (px = 0; px < op->w; px++) {
+                int x = hx + px, y = hy + py;
+                if (op->rgba[((size_t)py * op->w + px) * 4 + 3] < 128 || !in_doll(x, y) || y < OY || y >= OY + top_h) continue;
+                ui_fine_clear(dx + x - OX, dy + y - OY, 1, 1);   /* our finer figure off the thing's pixel */
+                if (!fine_only && scr) blit_screen(scr, x, y, 1, 1, dx + x - OX, dy + y - OY);
+            }
+    }
+    return 1;
 }
 
 /* ---- the layout ---- */
@@ -722,8 +875,10 @@ int uwi_panel(const UwiSnap *s, int mx, int my, int sheet, int draw, float *fx, 
        (TOPN kept, as drawn here: the open bag's positions covered) */
     static int stable;
     stable = s->panel == 0 ? stable + 1 : 0;
-    if (scr && (s->panel != 0 || stable < 6) && topc_ok) blit_cache(L.top_h, L.px, L.py);
-    else if (scr && s->panel == 0) {
+    if (scr && (s->panel != 0 || stable < 6) && topc_ok) {
+        blit_cache(L.top_h, L.px, L.py);
+        doll_draw(s, main, NULL, L.px, L.py, L.top_h, 1);   /* (our doll pieces: the kept top has the rest of the figure) */
+    } else if (scr && s->panel == 0) {
         blit_screen(scr, OX, OY, OW, L.top_h, L.px, L.py);
         /* the original's open bag and its scroll arrows (display positions 20..22) are ours to show (the bag bar):
            where they fall in the top, its plain leather again (MAIN.png has them empty) */
@@ -735,16 +890,33 @@ int uwi_panel(const UwiSnap *s, int mx, int my, int sheet, int draw, float *fx, 
             if (x1 >= OX + OW) x1 = OX + OW - 1;
             if (x1 >= x0 && y1 >= y0) blit_pic(main, x0, y0, x1 - x0 + 1, y1 - y0 + 1, L.px + x0 - OX, L.py + y0 - OY);
         }
+        int drew = doll_draw(s, main, scr, L.px, L.py, L.top_h, 0);   /* (before the holes: see doll_draw) */
+        int wx0, wx1;   /* the weight stone's number (displayEnc: the weight left / 10 in font5x6p, centred on x 0x131) */
+        {
+            char wb[12];
+            int n = snprintf(wb, sizeof wb, "%d", (int)(short)(s->max_weight - s->weight) / 10), i, w = 0, gw, gh, gr;
+            for (i = 0; i < n; i++) ui_glyph(FONT_NORMAL, wb[i], &gw, &gh, &gr), w += gw;
+            wx0 = 0x129 + 8 - w / 2, wx1 = wx0 + w;
+        }
         /* a redrawn picture (the Esc menu's Sprites tab) in a shoulder, hand or ring hole (display positions 6..11):
            the original drew its own 16 x 16 picture there; the hole's empty art again (MAIN.png), then ours, as in the
-           pack's holes below. The worn armour on the figure is not an object picture and stays the original's */
+           pack's holes below. The worn armour on the figure: doll_draw (our doll pictures, 2026-12-09) */
         for (k = 6; k <= 11 && main; k++) {
-            int it = s->t[k].item, x0 = s->rect[k][0], y0 = s->rect[k][1], x1 = s->rect[k][2], y1 = s->rect[k][3];
-            if (it < 0 || it >= 512 || !ui_new_sprite[it] || x1 < x0 || y1 < y0) continue;
-            if (!ui_pic("newsprites\\objects", it)) continue;   /* (switched on but its file is gone: the original's stays) */
+            int x0 = s->rect[k][0], y0 = s->rect[k][1], x1 = s->rect[k][2], y1 = s->rect[k][3], hx = HOLE_X(k), hy = HOLE_Y(k), x, y;
+            if (!hole_ours(s, k) || x1 < x0 || y1 < y0) continue;   /* (switched on but its file is gone: the original's stays) */
             if (x0 < OX || y0 < OY || x1 >= OX + OW || y1 >= OY + L.top_h) continue;
-            blit_pic(main, x0, y0, x1 - x0 + 1, y1 - y0 + 1, L.px + x0 - OX, L.py + y0 - OY);
-            thing_in(&s->t[k], L.px + x0 - OX, L.py + y0 - OY, x1 - x0 + 1, y1 - y0 + 1);
+            /* the hole's empty art over its picture's place, where the original drew its thing and the thing's count
+               (2026-12-10: but not over the figure, which doll_draw drew again without the original's thing; and only
+               the picture's place, not the hole's rectangle: the right ring's (x 0x11E..0x138) reaches over the weight
+               stone, whose number (displayEnc: x 0x129 + 8 - its width / 2, y 0x8C counted up) the empty art hid),
+               then ours where the original draws its picture */
+            for (y = hy; y <= hy + 15; y++)
+                for (x = hx; x <= hx + 15; x++) {
+                    int wt = x >= wx0 && x < wx1 && y >= 199 - 0x8C && y < 199 - 0x8C + 6;   /* (the weight's number) */
+                    if (!wt && !(drew && in_doll(x, y)) && x >= OX && x < OX + OW && y >= OY && y < OY + L.top_h)
+                        blit_pic(main, x, y, 1, 1, L.px + x - OX, L.py + y - OY);
+                }
+            thing_in(&s->t[k], L.px + hx - OX, L.py + hy - OY, 16, 16);
         }
         top_keep(L.top_h, L.px, L.py);
     } else if (main) blit_pic(main, OX, OY, OW, L.top_h, L.px, L.py);

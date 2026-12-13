@@ -233,11 +233,14 @@ only there when at least one redrawn picture is installed, and an item without o
 
 | Row | Values | What it does |
 | --- | --- | --- |
-| **All redrawn pictures** | All original / All new / some of them new | Turns every redrawn picture on at once, or all of them off again. It is on if any picture is still off, otherwise it turns them all off. (Added 2026-11-20.) |
-| **(the item's name)** | Original / New (default since 2026-12-01) | The item's picture where it lies in the world, in your pack, in the hand, shoulder and ring holes of the character panel, and when you hold it on the crosshair. Original is the game's own 16 x 16 picture. New is the redrawn one: the item stands upright, drawn at twice the detail in the same space. It changes at once. |
+| **All redrawn pictures** | All original / All new / All 3D / a mix | Steps every item at once: all original, then all redrawn (New), then all made from 3D models (3D) where there is one, the rest New. From a mix it goes to all New. Without any 3D pictures it is New and Original only. (Added 2026-11-20; 3D 2026-12-06.) |
+| **World items 3D** | Off (default) / On | On: an item lying on the floor that has a 3D model (the folder `uwr\models3d\objects`, `NNN.obj`) is drawn as that model, lying flat and lit as the room, in place of its picture. Your pack, the character panel and the crosshair keep the pictures. Items without a model, and things that glow, keep their pictures. The row is there only when some model is installed. (Added 2026-12-06.) |
+| **World items 3D size** | 1.0x to 2.5x, steps of 0.1. Default 1.7x | How large those 3D items are drawn; at 1.7x one is about as long as the item's picture. (Added 2026-12-06.) |
+| **World items 3D physics** | Off (default) / On | On (with World items 3D): those 3D items fall, tumble, bounce and settle on the floor, slopes and steps; one thrown turns in the air while the game moves it, then drops and comes to rest. Only how they look: where the game has an item, what you can reach and pick up, stays the original's. A level is entered with its items already at rest. (Added 2026-12-06.) |
+| **(the item's name)** | Original / New (default since 2026-12-01) / 3D | The item's picture where it lies in the world, in your pack, in the hand, shoulder and ring holes of the character panel, and when you hold it on the crosshair. Original is the game's own 16 x 16 picture. New is the redrawn one, drawn at twice the detail in the same space. 3D is one made from a 3D model of the item, offered only for items that have one. It changes at once. |
 
 The redrawn pictures are PNG files in the folder `uwr\newsprites\objects`, named by the item's number (`000.png` is
-the hand axe). A picture may be up to 32 x 32 pixels; one larger than 16 x 16 is shown at half size, so it takes the
+the hand axe); the 3D-made ones are in `uwr\newsprites3d\objects`, named the same way. A picture may be up to 32 x 32 pixels; one larger than 16 x 16 is shown at half size, so it takes the
 same room as the original. The game looks for them when it starts. The original game's own inventory panel
 (Character sheet: the game's page, or Display: The original's) always shows the original pictures.
 

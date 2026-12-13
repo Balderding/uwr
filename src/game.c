@@ -136,7 +136,7 @@ static int g_ncr; /* (the creatures: below) */
 static int creature_cards(Vertex *out, int cap);
 static int missile_cards(Vertex *out, int cap);
 static void creatures_load(void);
-static void rebuild_sprites(void) { G.ncards = world_sprites(G.lv, G.mesh, G.lights, G.nlights, g_cards, RENDER_MAX_SPRITE_VERTS - 84 * 128); } /* room for 128 doors (84 vertices each) */
+static void rebuild_sprites(void) { G.ncards = world_sprites(G.lv, G.mesh, G.lights, G.nlights, g_cards, RENDER_MAX_SPRITE_VERTS - 84 * 128 - 6 * 4096); } /* room for 128 doors (84 vertices each), the creatures and missiles */
 static void upload_sprites(void) {
     int n = G.ncards;
     for (int k = 0; k < G.ndoors; k++) n += world_door_quads(G.lv, G.mesh, &G.doors[k], g_cards + n, RENDER_MAX_SPRITE_VERTS - n);

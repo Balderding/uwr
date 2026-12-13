@@ -152,7 +152,7 @@ typedef struct {
     Pic pic;
     bool tried;
 } PicSlot;
-static PicSlot g_pics[512];
+static PicSlot g_pics[1024];   /* (2026-12-09: 1024, the doll's armour pictures too) */
 static int g_npics;
 
 /* a picture by its file name under the data folder ("ui\\screens\\MAIN.png"), kept once loaded; NULL if missing
@@ -228,18 +228,22 @@ void ui_draw(const Pic *p, int x, int y, int s) {
         }
 }
 
-u8 ui_new_sprite[512];   /* 1: the item has a replacement picture in newsprites\objects */
-/* the picture of an item: the replacement (32x32 at most, *div 2 when above 16) if there is one, else the original */
-const Pic *ui_item_pic(int item, int *div) {
-    if (div) *div = 1;
-    if (item >= 0 && item < 512 && ui_new_sprite[item]) {
-        const Pic *p = ui_pic("newsprites\\objects", item);
-        if (p && p->w <= 32 && p->h <= 32) {
-            if (div) *div = p->w > 16 || p->h > 16 ? 2 : 1;
-            return p;
-        }
+u8 ui_new_sprite[512];   /* 1: the item's replacement picture in newsprites\objects; 2: the 3D-made one in newsprites3d\objects */
+/* the item's picture of ours as switched (2: the 3D-made one, else the redrawn one; 1: the redrawn one), 80 x 64 at
+   most (over 16 a side: twice the detail); 0 when it is switched off or has none */
+const Pic *ui_item_pic_ours(int item) {
+    if (item < 0 || item >= 512 || !ui_new_sprite[item]) return NULL;
+    for (int f = ui_new_sprite[item] == 2 ? 0 : 1; f < 2; f++) {
+        const Pic *p = ui_pic(f ? "newsprites\\objects" : "newsprites3d\\objects", item);
+        if (p && p->w <= 80 && p->h <= 64) return p;   /* (2026-12-06: as level.c's BIG_W x BIG_H) */
     }
-    return ui_pic("sprites\\objects", item);
+    return NULL;
+}
+/* the picture of an item: ours (*div 2 when above 16) if there is one, else the original */
+const Pic *ui_item_pic(int item, int *div) {
+    const Pic *p = ui_item_pic_ours(item);
+    if (div) *div = p && (p->w > 16 || p->h > 16) ? 2 : 1;
+    return p ? p : ui_pic("sprites\\objects", item);
 }
 
 /* draws a picture of div x div pixels per overlay pixel, at the window's finer pixels when there are any */
@@ -271,6 +275,15 @@ void ui_draw_fine(const Pic *p, int x, int y, int div) {
             if (Y > ty1) ty1 = Y;
         }
     }
+}
+
+/* (2026-12-09) empties the window's finer pixels (ui_draw_fine's) over an overlay rectangle, so the overlay shows there */
+void ui_fine_clear(int x, int y, int w, int h) {
+    int sc = O.scale, X0, Y0, X1, Y1;
+    if (!T || sc < 2 || w <= 0 || h <= 0) return;
+    X0 = MAX(0, x * sc), Y0 = MAX(0, y * sc), X1 = MIN(g_ww, (x + w) * sc), Y1 = MIN(g_wh, (y + h) * sc);
+    for (int Y = Y0; Y < Y1; Y++)
+        if (X1 > X0) memset(T + (size_t)Y * g_ww + X0, 0, (size_t)(X1 - X0) * 4);
 }
 
 /* fills a rectangle with a colour at alpha a */

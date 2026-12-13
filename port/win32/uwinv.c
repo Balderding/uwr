@@ -28,9 +28,11 @@ void far pull_chain(int how);   /* INTERACT.C */
 
 static UwiSnap snap;
 static atomic_flag lk = ATOMIC_FLAG_INIT;
-static atomic_int have, want_panel, g_mode;
+static atomic_int have, want_panel, g_mode, g_female;
 /* the game's input mode as last captured */
 int uwi_input_mode(void) { return atomic_load(&g_mode); }
+/* (2026-12-09) the player's sex as last captured (1 female): the textured plate set's pictures (uwv_player_sex) */
+int uwi_player_female(void) { return atomic_load(&g_female); }
 static void lock(void) { while (atomic_flag_test_and_set_explicit(&lk, memory_order_acquire)) {} }
 static void unlock(void) { atomic_flag_clear_explicit(&lk, memory_order_release); }
 
@@ -106,6 +108,7 @@ static void thing(UwiThing *t, struct Object far *obj)
         t->worth = com->value * q;
         get_name(t->name, obj, 0, q > 1);
         t->name[sizeof t->name - 1] = 0;
+        t->quality = obj->qn.f.quality;
         quality = obj->qn.f.quality ? (com->qualclass != 3 ? (obj->qn.f.quality >> 4) + 1 : 5) : 0;
         w = get_string((com->qualtype * 6 + quality) | STR_OBJLOOK);
         if (w && *w) {
@@ -781,6 +784,7 @@ void uwi_capture(void)
     static int words;
     if (!player || !inplist) return;
     atomic_store(&g_mode, GameInputMode);
+    atomic_store(&g_female, player->female ? 1 : 0);
     port_inv_hook = cmds_run;   /* the commands run between the main loop's passes (MAINLOOP.C), not here: the panel's
                                    drawing (DisplayInvObject) inside the frame-shown callback never reached the page shown */
     /* the original's own pick (INTERACT.C's pick_3d) reads the 3D frame it drew, in its play lens (0x61A8: about 37 degrees
