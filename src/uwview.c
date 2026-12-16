@@ -165,7 +165,7 @@ static void read_settings(const char *path)
             S.port_quality = !_stricmp(val, "quality") ? DLSS_Q_QUALITY : !_stricmp(val, "balanced") ? DLSS_Q_BALANCED
                            : !_stricmp(val, "performance") ? DLSS_Q_PERF : !_stricmp(val, "ultra") ? DLSS_Q_ULTRA : DLSS_Q_DLAA;
         else if (!strcmp(key, "dlss5")) S.dlss5 = (int)v;
-        else if (!strcmp(key, "dlss5_style")) S.dlss5_style = (int)v;
+        else if (!strcmp(key, "dlss5_style")) S.dlss5_style = (int)v < 0 ? 0 : (int)v > 2 ? 2 : (int)v;   /* (2026-12-15 review) 0..2 only: it indexes the row's names and goes to NGX */
         else if (!strcmp(key, "dlss5_intensity")) S.dlss5_intensity = v;
         else if (!strcmp(key, "dlss5_structure")) S.dlss5_structure = v;
         else if (!strcmp(key, "dlss5_tone")) S.dlss5_tone = v;
@@ -190,6 +190,8 @@ static void read_settings(const char *path)
         else if (!strcmp(key, "world_items_3d_size")) world_items_3d_size = v < 1.0f ? 1.0f : v > 2.5f ? 2.5f : v;   /* and their size */
         else if (!strcmp(key, "world_items_3d_phys")) world_items_3d_phys = (int)v != 0;   /* and their physics */
         else if (!strcmp(key, "world_items_tex")) world_items_tex = (int)v != 0;   /* (2026-12-09) the plate set textured */
+        else if (!strcmp(key, "world_items_ptex")) world_items_ptex = (int)v != 0;   /* (2026-12-13) 3D item textures */
+        else if (!strcmp(key, "newart")) level_newart = ui_newart = (int)v >= 2 && (int)v <= 4 ? (int)v : 0;   /* (2026-12-15) New sprites */
         else if (!strcmp(key, "doll_new")) uwv_doll_new = (int)v != 0;   /* (2026-12-09) the doll's armour redrawn */
         else if (!strcmp(key, "doll_body")) uwv_doll_body = (int)v != 0;   /* (2026-12-09) the doll's body and face redrawn */
         else if (!strncmp(key, "sprite_3d_", 10)) {   /* (2026-12-06) and its 3D-made one (data\newsprites3d): see spr_3d_apply */
@@ -381,7 +383,9 @@ static void find_dirs(void)
         wchar_t probe[MAX_PATH];
         _snwprintf(probe, MAX_PATH, L"%ls\\dlss\\nvngx_dlss.dll", p);
         if (GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES) {
-            WideCharToMultiByte(CP_UTF8, 0, p, -1, root, MAX_PATH, NULL, NULL);
+            /* (2026-12-15 review) the ANSI code page, not UTF-8: root goes to fopen and the *A calls, as the port's own
+               GetModuleFileNameA paths do (a folder with a non-ASCII letter was not found) */
+            WideCharToMultiByte(CP_ACP, 0, p, -1, root, MAX_PATH, NULL, NULL);
             _snwprintf(dlss_dir, MAX_PATH, L"%ls\\dlss", p);
             _snwprintf(log_dir, MAX_PATH, L"%ls\\logs", p);
             return;
@@ -800,16 +804,26 @@ static void cycle_find(void)
         RLOG_E("view", "the cycling colours' lists: out of memory (water and lava not cycling)");
         return;
     }
+    /* (2026-12-15 review) one bit per cycling entry (bit i - 0x10) for each channel value within 2 of it: three
+       lookups a pixel in place of a walk over all the entries, the same pixels and entries found */
+    unsigned long long mk[3][256];
+    memset(mk, 0, sizeof mk);
+    for (int i = 0x10; i <= 0x3F; i++) {
+        if (!cycling(i)) continue;
+        for (int c = 0; c < 3; c++) {
+            int v0 = c8(base_pal[i * 3 + c]);
+            for (int v = v0 - 2; v <= v0 + 2; v++)
+                if (v >= 0 && v <= 255) mk[c][v] |= 1ull << (i - 0x10);
+        }
+    }
     for (int y = 0; y < 960; y++)   /* the textures' rows (row 1023: the cycling colours' row, below) */
         for (int x = 0; x < ATLAS_SIZE && cyc_n < cap; x++) {
             const u8 *px = m.atlas + ((size_t)y * ATLAS_SIZE + x) * 4;
-            for (int i = 0x10; i <= 0x3F; i++) {
-                if (!cycling(i)) continue;
-                const u8 *b = base_pal + i * 3;
-                if (abs(px[0] - c8(b[0])) <= 2 && abs(px[1] - c8(b[1])) <= 2 && abs(px[2] - c8(b[2])) <= 2) {
-                    cyc_at[cyc_n] = y * ATLAS_SIZE + x, cyc_idx[cyc_n++] = (u8)i;
-                    break;
-                }
+            unsigned long long hit = mk[0][px[0]] & mk[1][px[1]] & mk[2][px[2]];
+            if (hit) {
+                int i = 0x10;
+                while (!(hit & 1)) hit >>= 1, i++;   /* the lowest entry first, as before */
+                cyc_at[cyc_n] = y * ATLAS_SIZE + x, cyc_idx[cyc_n++] = (u8)i;
             }
         }
     RLOG_I("view", "%d texture pixels in the cycling colours", cyc_n);
@@ -1347,6 +1361,7 @@ static unsigned burning_find(void)
                 L->flame = 0.0f;
                 L->kelvin = 0.0f;
                 sig = (sig ^ (unsigned)(i * 131 + o->item)) * 16777619u;
+                sig = (sig ^ (unsigned)(t * 8 + o->x + o->y * 64 + o->z * 4096)) * 16777619u;   /* (2026-12-15 review) its place too: a thrown pendant's light goes with it */
                 continue;
             }
             else if (o->item == 0x1CB || (o->item >= 0x1C2 && o->item <= 0x1C4) || o->item == 0x1C7) {
@@ -2148,10 +2163,12 @@ static bool crosshair_ours(unsigned *d, int uw, int uh, int s)
         int odiv = 1;
         const Pic *o = ui_item_pic(hud_held, &odiv);   /* (ours when the Sprites tab says so: half the pixel) */
         if (o) {
-            int k = 2 * s / odiv > 0 ? 2 * s / odiv : 1, x0 = uw / 2 - o->w * k / 2, y0 = uh / 2 - o->h * k / 2;
-            for (int y = 0; y < o->h * k; y++)
-                for (int x = 0; x < o->w * k; x++) {
-                    const u8 *p = o->rgba + ((size_t)(y / k) * o->w + (size_t)(x / k)) * 4;
+            /* (2026-12-15: any odiv, the new art's 3: its size on the window W x H, each window pixel its picture's) */
+            int W = o->w * 2 * s / odiv > 0 ? o->w * 2 * s / odiv : o->w, H = o->h * 2 * s / odiv > 0 ? o->h * 2 * s / odiv : o->h;
+            int x0 = uw / 2 - W / 2, y0 = uh / 2 - H / 2;
+            for (int y = 0; y < H; y++)
+                for (int x = 0; x < W; x++) {
+                    const u8 *p = o->rgba + ((size_t)(y * o->h / H) * o->w + (size_t)(x * o->w / W)) * 4;
                     int tx = x0 + x, ty = y0 + y;
                     if (p[3] < 128 || tx < 0 || tx >= uw || ty < 0 || ty >= uh) continue;
                     d[(size_t)ty * uw + tx] = 0xFF000000u | p[0] | (unsigned)p[1] << 8 | (unsigned)p[2] << 16;
@@ -3941,6 +3958,33 @@ UWV_API int uwv_option(int id, int step, char *value, int n)
             RLOG_I("view", "textured plate set %s", world_items_tex ? "on" : "off");
         }
         snprintf(value, (size_t)n, "%s", world_items_tex ? "On" : "Off");
+        return 1;
+    }
+    if (id == 1991) {   /* (2026-12-15, the user through comfyui) the Sprites tab: New sprites, Off / 2x / 3x / 4x */
+        if (step) {
+            static const int order[4] = {0, 2, 3, 4};
+            int i = 0;
+            while (i < 3 && order[i] != level_newart) i++;
+            level_newart = ui_newart = order[(i + (step < 0 ? 3 : 1)) % 4];
+            char t[4];
+            snprintf(t, sizeof t, "%d", level_newart);
+            settings_save("newart", t);
+            lv_number = 0;   /* the scene is built again with the other pictures (as spr_option) */
+            RLOG_I("view", "new sprites %s%s", level_newart ? "" : "off", level_newart ? (level_newart == 2 ? "2x" : level_newart == 3 ? "3x" : "4x") : "");
+        }
+        if (level_newart) snprintf(value, (size_t)n, "%dx", level_newart);
+        else snprintf(value, (size_t)n, "Off");
+        return 1;
+    }
+    if (id == 1992) {   /* (2026-12-13, MCP prototype) the Sprites tab: 3D item textures, there when any item has a mesh */
+        if (!world_item_mesh_any()) return 0;
+        if (step) {
+            world_items_ptex = !world_items_ptex;
+            lv_number = 0;   /* (2026-12-15 review) the scene is built again: the items' own textures packed, or left out */
+            settings_save("world_items_ptex", world_items_ptex ? "1" : "0");
+            RLOG_I("view", "3D item textures %s", world_items_ptex ? "on" : "off");
+        }
+        snprintf(value, (size_t)n, "%s", world_items_ptex ? "On" : "Off");
         return 1;
     }
     if (id == 1993) {   /* (2026-12-09) the Sprites tab: the doll's body and the face redrawn (uwinv_draw.c) */

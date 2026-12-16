@@ -232,7 +232,8 @@ static DWORD WINAPI music_thread(void *arg) {
                 double secs = (double)(now.QuadPart - start.QuadPart) / (double)freq.QuadPart;
                 double due = ev[k].t / 120.0 - secs;
                 if (due <= 0 || M.stop || M.next) break;
-                Sleep(due > 0.004 ? (DWORD)(due * 1000 - 2) : 0);
+                /* (2026-12-15 review) at most 50 ms a sleep, so stop/next are seen at once; the clock is re-read each turn */
+                Sleep(due > 0.05 ? 50 : due > 0.004 ? (DWORD)(due * 1000 - 2) : 0);
             }
             u32 m = ev[k].msg;
             if ((m & 0xF0) == 0x90 && ((m >> 16) & 0x7F)) { /* the volume on the note's velocity */
@@ -282,6 +283,7 @@ void music_stop(void) {
     all_off();
     midiOutReset(M.out);
     midiOutClose(M.out);
+    CloseHandle(M.thread); /* (2026-12-15 review) one handle leaked per off/on */
     M.thread = NULL;
 }
 #endif

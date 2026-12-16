@@ -10,6 +10,7 @@
 #include "normals.h"
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 #include "ngx.h" /* d3d12.h, dxgi1_4.h with COBJMACROS and WIDL_C_INLINE_WRAPPERS */
@@ -963,6 +964,9 @@ static bool cards_as_make(void) {
     }
     return true;
 }
+/* the cards as render_set_sprites was given them, in the CPU's own memory: R.sprite_ptr is an upload buffer
+   (write-combined), slow to read back ((2026-12-15 review) as render_vk.c's sprite_cpu; NULL: read the buffer) */
+static Vertex *g_sprite_cpu;
 /* each frame (ray tracing): the cards' bottom level from this frame's cards, the top level with the level and them */
 static void cards_as_build(const float eye[3]) {
     if (!R.ctlas || !R.cinst_ptr || !R.cpos_ptr) return;
@@ -970,7 +974,7 @@ static void cards_as_build(const float eye[3]) {
     /* the corners: a card (kind 2.5-4.5) stands upright at its bottom middle facing the eye across the floor, its
        corner offset in nrm (right, up) as scene.hlsl's vs turns it; anything else (a door, its frame) is where it is */
     for (int i = 0; i < n; i++) {
-        const Vertex *v = &R.sprite_ptr[i];
+        const Vertex *v = &(g_sprite_cpu ? g_sprite_cpu : R.sprite_ptr)[i];
         float *p = R.cpos_ptr + (size_t)i * 3;
         if (v->color[3] > 2.5f && v->color[3] < 4.5f) {
             float dx = eye[0] - v->pos[0] + 1e-4f, dz = eye[2] - v->pos[2], l = sqrtf(dx * dx + dz * dz);
@@ -1241,6 +1245,8 @@ void render_set_ui(const u8 *rgba) {
 void render_set_sprites(const Vertex *v, int n) {
     R.nsprites = MAX(0, MIN(n, RENDER_MAX_SPRITE_VERTS));
     memcpy(R.sprite_ptr, v, sizeof(Vertex) * (size_t)R.nsprites);
+    if (!g_sprite_cpu) g_sprite_cpu = malloc(sizeof(Vertex) * RENDER_MAX_SPRITE_VERTS);
+    if (g_sprite_cpu) memcpy(g_sprite_cpu, v, sizeof(Vertex) * (size_t)R.nsprites);
 }
 
 /* the player's light (light 0) as a plain point light */
@@ -1619,8 +1625,9 @@ static void frame_orbs_and_settings(Frame *f) {
         float d[3] = {L->pos[0] - cam->pos[0], L->pos[1] - cam->pos[1], L->pos[2] - cam->pos[2]};
         float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         if (L->kind != LIGHT_ORB || dd > 900 || d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2] < -0.2f) continue;
-        int at = no < 16 ? no++ : 15;
-        if (at == 15 && no == 16 && dd >= od[15]) continue;
+        const bool full = no == 16; /* (2026-12-15 review) before this orb: od[15] is set only then */
+        int at = full ? 15 : no++;
+        if (full && dd >= od[15]) continue;
         while (at > 0 && od[at - 1] > dd) {
             od[at] = od[at - 1];
             memcpy(c->lpos[at], c->lpos[at - 1], 16), memcpy(c->lcol[at], c->lcol[at - 1], 16);

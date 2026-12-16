@@ -227,7 +227,8 @@ int st_conv_glyph(int em, int c, unsigned char *cell, int cw, int ch, int pad, i
 
 extern int uwv_conv_font_original;      /* uwview.c, settings.txt conv_font: 0 smooth (the default), 1 the original's */
 
-typedef struct { unsigned char cov[64 * 64]; int adv; } SGlyph;   /* coverage 0-255 in a cell, the pen's advance */
+enum { SG_CELL = 96 };   /* a cell's side at most ((2026-12-15 review) was 64: letters were cut from em 42 up, i.e. in 4K-class windows) */
+typedef struct { unsigned char cov[SG_CELL * SG_CELL]; int adv; } SGlyph;   /* coverage 0-255 in a cell, the pen's advance */
 static SGlyph *sg;              /* 256 characters at the size sg_em */
 static int sg_em, sg_cw, sg_ch, sg_pad, sg_base;
 
@@ -243,12 +244,12 @@ static void smooth_make(int em)
     }
     sg_em = em, sg_pad = em / 4 + 1;
     sg_cw = em + 2 * sg_pad, sg_ch = em * 3 / 2 + 2;
-    if (sg_cw > 64) sg_cw = 64;
-    if (sg_ch > 64) sg_ch = 64;
+    if (sg_cw > SG_CELL) sg_cw = SG_CELL;
+    if (sg_ch > SG_CELL) sg_ch = SG_CELL;
 #ifndef _WIN32
     memset(sg, 0, 256 * sizeof *sg);
     for (int c = 32; c < 256; c++) {
-        static unsigned char cell[64 * 64];
+        static unsigned char cell[SG_CELL * SG_CELL];
         memset(cell, 0, sizeof cell);
         if (!st_conv_glyph(em, c, cell, sg_cw, sg_ch, sg_pad, &sg[c].adv, &sg_base)) break;
         memcpy(sg[c].cov, cell, (size_t)sg_cw * sg_ch);
@@ -718,40 +719,47 @@ UWV_API int uwv_map(const unsigned *src, int sw, int sh, int dx, int dy, int k, 
     if (!map_bg || !uwv_ui_ready()) return 0;
     mk = k, mgrain = k >= 4 ? k / 2 : 1;
     int w = (MR_X1 - MR_X0 + 1) * k, h = (MR_Y1 - MR_Y0 + 1) * k;
+    /* (2026-12-15 review) mapidx depends only on the PlayersMap, BLNKMAP.BYT and the scale: it is made again only
+     * when one of them changed, not every frame. Built from the copy, so it always matches what it is kept under. */
+    static unsigned char pm_was[64 * 64];
+    static int pm_k;   /* the PlayersMap and scale mapidx was made from (0: none) */
     if (w != map_w || h != map_h || !mapidx) {
         free(mapidx);
         mapidx = malloc((size_t)w * h * sizeof *mapidx);
-        map_w = w, map_h = h;
+        map_w = w, map_h = h, pm_k = 0;   /* (a new mapidx: made again below) */
         if (!mapidx) {
             static int said;   /* (retried every frame: say it once) */
             if (!said) said = 1, RLOG_E(LOG_TAG, "out of memory (%zu bytes)", (size_t)w * h * sizeof *mapidx);
             return 0;
         }
     }
-    for (int Y = 0; Y < h; Y++) {   /* the parchment */
-        int row = 199 - MR_Y1 + Y / k;
-        for (int X = 0; X < w; X++) MIDX(X, Y) = map_bg[row * 320 + MR_X0 + X / k];
-    }
-    /* ShowDungeonMap's order: each tile, its sides, then its corners */
-    for (int y = 1; y < 0x3F; y++)
-        for (int x = 1; x < 0x3F; x++) {
-            int t = pm[y * 64 + x] & 0xF;
-            if (t <= 0 || t >= 10) continue;
-            map_tile(pm, x, y);
-            int side[4] = {0, 0, 0, 0};
-            if (t >= 2 && t <= 5) {   /* tile_walls' TW_DIAG: the two sides diag_side names */
-                static const signed char diag_side[4] = { 1, 2, 0, 3 };
-                int d = diag_side[t - 2];
-                side[d] = map_side(pm, d, x, y);
-                d = (d + 1) & 3;
-                side[d] = map_side(pm, d, x, y);
-            } else
-                for (int i = 0; i < 4; i++) side[i] = map_side(pm, i, x, y);
-            int px = x * 3 + 10, py = y * 3 + 7;
-            for (int i = 0; i < 4; i++)
-                if (side[i] && side[(i + 1) & 3])
-                    darken_px(px - ((i & 2) << 1), py - ((i & 2) << 1), 3, 2, (unsigned)(y * 64 + x) * 16u + 13u + (unsigned)i);
+    if (pm_k != k || memcmp(pm_was, pm, sizeof pm_was)) {
+        memcpy(pm_was, pm, sizeof pm_was), pm_k = k;
+        for (int Y = 0; Y < h; Y++) {   /* the parchment */
+            int row = 199 - MR_Y1 + Y / k;
+            for (int X = 0; X < w; X++) MIDX(X, Y) = map_bg[row * 320 + MR_X0 + X / k];
         }
+        /* ShowDungeonMap's order: each tile, its sides, then its corners */
+        for (int y = 1; y < 0x3F; y++)
+            for (int x = 1; x < 0x3F; x++) {
+                int t = pm_was[y * 64 + x] & 0xF;
+                if (t <= 0 || t >= 10) continue;
+                map_tile(pm_was, x, y);
+                int side[4] = {0, 0, 0, 0};
+                if (t >= 2 && t <= 5) {   /* tile_walls' TW_DIAG: the two sides diag_side names */
+                    static const signed char diag_side[4] = { 1, 2, 0, 3 };
+                    int d = diag_side[t - 2];
+                    side[d] = map_side(pm_was, d, x, y);
+                    d = (d + 1) & 3;
+                    side[d] = map_side(pm_was, d, x, y);
+                } else
+                    for (int i = 0; i < 4; i++) side[i] = map_side(pm_was, i, x, y);
+                int px = x * 3 + 10, py = y * 3 + 7;
+                for (int i = 0; i < 4; i++)
+                    if (side[i] && side[(i + 1) & 3])
+                        darken_px(px - ((i & 2) << 1), py - ((i & 2) << 1), 3, 2, (unsigned)(y * 64 + x) * 16u + 13u + (unsigned)i);
+            }
+    }
     for (int Y = 0; Y < h; Y++) {   /* to the layer */
         int ty = dy + (199 - MR_Y1) * k + Y;
         if (ty < 0 || ty >= bh) continue;

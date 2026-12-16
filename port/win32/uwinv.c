@@ -106,14 +106,27 @@ static void thing(UwiThing *t, struct Object far *obj)
         t->runebag = item == ITEM_RUNE_BAG;
         t->magic = (obj->id >> 12 & 1) != 0;
         t->worth = com->value * q;
-        get_name(t->name, obj, 0, q > 1);
+        if (OBJ_MAJOR(obj) == MAJOR_CREATURE) get_name(t->name, obj, 0, q > 1);
+        else {   /* (2026-12-15 review) an item's name never changes: decoded from strings.pak once, not every frame */
+            static char nm[512][2][sizeof t->name];
+            static unsigned char got[512][2];
+            int it = item & 511, pl = q > 1;
+            if (!got[it][pl]) get_name(nm[it][pl], obj, 0, pl), nm[it][pl][sizeof t->name - 1] = 0, got[it][pl] = 1;
+            memcpy(t->name, nm[it][pl], sizeof t->name);
+        }
         t->name[sizeof t->name - 1] = 0;
         t->quality = obj->qn.f.quality;
         quality = obj->qn.f.quality ? (com->qualclass != 3 ? (obj->qn.f.quality >> 4) + 1 : 5) : 0;
-        w = get_string((com->qualtype * 6 + quality) | STR_OBJLOOK);
-        if (w && *w) {
-            for (k = 0; k < (int)sizeof t->cond - 1 && w[k]; k++) t->cond[k] = w[k];
-            t->cond[k] = 0;
+        {   /* (2026-12-15 review) the condition's word: decoded once for each index */
+            static char cd[512][sizeof t->cond];
+            static unsigned char cgot[512];
+            int ci = (com->qualtype * 6 + quality) & 511;
+            if (!cgot[ci]) {
+                w = get_string((com->qualtype * 6 + quality) | STR_OBJLOOK);
+                for (k = 0; w && k < (int)sizeof t->cond - 1 && w[k]; k++) cd[ci][k] = w[k];
+                cd[ci][k] = 0, cgot[ci] = 1;
+            }
+            memcpy(t->cond, cd[ci], sizeof t->cond);
         }
     }
 }

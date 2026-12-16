@@ -1682,11 +1682,15 @@ static void ac_step(float dt)
         if (tm_on) t2 = tm_now();
     }
     if (AC.acc >= AC_PROBE_S || !AC.have_room) {
-        AC.acc = 0;
-        ac_room();
-        for (int k = 0; k < NSRC; k++) {
-            A.alGetSourcei(src[k], AL_SOURCE_STATE, &st);
-            if (st == AL_PLAYING) ac_path(k, AC.gt[k]);
+        int due = AC.acc >= AC_PROBE_S;
+        ac_room();                                   /* (the first room asked for every step until there is one) */
+        if (due || AC.have_room) {                   /* (2026-12-15 review) the paths every 100 ms and with the first room, not
+                                                        every step while there is no room (High with the EAX layer Off) */
+            AC.acc = 0;
+            for (int k = 0; k < NSRC; k++) {
+                A.alGetSourcei(src[k], AL_SOURCE_STATE, &st);
+                if (st == AL_PLAYING) ac_path(k, AC.gt[k]);
+            }
         }
     }
     if (tm_on) {

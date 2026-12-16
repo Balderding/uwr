@@ -13,14 +13,18 @@ int conv_extract(const char *data_dir, const char *game_dir) {
     Bytes d = file_read(path);
     if (d.size < 2) return arena_reset(mark), 0;
     int n = (int)rd16(d.data), made = 0;
+    /* (2026-12-15 review) one text buffer for the whole pass, taken only when a file has to be written: it was a
+       fresh zeroed 1 MB per conversation, all held until the end. Only t[0..tn) is written, so old bytes do not matter. */
+    size_t cap = 1 << 20;
+    char *t = NULL;
     for (int k = 0; k < n && 2 + 4 * (size_t)(k + 1) <= d.size; k++) {
         u32 o = rd32(d.data + 2 + 4 * k);
         if (!o || o + 16 > d.size) continue;
         char dst[700];
         snprintf(dst, sizeof dst, "%s\\conversations\\%03d.txt", data_dir, k);
         if (file_exists(dst)) continue;
-        size_t cap = 1 << 20, tn = 0;
-        char *t = arena_alloc(cap);
+        if (!t) t = arena_alloc(cap);
+        size_t tn = 0;
         tn += (size_t)snprintf(t + tn, cap - tn, "# conversation %d from CNV.ARK, as the game's machine runs it (see src\\conv.h); edit freely\r\nheader", k);
         for (int i = 0; i < 8; i++) tn += (size_t)snprintf(t + tn, cap - tn, " %04x", rd16(d.data + o + 2 * i));
         tn += (size_t)snprintf(t + tn, cap - tn, "\r\n");
@@ -68,10 +72,12 @@ static struct {
     i16 quest[64];
 } V;
 
+/* (2026-12-15 review) sp is bounded on both sides: a program can set it to anything (OP_BPTOSP after OP_POPBP)
+   and the header's variable count is not limited, so a bad one must not write or read outside st. */
 static void push(int v) {
-    if (V.sp < STACK - 1) V.st[++V.sp] = (i16)v;
+    if (V.sp >= -1 && V.sp < STACK - 1) V.st[++V.sp] = (i16)v;
 }
-static int pop(void) { return V.sp > 0 ? V.st[V.sp--] : 0; }
+static int pop(void) { return V.sp > 0 && V.sp < STACK ? V.st[V.sp--] : 0; }
 static int mem(int a) { return a >= 0 && a < STACK ? V.st[a] : 0; }
 static void set_mem(int a, int v) {
     if (a >= 0 && a < STACK) V.st[a] = (i16)v;

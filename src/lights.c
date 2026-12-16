@@ -33,6 +33,7 @@ static bool read_file(const char *path, int level, Light *out, int *n, int cap) 
         bool torch = !orb && sscanf(line, " walltorch %d %f %f %f %f %f %f %f %f %f %f", &lv, &x, &z, &h, &r, &g, &b, &in, &range, &fx, &fz) == 11;
         if ((orb || torch) && lv == level && *n < cap) {
             Light *L = &out[(*n)++];
+            memset(L, 0, sizeof *L); /* (2026-12-15 review) the array is reused: no flame or kelvin left over */
             L->pos[0] = x, L->pos[1] = h * STEP, L->pos[2] = z;
             L->color[0] = r, L->color[1] = g, L->color[2] = b;
             L->intensity = in, L->range = range > 0.5f ? range : 0.5f;

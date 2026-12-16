@@ -536,8 +536,15 @@ static LONG CALLBACK veh_where(EXCEPTION_POINTERS *x)
                 (unsigned long long)((char *)a - (char *)m), (unsigned long)GetCurrentThreadId(),
                 x->ExceptionRecord->NumberParameters > 1 ? (void *)x->ExceptionRecord->ExceptionInformation[1] : NULL);
         {   /* the return addresses on the stack, near the fault (a rough backtrace) */
-            void **sp = (void **)x->ContextRecord->Rsp;
-            for (int i = 0, n = 0; i < 400 && n < 12; i++) {
+            /* (2026-12-15 review) only slots inside this thread's own stack are read: a shallow thread or a
+               bad Rsp made the read run off the stack and fault in here, hiding the real fault */
+            uintptr_t s = (uintptr_t)x->ContextRecord->Rsp;
+            NT_TIB *tib = (NT_TIB *)NtCurrentTeb();
+            uintptr_t lo = (uintptr_t)tib->StackLimit, hi = (uintptr_t)tib->StackBase;
+            int lim = (s >= lo && s < hi) ? (int)((hi - s) / sizeof(void *)) : 0;
+            void **sp = (void **)s;
+            if (lim > 400) lim = 400;
+            for (int i = 0, n = 0; i < lim && n < 12; i++) {
                 HMODULE mm = NULL;
                 if (GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT, (LPCSTR)sp[i], &mm) && mm == GetModuleHandleA(NULL))
                     fprintf(stderr, "VEH:   stack exe + 0x%llx\n", (unsigned long long)((char *)sp[i] - (char *)mm)), n++;

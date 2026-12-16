@@ -45,6 +45,7 @@ void ui_draw(const Pic *p, int x, int y, int scale);
 /* an object's picture for the interface: ours (data\newsprites\objects, the Esc menu's Sprites tab: ui_new_sprite[item]
  * 1) when its file is there, else the original's. *div: 2 when it is at twice the detail (over 16 a side), else 1 */
 extern u8 ui_new_sprite[512];
+extern int ui_newart;   /* (2026-12-15) the new art: 0 off, 2-4 its scale (ui_item_pic gives *div that) */
 const Pic *ui_item_pic(int item, int *div);
 const Pic *ui_item_pic_ours(int item);   /* ours as switched (2026-12-06: 2 the 3D-made one), 0 when none */
 /* a picture at 1 / div of its size, top left at the overlay's (x, y): div 2 at the window's own pixels (the text

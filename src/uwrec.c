@@ -92,7 +92,7 @@ static bool rec_open(const char *dir, int w, int h)
     GetLocalTime(&t);
     CreateDirectoryA(dir, NULL);
     snprintf(Rc.path, sizeof Rc.path, "%s\\uw-%04d%02d%02d-%02d%02d%02d.mp4", dir, t.wYear, t.wMonth, t.wDay, t.wHour, t.wMinute, t.wSecond);
-    MultiByteToWideChar(CP_UTF8, 0, Rc.path, -1, wp, MAX_PATH);
+    MultiByteToWideChar(CP_ACP, 0, Rc.path, -1, wp, MAX_PATH);   /* (2026-12-15 review: the root is ANSI now, uwview.c find_dirs) */
     IMFAttributes *at = NULL;
     MFCreateAttributes(&at, 2);
     IMFAttributes_SetUINT32(at, &MF_READWRITE_ENABLE_HARDWARE_TRANSFORMS, TRUE);   /* the card's encoder when it has one */

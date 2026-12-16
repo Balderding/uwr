@@ -147,6 +147,9 @@ static void face(Ctx *c, int n, const int *pts, const float (*uv)[2]) {
     const ModelInst *mi = c->mi;
     float nrm[3] = {0, 1, 0};
     if (n < 3) return;
+    /* (2026-12-15 review) a point number past the table: no face (the opcodes that set points already drop them) */
+    for (int i = 0; i < n && i < 64; i++)
+        if (pts[i] < 0 || pts[i] >= NPTS) { c->have_nrm = false; return; }
     if (c->have_nrm) memcpy(nrm, c->nrm, 12);
     else {                    /* Newell's normal from the polygon */
         float nx = 0, ny = 0, nz = 0;

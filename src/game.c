@@ -2685,8 +2685,9 @@ static void pick(const float eye[3], const float fwd[3]) {
                 } else {
                     if (!world_item_shown(o) || o->item >= MAX_SPRITES || !G.mesh->sprite_w[o->item]) continue;
                     world_object_pos(G.lv, tx, tz, o, p);
-                    r = MAX(G.mesh->sprite_w[o->item], G.mesh->sprite_h[o->item]) * SPRITE_SCALE * 0.5f + 0.06f;
-                    p[1] += G.mesh->sprite_h[o->item] * SPRITE_SCALE * 0.5f;
+                    float u = sprite_unit(G.mesh, o->item); /* (2026-12-15 review) the drawn size: new-art pictures are sprite_div times larger */
+                    r = MAX(G.mesh->sprite_w[o->item], G.mesh->sprite_h[o->item]) * u * 0.5f + 0.06f;
+                    p[1] += G.mesh->sprite_h[o->item] * u * 0.5f;
                 }
                 float d[3] = {p[0] - eye[0], p[1] - eye[1], p[2] - eye[2]};
                 float t = d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2];

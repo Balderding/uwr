@@ -110,12 +110,19 @@ bool ui_start(const char *data_dir, int ww, int wh) {
     O.scale = g_scale0 = MAX(1, (wh + 150) / 300);
     g_ww = ww, g_wh = wh;
     O.w = ww / O.scale, O.h = wh / O.scale;
-    O.px = arena_alloc((size_t)ww * wh * 4);   /* room for any scale (ui_set_scale), down to 1 */
+    /* (2026-12-15 review) the overlay and the fonts' bytes are malloc's, not the arena's: the port (uwview.c) starts the
+       interface after its first level build and gives the arena above the level's mark back at every later build */
+    free(O.px);                                /* (a second start: port/sdl3/uwmenu.c, at another window size) */
+    O.px = calloc((size_t)ww * wh, 4);         /* room for any scale (ui_set_scale), down to 1 */
+    if (!O.px) fatal("out of memory for the interface's overlay (%zu bytes)", (size_t)ww * wh * 4);   /* as arena_alloc did */
+    free(T);
     T = calloc((size_t)ww * wh, 4);            /* the smooth text layer */
     if (!T) RLOG_E(LOG_TAG, "out of memory (%zu bytes)", (size_t)ww * wh * 4);
     static const char *names[FONTS] = {"font4x5p", "font5x6p", "fontbig"};   /* (lower case: the same files on Windows) */
     char path[700];
     for (int f = 0; f < FONTS; f++) {
+        size_t fmark = arena_mark();           /* both reads below are scratch */
+        free((void *)F[f].d.data), F[f] = (Font){0};
         /* the fonts are copied loose from game\DATA when missing (they are not archives: one font a file) */
         snprintf(path, sizeof path, "%s\\ui\\fonts\\%s.sys", data_dir, names[f]);
         if (!file_exists(path)) {
@@ -129,6 +136,13 @@ bool ui_start(const char *data_dir, int ww, int wh) {
             }
         }
         Bytes b = file_read(path);
+        if (b.size >= 12) {                    /* kept outside the arena, as the pictures are */
+            u8 *keep = malloc(b.size);
+            if (keep) memcpy(keep, b.data, b.size);
+            else RLOG_E(LOG_TAG, "out of memory (%zu bytes)", b.size);
+            b.data = keep, b.size = keep ? b.size : 0;
+        }
+        arena_reset(fmark);
         if (b.size < 12) {
             RLOG_W(LOG_TAG, "font %s missing or too short: the game's own letters for that font will not draw", path);
             continue;
@@ -152,7 +166,7 @@ typedef struct {
     Pic pic;
     bool tried;
 } PicSlot;
-static PicSlot g_pics[1024];   /* (2026-12-09: 1024, the doll's armour pictures too) */
+static PicSlot g_pics[3072];   /* (2026-12-09: 1024, the doll's armour pictures too; 2026-12-15: 3072, the new art's) */
 static int g_npics;
 
 /* a picture by its file name under the data folder ("ui\\screens\\MAIN.png"), kept once loaded; NULL if missing
@@ -239,8 +253,23 @@ const Pic *ui_item_pic_ours(int item) {
     }
     return NULL;
 }
-/* the picture of an item: ours (*div 2 when above 16) if there is one, else the original */
+int ui_newart;   /* (2026-12-15) as level_newart: 0 off, 2-4 the new art at that many times the detail */
+/* (2026-12-15) the item's new art picture (data\newart\<k>x\objects), exactly ui_newart x the original's; 0 when none */
+static const Pic *ui_item_pic_newart(int item) {
+    if (ui_newart < 2 || ui_newart > 4 || item < 0 || item >= 512) return NULL;
+    char dir[32];
+    snprintf(dir, sizeof dir, "newart\\%dx\\objects", ui_newart);
+    const Pic *p = ui_pic(dir, item), *o = p ? ui_pic("sprites\\objects", item) : NULL;
+    return o && p->w == o->w * ui_newart && p->h == o->h * ui_newart ? p : NULL;
+}
+/* the picture of an item: the new art's (*div its scale) when switched on and there; ours (*div 2 when above 16) if
+   there is one, else the original */
 const Pic *ui_item_pic(int item, int *div) {
+    const Pic *na = ui_item_pic_newart(item);
+    if (na) {
+        if (div) *div = ui_newart;
+        return na;
+    }
     const Pic *p = ui_item_pic_ours(item);
     if (div) *div = p && (p->w > 16 || p->h > 16) ? 2 : 1;
     return p ? p : ui_pic("sprites\\objects", item);

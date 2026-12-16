@@ -634,7 +634,6 @@ int xmidi_register(const u8 *xmi, size_t size, int seqnum, const u8 *ctrl) {
     State *s = &X.states[handle / 4];
     memset(s, 0, sizeof *s);
     s->x = xmi, s->TIMB = s->RBRN = s->EVNT = -1;
-    X.sequence_state[handle / 4] = s;
     u32 chunk_len = 12;
     for (;;) {
         di += (int)chunk_len;
@@ -646,6 +645,8 @@ int xmidi_register(const u8 *xmi, size_t size, int seqnum, const u8 *ctrl) {
     }
     s->seq_handle = handle, s->EVNT = di, s->ctrl_ptr = ctrl;
     s->post_release = 0, s->seq_started = 0, s->status = SEQ_STOPPED;
+    /* (2026-12-15 review) publish the slot only now: a file with no EVNT returns above and must not leave a ghost slot */
+    X.sequence_state[handle / 4] = s;
     X.sequence_count++;
     rewind_seq(handle);
     return handle;

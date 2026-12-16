@@ -835,7 +835,7 @@ static void seen_mark_frame(void)
 static int view_size(void)
 {
     int cw, ch;
-    if (!V.dll) return 0;
+    if (!V.dll) { view_w = view_h = 0; return 0; }   /* (2026-12-15 review) no renderer (never loaded, or given up): the window's own size */
     if (V.ok) return 1;   /* started: its size kept (the window stretches its picture; a restart cannot be made) */
     view_w = view_h = 0;
     client_size(&cw, &ch);
@@ -1094,7 +1094,7 @@ static void key_later_pump(void);
 #define THROW_FULL 2.5f               /* window heights a second for the strongest throw (and the most bend) */
 #define THROW_SLOW 2                  /* the still let-go's speed class (the original's throw 0xF) */
 #define TAP_MS 300                    /* a press let go sooner, the view still: a tap (into the pack, as E) */
-static struct { uint64_t t; float dx, dy; } mot[64];
+static struct { uint64_t t; float dx, dy; } mot[128];   /* (2026-12-15 review) one entry a clock tick: 100 ms fit at any polling rate */
 static unsigned mot_n;
 static struct { int on, grab, stack, panel, thr_x, thr_y, thr_speed, drag; uint64_t t0, t_end; float moved; } carry;
 /* the left button down on a thing in the world (a click looks, a drag carries, a right click takes): it goes
@@ -1106,8 +1106,10 @@ static void carry_begin(int grab, int stack, int panel);
 static void grab_key(int how);   /* the left button holds a thing */
 static void motion_note(float dx, float dy)
 {
-    mot[mot_n & 63].t = ms_now(), mot[mot_n & 63].dx = dx, mot[mot_n & 63].dy = dy;
-    mot_n++;
+    uint64_t now = ms_now();
+    unsigned prev = (mot_n - 1) & 127;
+    if (mot_n && mot[prev].t == now) mot[prev].dx += dx, mot[prev].dy += dy;   /* the same tick: one entry */
+    else mot[mot_n & 127].t = now, mot[mot_n & 127].dx = dx, mot[mot_n & 127].dy = dy, mot_n++;
     if (carry.on) carry.moved += fabsf(dx) + fabsf(dy);
     if (wdrag.on && (wdrag.moved += fabsf(dx) + fabsf(dy)) > DRAG_START) {   /* dragged: onto the cursor (the port's n) */
         wdrag.on = 0;
@@ -1121,8 +1123,8 @@ static void motion_speed(float *vx, float *vy)
     uint64_t now = ms_now();
     float sx = 0, sy = 0;
     int cw, ch;
-    for (unsigned k = 0; k < 64 && k < mot_n; k++) {
-        unsigned i = (mot_n - 1 - k) & 63;
+    for (unsigned k = 0; k < 128 && k < mot_n; k++) {
+        unsigned i = (mot_n - 1 - k) & 127;
         if (now - mot[i].t > THROW_MS) break;
         sx += mot[i].dx, sy += mot[i].dy;
     }
@@ -1609,7 +1611,7 @@ enum { MO_VOLPAGE = 105, MO_PRESET = 106, MO_DEFAULTS = 107, MO_VOL = 400 };
 enum { MO_KEYPAGE = 108, MO_KEYDEFAULT = 109, MO_KEY = 2000, MO_KEYFOLD = 2400 };   /* MO_KEYFOLD + a "#+" heading's command: its group shown / folded */
 /* the Sprites tab (spr_rows_build): MO_SPRPAGE stands in MENU_ROWS where the rows of our own object pictures go
    (MO_SPR + the object: one for each picture that is in uwr\newsprites\objects, none when there is none) */
-enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999, MO_ITEMS3D = 3998, MO_ITEMS3DSIZE = 3997, MO_ITEMS3DPHYS = 3996, MO_DOLLNEW = 3995, MO_ITEMSTEX = 3994, MO_DOLLBODY = 3993 };   /* MO_ITEMS3D: World items 3D (uwv_option 1998, 2026-12-06) */   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
+enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999, MO_ITEMS3D = 3998, MO_ITEMS3DSIZE = 3997, MO_ITEMS3DPHYS = 3996, MO_DOLLNEW = 3995, MO_ITEMSTEX = 3994, MO_DOLLBODY = 3993, MO_ITEMSPTEX = 3992, MO_NEWART = 3991 };   /* MO_ITEMS3D: World items 3D (uwv_option 1998, 2026-12-06) */   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
 static int menu_page;
 /* (2026-12-04) the conversation journal's two pages: 3 the people talked to (rows MO_JR + their number, newest first),
    4 the reader (every talk with the one chosen: menu_draw.c md_page, not rows). Opened by its key (T); Esc steps back
@@ -2407,6 +2409,18 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
         snprintf(vbuf[menu_n], 128, "%s", v);
         menu_ids[menu_n] = MO_ITEMSTEX, lab[menu_n] = "Textured plate set", val[menu_n] = vbuf[menu_n];
         hint[menu_n] = "On (with World items 3D): plate armour lying on the floor is drawn as its textured 3D model, looking like the armour on the inventory figure: worn or new as the item is, for your character's sex. Off: the plain 3D models. Default On.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1991, 0, v, sizeof v)) {   /* (2026-12-15) the new art, Off / 2x / 3x / 4x */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_NEWART, lab[menu_n] = "New sprites", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "The new item and creature pictures, at 2, 3 or 4 times the original's detail (the same size in the game). Anything without a new picture keeps its own; a creature too big for the room left keeps the original's. Off: the pictures as before. Default Off.";
+        menu_n++;
+    }
+    if (list && menu_n < menu_cap - 1 && V.option(1992, 0, v, sizeof v)) {   /* (2026-12-13, MCP prototype) 3D item textures */
+        snprintf(vbuf[menu_n], 128, "%s", v);
+        menu_ids[menu_n] = MO_ITEMSPTEX, lab[menu_n] = "3D item textures", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "On (with World items 3D): items whose 3D model comes with its own texture picture are drawn with it. Off: every 3D model in its plain colours. The plate set has its own row. Default Off.";
         menu_n++;
     }
     for (int k = 0; k < 512; k++) {
@@ -3332,6 +3346,14 @@ static int menu_step_tab_row(int id, int step)
         if (V.option) V.option(1994, step ? step : 1, v, sizeof v);
         return 1;
     }
+    if (id == MO_NEWART) {   /* (2026-12-15) the Sprites tab: New sprites, Off / 2x / 3x / 4x */
+        if (V.option) V.option(1991, step ? step : 1, v, sizeof v);
+        return 1;
+    }
+    if (id == MO_ITEMSPTEX) {   /* (2026-12-13) the Sprites tab: 3D item textures on or off */
+        if (V.option) V.option(1992, step ? step : 1, v, sizeof v);
+        return 1;
+    }
     if (id == MO_DOLLBODY) {   /* the Sprites tab: the doll's body and face, New or Original */
         if (V.option) V.option(1993, step ? step : 1, v, sizeof v);
         return 1;
@@ -4227,7 +4249,7 @@ static int panel_event(int kind, int c, int down, int x, int y)
     if (kind == UWI_BUTTON && !down) {
         /* (the focus lost: uwi_release_all's early release, full_play not depending on the focus; the press let go
            with nothing done: what is on the pointer stays there; the final review's finding 1) */
-        if (inv_open && focused) inv_pointer(PLAT_POINTER_UP, x, y, (unsigned)c);
+        if (inv_open && focused && V.inv_hit) inv_pointer(PLAT_POINTER_UP, x, y, (unsigned)c);   /* (2026-12-15 review: never without a renderer, inv_map calls it) */
         else panel_let_go((unsigned)c);
         return 1;
     }
@@ -5046,10 +5068,12 @@ static void view_present(const uint32_t *src, int sw, int sh)
     if (!frame_ok) {
         if (++V.failed >= 3) {
             RLOG_E("front", "the %s renderer failed three frames in a row: GDI from now on", view_vk ? "Vulkan" : "D3D12");
+            if (inv_open) inv_toggle();   /* (2026-12-15 review) the renderer given up with our panel open: shut (nothing of ours left to draw or hit) */
             V.shutdown();
             uwp_lib_close(V.dll);
             free(V.ui);
             memset(&V, 0, sizeof V);
+            view_w = view_h = 0;   /* (2026-12-15 review) GDI from now on: the window's own client size again */
             uwp_repaint();
         }
         return;
@@ -5440,8 +5464,11 @@ void uwf_wheel(int delta)
         if (conv_rest / WHEEL_STEP) uwc_wheel(conv_rest / WHEEL_STEP);
         conv_rest %= WHEEL_STEP;
     } else if (display_mode == 0) {
-        int steps = delta / WHEEL_STEP, all = 0;
+        static int log_rest;   /* (2026-12-15 review) (a fine wheel's part notches kept till they make one, as the branches above) */
+        int steps, all = 0;
         char tmp[1][UWLOG_W];
+        log_rest += delta;
+        steps = log_rest / WHEEL_STEP, log_rest %= WHEEL_STEP;
         uwlog_get(tmp, 1, 0, NULL, &all);
         log_back += steps;
         if (log_back > all - UWLOG_ROWS) log_back = all - UWLOG_ROWS;
@@ -5574,7 +5601,7 @@ void uwf_tick_tests(void)
                 unsigned long t;
                 if (sscanf(e, "%lu:%3[a-z]%n", &t, ev, &n) < 2) break;
                 e += n;
-                if (*e == '@' || *e == ' ') sscanf(e + 1, "%d/%d%n", &x, &y, &n), e += 1 + n;
+                if (*e == '@' || *e == ' ') { n = 0; sscanf(e + 1, "%d/%d%n", &x, &y, &n); e += 1 + n; }   /* (2026-12-15 review: no /Y, no %n: the old n not used again) */
                 me[mn].t = t, me[mn].x = x, me[mn].y = y, memcpy(me[mn].ev, ev, 4), me[mn].ev[3] = 0, mn++;
                 while (*e && *e != ',') e++;
                 if (*e == ',') e++;
