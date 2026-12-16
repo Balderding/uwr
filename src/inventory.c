@@ -428,6 +428,14 @@ bool inv_load(const char *dir) {
         p = nl ? nl + 1 : NULL;
     }
     arena_reset(mark);
+    /* (2026-12-15 review) a damaged file: no chain leaves the pool (a container's link is bounds-checked even
+     * with 0x40 set: the bag walkers follow it whatever the flag; a non-container's link can be a count) */
+    for (int i = 1; i < POOL; i++) {
+        Object *o = &I.pool[i];
+        if (!I.used[i]) continue;
+        if (o->next >= POOL || !I.used[o->next]) o->next = 0;
+        if (obj_info(o->item)->container && (o->link >= POOL || (!(o->flags & 0x40) && !I.used[o->link]))) o->link = 0;
+    }
     return true;
 }
 static bool place_new(int p);
@@ -585,8 +593,18 @@ static int copy_out_rec(Level *lv, int p, int depth) {
     }
     return i;
 }
+/* (2026-12-15 review) p and all copy_out_rec would copy with it */
+static int pool_count(int p, int depth) {
+    int n = 1;
+    if (pool_carries(p) && depth < 8)
+        for (int c = I.pool[p].link, guard = 0; c && guard < POOL; c = I.pool[c].next, guard++) n += pool_count(c, depth + 1);
+    return n;
+}
 static int copy_out(Level *lv, int p) {
     level_used(lv);
+    int room = 0;
+    for (int k = 256; k < 1024; k++) room += !g_used[k];
+    if (pool_count(p, 0) > room) return -1; /* room for the thing and all it holds, or nothing is put down */
     return copy_out_rec(lv, p, 0);
 }
 
@@ -1149,6 +1167,7 @@ bool inv_update(Level *lv, const InvInput *in, const float eye[3], const float f
     if (c->kind == C_DOWN && in->click_left) return I.scroll = MIN(g_scroll_max, I.scroll + 1), true;
     if (in->click_right && under) {
         if (in->shift) { /* shift + right click: put it down in the world */
+            if (I.held) return true; /* (2026-12-15 review) something on the pointer already: it would be lost */
             take_out(under);
             I.held = under;
             drop_held(lv, eye, fwd);

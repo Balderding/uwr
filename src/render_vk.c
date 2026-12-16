@@ -52,11 +52,17 @@ static bool lx_wayland(void) { const char *d = SDL_GetCurrentVideoDriver(); retu
 #include "scene_ps_spv.h"
 #include "scene_vs_spv.h"
 
-/* render.c's GetTickCount64, for its copied code */
+/* milliseconds, monotonic, in place of render.c's GetTickCount64 for its copied code. From the performance counter:
+   GetTickCount64 steps by 15.6 ms, which held the particles, flames and water at 64 Hz (2026-12-15 review) */
 static unsigned long long rv_ticks(void)
 {
 #ifdef _WIN32
-    return GetTickCount64();
+    static LARGE_INTEGER f;
+    LARGE_INTEGER c;
+    if (!f.QuadPart) QueryPerformanceFrequency(&f);
+    QueryPerformanceCounter(&c);
+    return (unsigned long long)(c.QuadPart / f.QuadPart) * 1000ull +
+           (unsigned long long)(c.QuadPart % f.QuadPart) * 1000ull / (unsigned long long)f.QuadPart;
 #else
     struct timespec t;
     clock_gettime(CLOCK_MONOTONIC, &t);
@@ -159,7 +165,7 @@ static struct {
     bool refused;         /* the surface offered no FP16 scRGB format: not asked again until the setting or the
                              monitor's answer changes (fable uwr's review, 2026-11-16) */
     bool disp_last;       /* the monitor's last answer */
-    int check;            /* frames to the next look at the monitor */
+    int check;            /* 0 = look at the monitor now; else hdr_follow looks by the clock */
     float display_peak;   /* what the monitor says it reaches (nits) */
     Img pic;
     VkPipeline pipe;
@@ -1088,18 +1094,20 @@ static bool hdr_display(float *peak)
     return false;
 #endif
 }
-/* each frame: HDR on while it is wanted and the monitor runs HDR (looked at every 30 frames: the window may move to
+/* each frame: HDR on while it is wanted and the monitor runs HDR (looked at twice a second: the window may move to
    another monitor, or HDR be switched in Windows' settings); the swap chain made again when that changes */
 static void hdr_follow(void)
 {
-    if (H.check-- > 0 || !V.sc) return;
-    H.check = 30;
+    static unsigned long long looked;   /* by the clock: twice a second at any frame rate (2026-12-15 review) */
+    const unsigned long long now = rv_ticks();
+    if (!V.sc || (H.check > 0 && now - looked < 500)) return;
+    H.check = 1, looked = now;
     float peak = H.display_peak;
     bool disp = hdr_display(&peak);
     H.display_peak = peak;
     if (disp != H.disp_last) H.refused = false, H.disp_last = disp;
     bool want = g_hdr_want && disp && H.pipe && H.pic.img;
-    if (want && H.refused) return;   /* (the surface said no: kept SDR, not made again every 30 frames) */
+    if (want && H.refused) return;   /* (the surface said no: kept SDR, not made again at every look) */
     if (want == H.on && want == H.want) return;
     H.want = want;
     make_swapchain();
@@ -1425,8 +1433,9 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         float d[3] = {L->pos[0] - cam->pos[0], L->pos[1] - cam->pos[1], L->pos[2] - cam->pos[2]};
         float dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         if (L->kind != LIGHT_ORB || dd > 900 || d[0] * fwd[0] + d[1] * fwd[1] + d[2] * fwd[2] < -0.2f) continue;
-        int at = no < 16 ? no++ : 15;
-        if (at == 15 && no == 16 && dd >= od[15]) continue;
+        const bool full = no == 16;   /* before this orb: od[15] is set only then (2026-12-15 review) */
+        int at = full ? 15 : no++;
+        if (full && dd >= od[15]) continue;
         while (at > 0 && od[at - 1] > dd) {
             od[at] = od[at - 1];
             memcpy(c->lpos[at], c->lpos[at - 1], 16), memcpy(c->lcol[at], c->lcol[at - 1], 16);

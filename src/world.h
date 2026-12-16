@@ -27,6 +27,10 @@ int world_item_mesh_any(void);   /* 1 when any item (0-0x13F) has a mesh */
 extern int world_items_tex;
 extern int world_player_female;
 int world_item_tex_any(void);   /* 1 when any of them has its NNN_tex.obj or NNN_tex_f.obj */
+/* (2026-12-13, MCP prototype) the Esc row 3D item textures (Off by default): any other item whose NNN.obj has a vt on
+   every corner and whose own picture (NNN.png, or its .mtl's map_Kd; level.c places it) is in the atlas drawn textured;
+   Off: the c_RRGGBB colours exactly as before */
+extern int world_items_ptex;
 /* (2026-12-06) World items 3D physics (the Esc row, Off by default): the meshes fall, tumble and settle as rigid
    bodies (src/itemphys.h), presentation only (the game's positions stay the original's). The view ticks it each
    frame (dt seconds) and resets it with each level; never ticked, the meshes lie as without it */

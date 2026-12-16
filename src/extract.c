@@ -454,6 +454,8 @@ static int extract_more(const char *data_dir, const char *game_dir) {
         snprintf(path, sizeof path, "%s\\CRIT\\ASSOC.ANM", game_dir);
         mark = arena_mark();
         Bytes assoc = file_read(path);
+        /* (2026-12-15 review) one pair for every frame of every creature: both are written in full for the part used */
+        u8 *idx = arena_alloc(256 * 256), *rgba = arena_alloc(256 * 256 * 4);
         for (int k = 0; assoc.size >= 384 && k < 64; k++) {
             char txt[700];
             snprintf(txt, sizeof txt, "%s\\sprites\\creatures\\%02d\\anim.txt", data_dir, k);
@@ -492,7 +494,6 @@ static int extract_more(const char *data_dir, const char *game_dir) {
                     tn += (size_t)snprintf(t + tn, tcap - tn, "\r\n");
                 }
                 const u8 *aux = cp.pals[palno < cp.npals ? palno : 0];
-                u8 *idx = arena_alloc(256 * 256), *rgba = arena_alloc(256 * 256 * 4);
                 for (int f = 0; f < cp.nframes; f++) {
                     int w, h, hx, hy;
                     if (!crit_frame(pd, &cp, f, idx, &w, &h, &hx, &hy)) continue;

@@ -89,6 +89,7 @@ int sfx_start(int id, int timbre, int note, int vel, int pan, int duration) { /*
 
 int sfx_play(int id, int pan, int vol_delta) { /* 0x1fa9b */
     if (!g_sfx.on || !g_sfx.ready) return 0xff;
+    if ((id & 0xff) >= 64) return 0xff; /* (2026-12-15 review) the table has 64 entries: the original reads on */
     const u8 *e = g_sfx.table[id & 0xff];
     int v = e[2] + (i8)(u8)vol_delta;
     v = v > 0x7f ? 0x7f : v < 0 ? 0 : v;
@@ -97,6 +98,7 @@ int sfx_play(int id, int pan, int vol_delta) { /* 0x1fa9b */
 
 int sfx_play_at(int id, int x, int y, int vol_delta, int px, int py, int heading8) { /* 0x1f82e */
     if (!g_sfx.on || !g_sfx.ready) return 0xff;
+    if ((id & 0xff) >= 64) return 0xff; /* (2026-12-15 review) as sfx_play */
     const u8 *e = g_sfx.table[id & 0xff];
     i32 dx = (i16)(x - px), dy = (i16)(y - py);
     int dist = uw_isqrt((u32)(dx * dx + dy * dy)) & 0xffff;

@@ -17,6 +17,8 @@
    (counter-clockwise seen from outside). Read once per item, kept for the run. ---- */
 int world_items_3d = 0;
 int world_items_tex = 1;        /* (2026-12-09) the plate set's textured meshes, where they and their pictures are */
+int world_items_ptex = 0;       /* (2026-12-13, MCP prototype) the Esc row 3D item textures: an item's own texture (level.c
+                                   level_item_ptex) on its NNN.obj's vt; Off by default: the c_RRGGBB colours as before */
 int world_player_female = 0;    /* (2026-12-09) the player's sex, for their pictures (uwv_player_sex) */
 float world_items_3d_size = 1.7f;
 int world_items_3d_phys = 0;
@@ -52,6 +54,7 @@ static ItemMesh *item_mesh_read(int k, int tex)
     FILE *f;
     float (*v)[3] = NULL, (*vt)[2] = NULL, col[3] = {1, 1, 1};
     int nv = 0, capv = 0, nvt = 0, capvt = 0;
+    int fuv = 1;   /* (2026-12-13) a flat mesh: every corner so far had a good vt (its own texture possible) */
     ItemMesh *im;
     if (!world_items_dir[0]) return NULL;
     item_mesh_path(path, sizeof path, k, tex);
@@ -73,7 +76,9 @@ static ItemMesh *item_mesh_read(int k, int tex)
                 v = nvp;
             }
             if (sscanf(line + 2, "%f %f %f", &v[nv][0], &v[nv][1], &v[nv][2]) == 3) nv++;
-        } else if (tex && line[0] == 'v' && line[1] == 't' && line[2] == ' ') {   /* (a texture coordinate: u, v) */
+        } else if (line[0] == 'v' && line[1] == 't' && line[2] == ' ') {   /* (a texture coordinate: u, v; 2026-12-13: a
+                                                                                flat mesh's too, for its own texture) */
+            if (!tex && !im->uv && !(im->uv = malloc(sizeof *im->uv * ITEM_MESH_MAX_TRI))) goto bad;
             if (nvt == capvt) {
                 float (*np)[2] = realloc(vt, sizeof *vt * (size_t)(capvt = capvt ? capvt * 2 : 256));
                 if (!np) goto bad;
@@ -96,15 +101,16 @@ static ItemMesh *item_mesh_read(int k, int tex)
                 if (a < 1 || a > nv) goto bad;
                 idx[ni] = (int)a - 1, tdx[ni] = -1;
                 s = e;
-                if (tex && *s == '/' && s[1] != '/') {   /* (2026-12-09) a/at: its texture coordinate */
+                if ((tex || (im->uv && fuv)) && *s == '/' && s[1] != '/') {   /* (2026-12-09) a/at: its texture coordinate */
                     long b = strtol(s + 1, &e, 10);
                     if (e != s + 1) {
                         if (b < 0) b = nvt + 1 + b;
-                        if (b < 1 || b > nvt) goto bad;
-                        tdx[ni] = (int)b - 1;
+                        if (b < 1 || b > nvt) { if (tex) goto bad; }   /* (a flat mesh: no texture, its colours) */
+                        else tdx[ni] = (int)b - 1;
                     }
                 }
                 if (tex && tdx[ni] < 0) goto bad;   /* (a textured mesh: every corner has its vt) */
+                if (!tex && tdx[ni] < 0) fuv = 0;   /* (2026-12-13: a flat mesh with a corner without: never textured) */
                 ni++;
                 while (*s && *s != ' ' && *s != '\t') s++;   /* (the /vt/vn part) */
             }
@@ -112,7 +118,7 @@ static ItemMesh *item_mesh_read(int k, int tex)
                 if (im->ntri >= ITEM_MESH_MAX_TRI) goto bad;
                 memcpy(im->p[im->ntri][0], v[idx[0]], 12), memcpy(im->p[im->ntri][1], v[idx[i]], 12), memcpy(im->p[im->ntri][2], v[idx[i + 1]], 12);
                 memcpy(im->c[im->ntri], col, 12);
-                if (tex) memcpy(im->uv[im->ntri][0], vt[tdx[0]], 8), memcpy(im->uv[im->ntri][1], vt[tdx[i]], 8), memcpy(im->uv[im->ntri][2], vt[tdx[i + 1]], 8);
+                if (tex || (im->uv && fuv)) memcpy(im->uv[im->ntri][0], vt[tdx[0]], 8), memcpy(im->uv[im->ntri][1], vt[tdx[i]], 8), memcpy(im->uv[im->ntri][2], vt[tdx[i + 1]], 8);
                 im->ntri++;
             }
         }
@@ -121,6 +127,7 @@ static ItemMesh *item_mesh_read(int k, int tex)
     free(v), v = NULL;
     free(vt), vt = NULL;
     if (!im->ntri) goto bad;
+    if (!tex && (!fuv || !im->uv)) free(im->uv), im->uv = NULL;   /* (a flat mesh without a vt on every corner: colours only) */
     memcpy(im->lo, im->p[0][0], 12), memcpy(im->hi, im->p[0][0], 12);
     for (int t = 0; t < im->ntri; t++)
         for (int j = 0; j < 3; j++)
@@ -151,9 +158,11 @@ bad:
 static ItemMesh *item_mesh_get(int k, int tex)
 {
     if (k < 0 || k >= 0x140) return NULL;
-    /* (MCP: one item's file replaced, that item read again, not the set) every 2 s or so its file's time looked at */
+    /* (MCP: one item's file replaced, that item read again, not the set) every 4 s or so its file's time looked at
+       (2026-12-15 review) spread over 4 seconds by item number: all the kinds on a level are first read in one
+       frame, and were then all looked at in one frame every 2 s */
     time_t now = time(NULL);
-    if (item_mesh_tried[tex][k] && now - item_mesh_checked[tex][k] >= 2 && world_items_dir[0]) {
+    if (item_mesh_tried[tex][k] && now - item_mesh_checked[tex][k] >= 2 && ((k + tex) & 3) == (int)(now & 3) && world_items_dir[0]) {
         char path[700];
         struct stat st;
         item_mesh_checked[tex][k] = now;
@@ -230,8 +239,14 @@ static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const fl
                              : m->itex_ok[ti][0] && (im = item_mesh_get(k, 1)) != NULL)) {
         int c = (quality >> 4) & 3;
         rect[0] = m->itex_x[ti][sx][c], rect[1] = m->itex_y[ti][sx][c], rect[2] = m->itex_w[ti][sx][c], rect[3] = m->itex_h[ti][sx][c];
-    } else
+    } else {
         im = item_mesh_of(k);
+        /* (2026-12-13, MCP prototype) the Esc row 3D item textures on: an item whose NNN.obj has a vt on every corner and
+           whose own picture is in m's atlas (level.c level_item_ptex; never the plate set's 5) drawn with it, lit as the
+           plate set's; Off, or either missing: its colours exactly as before */
+        if (world_items_ptex && m && im && im->uv && m->ptex_ok[k])
+            rect[0] = m->ptex_x[k], rect[1] = m->ptex_y[k], rect[2] = m->ptex_w[k], rect[3] = m->ptex_h[k];
+    }
     const float s = SPRITE_SCALE * 0.5f * world_items_3d_size, lift = 0.002f;
     float a = (float)heading * 0.785398f, ca = cosf(a), sa = sinf(a);
     float cx, cy, cz, ytop, P[3] = {0, 0, 0}, R[9] = {0}, Pp[3] = {0, 0, 0}, Rp[9] = {0};
@@ -572,8 +587,9 @@ int world_creature_card(const Mesh *m, int k, int fr, const float pos[3], Vertex
 }
 int world_creature_card_mv(const Mesh *m, int k, int fr, const float pos[3], const float prev[3], Vertex *out) {
     if (k < 0 || k >= 64 || !m->crit[k].loaded || fr < 0 || fr >= m->crit[k].nframes) return 0;
-    int w = m->crit[k].w[fr], h = m->crit[k].h[fr];
-    float rect[4] = {(float)m->crit[k].fx[fr], (float)m->crit[k].fy[fr], (float)w, (float)h};
+    int w = m->crit[k].w[fr], h = m->crit[k].h[fr], dv = m->crit[k].div > 1 ? m->crit[k].div : 1;
+    /* (2026-12-15) the new art: its picture dv times the frame's size in the atlas, the card the frame's own size */
+    float rect[4] = {(float)m->crit[k].fx[fr], (float)m->crit[k].fy[fr], (float)(w * dv), (float)(h * dv)};
     float s = CREATURE_SCALE, hx = m->crit[k].hx[fr], hy = m->crit[k].hy[fr];
     /* the corners round the hotspot: x from -hx to w - hx, y from -(h - 1 - hy) (below the feet) to hy + 1 */
     float x0 = -hx * s, x1 = (w - hx) * s, y0 = -(h - 1 - hy) * s, y1 = (hy + 1) * s;
@@ -583,7 +599,7 @@ int world_creature_card_mv(const Mesh *m, int k, int fr, const float pos[3], con
         memset(v, 0, sizeof *v);
         memcpy(v->pos, pos, 12), memcpy(v->prev, prev, 12);
         v->nrm[0] = CX[i] ? x1 : x0, v->nrm[1] = CY[i] ? y1 : y0;
-        v->uv[0] = CX[i] ? (float)w - 0.001f : 0.0f, v->uv[1] = CY[i] ? 0.0f : (float)h - 0.001f;
+        v->uv[0] = CX[i] ? (float)(w * dv) - 0.001f : 0.0f, v->uv[1] = CY[i] ? 0.0f : (float)(h * dv) - 0.001f;
         memcpy(v->rect, rect, 16);
         v->color[0] = v->color[1] = v->color[2] = 1, v->color[3] = 3;
     }
@@ -668,7 +684,8 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
         /* only a torch hung on a wall has a facing (lights.c); the burning things' lights (a blow's spark, an
            explosion, an ankh, a lantern lying lit) flicker as LIGHT_WALL_TORCH too but are drawn by themselves */
         if (l[k].facing[0] == 0.0f && l[k].facing[1] == 0.0f) continue;
-        float s = SPRITE_SCALE * 1.6f, pos[3] = {l[k].pos[0], l[k].pos[1] - m->sprite_h[lit_torch] * s * 0.8f, l[k].pos[2]};
+        /* (2026-12-15 review) sprite_unit, not SPRITE_SCALE: a higher-detail torch picture stays the original's size */
+        float s = sprite_unit(m, lit_torch) * 1.6f, pos[3] = {l[k].pos[0], l[k].pos[1] - m->sprite_h[lit_torch] * s * 0.8f, l[k].pos[2]};
         n += card(m, out + n, pos, lit_torch, m->sprite_w[lit_torch], m->sprite_h[lit_torch], s, 4);
     }
     if (fell_back && warned_lv != lv)

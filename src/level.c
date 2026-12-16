@@ -603,6 +603,41 @@ static bool sprite_cell(Mesh *m, int k, int w, int h, int *bx, int *by, int *bh)
     if (h > *bh) *bh = h;
     return true;
 }
+/* (2026-12-15) creature kind k's frame fr's picture: the original's (div 1, data\sprites\creatures) or the new art's at div x
+   (data\newart\<div>x\creatures), the same names */
+static void crit_frame_path(const Mesh *m, int k, int fr, int div, const char *data_dir, char *path, size_t n) {
+    bool p1 = m->crit[k].base1 >= 0 && fr >= m->crit[k].base1;
+    if (div > 1) snprintf(path, n, "%s\\newart\\%dx\\creatures\\%02d\\p%d_%03d.png", data_dir, div, k, p1 ? 1 : 0, p1 ? fr - m->crit[k].base1 : fr);
+    else snprintf(path, n, "%s\\sprites\\creatures\\%02d\\p%d_%03d.png", data_dir, k, p1 ? 1 : 0, p1 ? fr - m->crit[k].base1 : fr);
+}
+/* (2026-12-15) every wanted kind's frames (at its div) on shelves from row0, in kind order, as the first packing does:
+   false (the places partly written) when they do not all fit above itex_top; *end: the row after the last shelf */
+static bool crit_pack(Mesh *m, const bool *want, int row0, int *end) {
+    int sx = 0, sy = row0, sh = 0;
+    for (int k = 0; k < 64; k++) {
+        if (!want[k]) continue;
+        int dv = m->crit[k].div > 1 ? m->crit[k].div : 1;
+        for (int fr = 0; fr < m->crit[k].nframes; fr++) {
+            int w = m->crit[k].w[fr] * dv + 1, h = m->crit[k].h[fr] * dv + 1;
+            if (sx + w > ATLAS_SIZE) sx = 0, sy += sh, sh = 0;
+            if (sy + h > m->itex_top) return false;
+            m->crit[k].fx[fr] = (u16)sx, m->crit[k].fy[fr] = (u16)sy, sx += w, sh = MAX(sh, h);
+        }
+    }
+    *end = sy + sh;
+    return true;
+}
+/* (2026-12-15) a new art item picture's place (any size up to 255 a side): on shelves from CRIT_ROW, the full width, the
+   creatures after them; never into the rows the textured items may take (ATLAS_H - ITEX_ROWS on) */
+static bool na_cell(Mesh *m, int k, int w, int h, int *x, int *y, int *sh) {
+    if (w <= 0 || h <= 0 || w > 255 || h > 255) return false;
+    if (*x + w > ATLAS_SIZE) *x = 0, *y += *sh, *sh = 0;
+    if (*y + h > ATLAS_H - ITEX_ROWS) return false;
+    m->sprite_x[k] = (u16)*x, m->sprite_y[k] = (u16)*y;
+    *x += w + 1;
+    if (h + 1 > *sh) *sh = h + 1;
+    return true;
+}
 static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, int h) {
     char path[600];
     for (int k = 0; k < 3; k++) {
@@ -629,6 +664,8 @@ static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, i
 /* the textures' relief meshes as geometry (uw.exe); off: the original's flat faces, the normal maps alone */
 bool level_relief = true;
 u8 level_new_sprite[512];
+int level_newart;   /* (2026-12-15) 0 off, 2-4: see level.h */
+extern int world_items_ptex;   /* (world.c) the Esc row 3D item textures */
 extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the items' own 3D meshes and their pictures) */
 
 /* (2026-12-09, MCP: the plate set's textured meshes) each item's pictures NNN_{m,f}_{0..3}.png from world_items_dir, each
@@ -636,12 +673,89 @@ extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the item
    the log; MCP may pass one sex only, e.g. 037 the female's), packed on shelves into the rows at the atlas's foot (at
    most ITEX_ROWS); itex_top: the first of them, ATLAS_H when none. Their normal and occlusion stay flat (the fill), as
    any picture without maps */
+/* (2026-12-13, MCP prototype: 3D item textures) item k's own texture's path: models3d/objects/NNN.png, else the first
+   map_Kd of the .mtl that NNN.obj's mtllib names (beside it, or as written when absolute); 0 when it has none */
+static int level_ptex_path(int k, char *out, size_t n) {
+    char p[700], line[700], lib[600] = "";
+    FILE *f;
+    snprintf(out, n, "%s/%03d.png", world_items_dir, k);
+    if (png_exists(out)) return 1;
+    snprintf(p, sizeof p, "%s/%03d.obj", world_items_dir, k);
+    if (!(f = fopen(p, "rb"))) return 0;
+    while (fgets(line, sizeof line, f)) {
+        if (!strncmp(line, "mtllib ", 7)) { sscanf(line + 7, " %599[^\r\n]", lib); break; }
+        if (line[0] == 'f' && line[1] == ' ') break;   /* (mtllib comes before the faces) */
+    }
+    fclose(f);
+    if (!lib[0]) return 0;
+    snprintf(p, sizeof p, "%s/%s", world_items_dir, lib);
+    if (!(f = fopen(p, "rb"))) return 0;
+    int got = 0;
+    while (!got && fgets(line, sizeof line, f)) {
+        char tex[600];
+        const char *s = line;
+        while (*s == ' ' || *s == '\t') s++;
+        if (strncmp(s, "map_Kd ", 7) || sscanf(s + 7, " %599[^\r\n]", tex) != 1) continue;
+        size_t l = strlen(tex);
+        while (l && (tex[l - 1] == ' ' || tex[l - 1] == '\t')) tex[--l] = 0;
+        bool abs_ = (tex[0] && tex[1] == ':') || tex[0] == '/' || tex[0] == '\\';
+        if (abs_) snprintf(out, n, "%s", tex);
+        else snprintf(out, n, "%s/%s", world_items_dir, tex);
+        got = png_exists(out);
+    }
+    fclose(f);
+    return got;
+}
+/* (2026-12-13) every other item's own texture (not the plate set's 5: theirs as before) packed on shelves above the
+   plate set's pictures (rows used at the atlas's foot: theirs), together at most ITEX_ROWS; each at most PTEX_MAX a
+   side, else that item keeps its colours (said in the log). itex_top moves up to the first of them. With none (every
+   item today) nothing changes: not one byte of the atlas */
+static void level_item_ptex(Mesh *m, int used) {
+    static char path[0x140][700];
+    static int pw[0x140], ph[0x140], px[0x140], py[0x140];
+    static bool want[0x140];
+    int x = 0, y = 0, h = 0, n = 0;
+    memset(m->ptex_ok, 0, sizeof m->ptex_ok);
+    if (!world_items_dir[0] || !world_items_ptex) return;   /* (2026-12-15 review: Off probes no files, takes no rows) */
+    for (int k = 0; k < 0x140; k++) {
+        want[k] = false;
+        if (itex_index(k) >= 0 || !level_ptex_path(k, path[k], sizeof path[k])) continue;
+        size_t mark = arena_mark();
+        Image img;
+        if (png_read(path[k], &img) && img.w > 0 && img.h > 0 && img.w <= PTEX_MAX && img.h <= PTEX_MAX) {
+            if (x + img.w > ATLAS_SIZE) x = 0, y += h, h = 0;
+            if (used + y + img.h > ITEX_ROWS)
+                logf_("level: 3D item texture %03d: no room left in the atlas (%d rows): its colours\n", k, ITEX_ROWS);
+            else pw[k] = img.w, ph[k] = img.h, px[k] = x, py[k] = y, x += img.w, h = MAX(h, img.h), want[k] = true;
+        } else logf_("level: 3D item texture %03d: %s unreadable or over %d a side: its colours\n", k, path[k], PTEX_MAX);
+        arena_reset(mark);
+    }
+    int rows = y + h;
+    if (!rows) return;
+    int base = ATLAS_H - used - rows;
+    for (int k = 0; k < 0x140; k++) {
+        if (!want[k]) continue;
+        size_t mark = arena_mark();
+        Image img;
+        if (png_read(path[k], &img) && img.w == pw[k] && img.h == ph[k]) {
+            int x0 = px[k], y0 = base + py[k];
+            for (int yy = 0; yy < img.h; yy++)
+                memcpy(m->atlas + ((size_t)(y0 + yy) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)yy * img.w * 4, (size_t)img.w * 4);
+            m->ptex_x[k] = (u16)x0, m->ptex_y[k] = (u16)y0, m->ptex_w[k] = (u16)img.w, m->ptex_h[k] = (u16)img.h;
+            m->ptex_ok[k] = 1, n++;
+        } else logf_("level: 3D item texture %03d: its picture changed while read: its colours\n", k);
+        arena_reset(mark);
+    }
+    if (base < m->itex_top) m->itex_top = base;
+    logf_("level: %d 3D item textures in atlas rows %d-%d\n", n, base, ATLAS_H - used - 1);
+}
 static void level_item_textures(Mesh *m) {
     char path[700];
     int pw[ITEX_N][8], ph[ITEX_N][8], px[ITEX_N][8], py[ITEX_N][8], sx = 0, sy = 0, sh = 0;
     bool ok[ITEX_N][2] = {{0}};
     m->itex_top = ATLAS_H;
     memset(m->itex_ok, 0, sizeof m->itex_ok);
+    memset(m->ptex_ok, 0, sizeof m->ptex_ok);
     if (!world_items_dir[0]) return;
     for (int i = 0; i < ITEX_N; i++)
         for (int x2 = 0; x2 < 2; x2++) {   /* each sex: its sizes, and its places counted from the area's top */
@@ -678,7 +792,7 @@ static void level_item_textures(Mesh *m) {
             }
             sx = x, sy = y, sh = h, ok[i][x2] = true;
         }
-    if (sy + sh == 0) return;
+    if (sy + sh == 0) { level_item_ptex(m, 0); return; }
     int base = ATLAS_H - (sy + sh), n = 0;
     for (int i = 0; i < ITEX_N; i++)
         for (int x2 = 0; x2 < 2; x2++) {
@@ -704,6 +818,7 @@ static void level_item_textures(Mesh *m) {
         }
     m->itex_top = base;
     logf_("level: %d textured item sexes (of %d: %d items' male and female), their pictures in atlas rows %d-%d\n", n, 2 * ITEX_N, ITEX_N, base, ATLAS_H - 1);
+    level_item_ptex(m, sy + sh);
 }
 /* a wall's or floor's grey map (its height, its occlusion) stretched smooth to the normal atlas's cell (4x the
  * texture's, the texture repeating at its edges) into one channel of it. 2026-11-17: worked out once for each texture
@@ -951,6 +1066,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
     /* the object pictures, at their own size in 32 x 32 cells below the textures (a bigger one beside the doors:
        sprite_cell; 2026-12-06, the junk 218-220 were 36-40 wide and not drawn at all) */
     int big_x = BIG_X, big_y = DOOR_ROW, big_h = 0, big_n = 0;
+    int na_x = 0, na_y = CRIT_ROW, na_h = 0, na_n = 0, na_skip = 0;   /* (2026-12-15) the new art's items: shelves from CRIT_ROW */
     for (int k = 0; k < 512; k++) m->sprite_x[k] = (u16)(k % 32 * 32), m->sprite_y[k] = (u16)(1024 + k / 32 * 32);
     for (int k = 0; k < MAX_SPRITES; k++) {
         size_t mark = arena_mark();
@@ -959,6 +1075,24 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
          * twice the detail (sprite_div 2: world.h's sprite_unit draws it at half a pixel's size). It has no relief
          * maps of its own: flat, as any picture without them */
         bool ours = false;
+        if (level_newart >= 2 && level_newart <= 4) {   /* (2026-12-15) the new art, exactly level_newart x the original's */
+            Image o;
+            int d = level_newart;
+            snprintf(path, sizeof path, "%s\\newart\\%dx\\objects\\%03d.png", data_dir, d, k);
+            if (png_exists(path) && png_read(path, &img)) {
+                char opath[600];
+                snprintf(opath, sizeof opath, "%s\\sprites\\objects\\%03d.png", data_dir, k);
+                if (png_read(opath, &o) && img.w == o.w * d && img.h == o.h * d && na_cell(m, k, img.w, img.h, &na_x, &na_y, &na_h)) {
+                    int x0 = m->sprite_x[k], y0 = m->sprite_y[k];
+                    for (int y = 0; y < img.h; y++) memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
+                    m->sprite_w[k] = (u8)img.w, m->sprite_h[k] = (u8)img.h, m->sprite_div[k] = (u8)d;
+                    na_n++;
+                    arena_reset(mark);
+                    continue;
+                }
+                na_skip++;
+            }
+        }
         /* (2026-12-06) level_new_sprite 2: the 3D-made one (data\newsprites3d) first, then the redrawn one */
         for (int f = level_new_sprite[k] == 2 ? 0 : 1; level_new_sprite[k] && f < 2 && !ours; f++) {
             snprintf(path, sizeof path, "%s\\%s\\objects\\%03d.png", data_dir, f ? "newsprites" : "newsprites3d", k);
@@ -984,6 +1118,9 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         arena_reset(mark);
     }
     if (big_n) logf_("level: %d object pictures bigger than 32 beside the doors (shelves to x %d, row %d)\n", big_n, big_x, big_y + big_h);
+    int crit_row = na_n ? na_y + na_h : CRIT_ROW;   /* (2026-12-15) the creatures after the new art's items */
+    if (level_newart) logf_("level: new art %dx: %d item pictures in atlas rows %d-%d (%d not its size or no room: the original's)\n",
+                            level_newart, na_n, CRIT_ROW, crit_row - 1, na_skip);
     lm_t[lm_n++] = clock();
     /* the switches' pictures (TMFLAT.GR: 0x170 + k is picture k) in the free cells from TMFLAT_CELL */
     for (int j = 0; j < 16; j++) {
@@ -1022,7 +1159,8 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         for (int t = 0; t < 64 * 64; t++)
             for (int i = lv->tile[t].first_object, guard = 0; i > 0 && i < 1024 && guard < 1024; i = lv->obj[i].next, guard++)
                 if (lv->obj[i].item >= 0x40 && lv->obj[i].item < 0x80) want[lv->obj[i].item - 0x40] = true;
-        int cell = 0, shelf_x = 0, shelf_y = CRIT_ROW, shelf_h = 0;
+        int cell = 0, shelf_x = 0, shelf_y = crit_row, shelf_h = 0;
+        u8 wdiv[64] = {0};   /* (2026-12-15) the new art's scale each kind could have */
         for (int k = 0; k < 64; k++) {
             if (!want[k]) continue;
             size_t mark = arena_mark();
@@ -1085,6 +1223,18 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
                 p = nl ? nl + 1 : NULL;
             }
             arena_reset(mark);
+            /* (2026-12-15) the new art: wdiv level_newart when every frame has its picture there (placed below, after
+               every kind's original has its room) */
+            m->crit[k].div = 1;
+            if (level_newart >= 2 && level_newart <= 4 && m->crit[k].nframes > 0) {
+                bool all = true;
+                for (int fr = 0; fr < m->crit[k].nframes && all; fr++) {
+                    crit_frame_path(m, k, fr, level_newart, data_dir, path, sizeof path);
+                    all = png_exists(path);
+                }
+                if (all) wdiv[k] = (u8)level_newart;
+                else logf_("level: creature kind %d has no new art at %dx for every frame: the original's\n", k, level_newart);
+            }
             /* each frame at its own size, packed in rows (shelves) from CRIT_ROW; a kind that does not fit whole is
              * left out */
             {
@@ -1105,6 +1255,24 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             }
             cell += m->crit[k].nframes;
         }
+        /* (2026-12-15) the new art, kind by kind while every kind still fits: each kind's original kept its room above,
+           so a kind that does not fit at the new art's size keeps the original's and none is left out for it */
+        if (level_newart) {
+            int done = 0, kept = 0;
+            for (int k = 0; k < 64; k++) {
+                if (!want[k] || wdiv[k] < 2 || !m->crit[k].nframes) continue;
+                m->crit[k].div = wdiv[k];
+                int end;
+                if (crit_pack(m, want, crit_row, &end)) { done++; continue; }
+                m->crit[k].div = 1, kept++;
+                crit_pack(m, want, crit_row, &end);
+                logf_("level: creature kind %d's new art at %dx does not fit in the atlas: the original's\n", k, wdiv[k]);
+            }
+            int end = crit_row;
+            crit_pack(m, want, crit_row, &end);
+            shelf_x = 0, shelf_y = end, shelf_h = 0;
+            logf_("level: new art %dx: %d creature kinds, %d kept the original's for room\n", level_newart, done, kept);
+        }
         logf_("level: creatures in atlas rows %d-%d, free %d-%d (the textured items from %d)\n", CRIT_ROW, shelf_y + shelf_h - 1,
               shelf_y + shelf_h, m->itex_top - 1, m->itex_top);
         /* (2026-11-17) the kinds' frames are read in a second round, after every kind's table and places are known (as
@@ -1119,9 +1287,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             const char **pp = arena_alloc((size_t)total * sizeof *pp);
             for (int k = 0; k < 64; k++)
                 for (int fr = 0; want[k] && fr < m->crit[k].nframes; fr++) {
-                    bool p1 = m->crit[k].base1 >= 0 && fr >= m->crit[k].base1;
-                    snprintf(path, sizeof path, "%s\\sprites\\creatures\\%02d\\p%d_%03d.png", data_dir, k, p1 ? 1 : 0,
-                             p1 ? fr - m->crit[k].base1 : fr);
+                    crit_frame_path(m, k, fr, m->crit[k].div, data_dir, path, sizeof path);
                     snprintf(pf[n++], 600, "%s", path);
                     for (int j = 0; j < 3; j++)
                         if (sprite_relief_path(path, j, pf[n], 600)) n++;
@@ -1138,14 +1304,25 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             for (int fr = 0; fr < m->crit[k].nframes; fr++) {
                 mark = arena_mark();
                 Image img;
-                bool p1 = m->crit[k].base1 >= 0 && fr >= m->crit[k].base1;
-                snprintf(path, sizeof path, "%s\\sprites\\creatures\\%02d\\p%d_%03d.png", data_dir, k, p1 ? 1 : 0,
-                         p1 ? fr - m->crit[k].base1 : fr);
-                if (png_read(path, &img) && img.w <= m->crit[k].w[fr] + 1 && img.h <= m->crit[k].h[fr] + 1) {
+                int dv = m->crit[k].div > 1 ? m->crit[k].div : 1;
+                crit_frame_path(m, k, fr, dv, data_dir, path, sizeof path);
+                if (png_read(path, &img) && (dv > 1 ? img.w == m->crit[k].w[fr] * dv && img.h == m->crit[k].h[fr] * dv
+                                                    : img.w <= m->crit[k].w[fr] + 1 && img.h <= m->crit[k].h[fr] + 1)) {
                     int x0 = m->crit[k].fx[fr], y0 = m->crit[k].fy[fr];
                     for (int y = 0; y < img.h; y++)
                         memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
                     sprite_normal(m, path, x0, y0, img.w, img.h);
+                } else if (dv > 1) {   /* (2026-12-15 review) not its size, or unreadable: the original's, each pixel dv x dv */
+                    logf_("level: creature kind %d frame %d: new art at %dx is not %d x %d: the original's\n", k, fr, dv,
+                          m->crit[k].w[fr] * dv, m->crit[k].h[fr] * dv);
+                    crit_frame_path(m, k, fr, 1, data_dir, path, sizeof path);
+                    if (png_read(path, &img) && img.w <= m->crit[k].w[fr] && img.h <= m->crit[k].h[fr]) {
+                        int x0 = m->crit[k].fx[fr], y0 = m->crit[k].fy[fr];
+                        for (int y = 0; y < img.h * dv; y++)
+                            for (int x = 0; x < img.w * dv; x++)
+                                memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)(x0 + x)) * 4,
+                                       img.rgba + ((size_t)(y / dv) * img.w + (size_t)(x / dv)) * 4, 4);
+                    }
                 }
                 arena_reset(mark);
             }
@@ -1204,6 +1381,9 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
     png_prefetch(NULL, 0);   /* (2026-11-17: the build's pictures are in: what was read ahead and not asked for is dropped) */
     Build b = {0};
     b.cap = 3 << 20, b.icap = 12 << 20, b.fcap = 64 * 64 * 8;
+    /* (2026-12-15 review) flat: 4 corners and 2 triangles a face at most; an orb is 144 triangles of 3 own vertices
+       (the arena clears what it hands out: not 290 MB of it for 10) */
+    if (!level_relief) b.cap = b.fcap * 4 + norbs * 432 + 4, b.icap = b.fcap * 6 + norbs * 432 + 6;
     b.v = arena_alloc(sizeof(Vertex) * (size_t)b.cap);
     b.idx = arena_alloc(sizeof(u32) * (size_t)b.icap);
     b.f = arena_alloc(sizeof(Face) * (size_t)b.fcap);
@@ -1291,14 +1471,26 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         }
     flat:
         face_kind = tex_terrain(t) == 1 ? 1.2f : tex_terrain(t) == 2 ? 1.3f : 1.0f;   /* water, lava: the shaders' material; flat */
+        /* (2026-12-15 review) room kept for the rest as flat faces, and the orbs: a full buffer took nothing more, so the
+           rest were missing, not flat */
+        int n0 = b.n, ni0 = b.ni, cap0 = b.cap, icap0 = b.icap;
+        b.cap = cap0 - (b.nf - i - 1) * 4 - norbs * 432, b.icap = icap0 - (b.nf - i - 1) * 6 - norbs * 432;
         emit_face(&b, f, relief[t].nt && face_kind == 1.0f ? &relief[t] : NULL);
         face_kind = 1;
-        relief_faces += relief[t].nt > 0;
-        if (b.n >= b.cap || b.ni + 3 > b.icap) {
+        bool over = b.n >= b.cap || b.ni + 3 > b.icap;
+        b.cap = cap0, b.icap = icap0;
+        if (over) {
             logf_("level: too many triangles; the rest are flat\n");
-            for (int j = i + 1; j < b.nf; j++) emit_face(&b, &b.f[j], NULL);
+            b.n = n0, b.ni = ni0;   /* this face again, flat */
+            for (int j = i; j < b.nf; j++) {
+                int tj = b.f[j].tex;
+                face_kind = tex_terrain(tj) == 1 ? 1.2f : tex_terrain(tj) == 2 ? 1.3f : 1.0f;
+                emit_face(&b, &b.f[j], NULL);
+            }
+            face_kind = 1;
             break;
         }
+        relief_faces += relief[t].nt > 0;
     }
     for (int i = 0; i < norbs; i++) orb(&b, orbs[i]);
     m->vert = b.v;

@@ -77,6 +77,7 @@ typedef struct {
         bool loaded;
         int cell, nframes, nsegs;
         u8 w[256], h[256], hx[256], hy[256]; /* page 0's frames, then page 1's from base1 */
+        u8 div;                              /* (2026-12-15) its frames' pictures at div times the detail (level_newart) */
         u16 fx[256], fy[256];                /* where each frame is in the atlas (packed in rows from CRIT_ROW) */
         u8 slots[32], segs[16][8];           /* page 0: the sequences under 0x20 (combat, attacks, dying, casting) */
         int base1, nsegs1;
@@ -88,6 +89,12 @@ typedef struct {
        to ATLAS_H; the creatures' frames stop above itex_top (ATLAS_H when there are none) */
     u16 itex_x[5][2][4], itex_y[5][2][4], itex_w[5][2][4], itex_h[5][2][4];
     u8 itex_ok[5][2];   /* [item][0 male, 1 female] (2026-12-09: each sex on its own) */
+    /* (2026-12-13, MCP prototype) any other item's own texture (models3d/objects/NNN.png, or the map_Kd its NNN.obj's
+       mtllib names): its place in the atlas, packed above the plate set's pictures (theirs stay where they were);
+       ptex_ok[k] 1 when it is in. world.c draws it only with the Esc row 3D item textures on and a vt on NNN.obj's
+       every corner */
+    u16 ptex_x[0x140], ptex_y[0x140], ptex_w[0x140], ptex_h[0x140];
+    u8 ptex_ok[0x140];
     int itex_top;
 } Mesh;
 #define DOOR_ROW 1536
@@ -103,6 +110,7 @@ typedef struct {
                             over 256; packed at its own size, never scaled) */
 #define ITEX_ROWS 6656    /* and all of them together at most this many rows of the atlas (26 of 512 x 512; the 5
                             items' 40 at 300 x 420): the creatures keep rows 1664-5631 */
+#define PTEX_MAX 256      /* (2026-12-13) an item's own texture: at most 256 a side (MCP: 128 or 256); shares ITEX_ROWS */
 static inline int itex_item(int i) { return 0x22 + 3 * i; }
 static inline int itex_index(int item) { return item >= 0x22 && item <= 0x2E && (item - 0x22) % 3 == 0 ? (item - 0x22) / 3 : -1; }
 #define ANIMO_CELL 576  /* the animated objects' pictures (ANIMO.GR's frames, data\ui\animo): 32 x 32 cells from row 1600 */
@@ -127,6 +135,10 @@ extern bool level_relief;
  * 3D-made one (data\newsprites3d\objects\NNN.png, else the one above); the Esc menu's Sprites tab (uwview.c).
  * Presentation only. */
 extern u8 level_new_sprite[512];
+/* (2026-12-15, the user through comfyui: "New sprites") 0 off; 2, 3 or 4: the new art at that many times the original's
+ * detail, data\newart\<k>x\objects\NNN.png and data\newart\<k>x\creatures\NN\pP_FFF.png, each exactly k times its
+ * original both ways (else the original's). Over every other picture of ours. Presentation only. */
+extern int level_newart;
 bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], int norbs, Mesh *m);
 /* texture i's place in the atlas (0-209 the walls, 210-261 the floors): x, y, w, h */
 void level_texture_rect(int i, float r[4]);

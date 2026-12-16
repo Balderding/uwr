@@ -129,9 +129,16 @@ static bool png_encode(const char *path, const u8 *px, int w, int h, int bpp, in
     z[zp++] = 0x78;
     z[zp++] = 0x01;
     u32 a = 1, b = 0;
-    for (size_t i = 0; i < raw; i++) {
-        a = (a + filtered[i]) % 65521;
-        b = (b + a) % 65521;
+    /* (2026-12-15 review) the modulo once per 5552 bytes, not twice per byte: zlib's NMAX, the most bytes before b
+       can pass 32 bits (a and b start each run below 65521). The same checksum. */
+    for (size_t i = 0; i < raw;) {
+        size_t stop = MIN(raw, i + 5552);
+        for (; i < stop; i++) {
+            a += filtered[i];
+            b += a;
+        }
+        a %= 65521;
+        b %= 65521;
     }
     for (size_t at = 0; at < raw;) {
         size_t n = MIN(raw - at, 65535);
@@ -593,8 +600,11 @@ static bool png_decode(const u8 *data, size_t size, Image *img, bool heap) {
         p += 12 + n;
     }
     int ch = type == 0 ? 1 : type == 2 ? 3 : type == 3 ? 1 : type == 4 ? 2 : type == 6 ? 4 : 0;
-    if (w <= 0 || h <= 0 || w > 16384 || h > 16384 || depth != 8 || !ch || interlace || zn < 6) goto out;
-    size_t row = (size_t)w * ch + 1, line = (size_t)w * ch;
+    /* (2026-12-15) a palette picture of 1, 2 or 4 bits a pixel too (the new art's small ones): rows of packed bytes,
+       filtered byte by byte, unpacked below */
+    bool packed = type == 3 && (depth == 1 || depth == 2 || depth == 4);
+    if (w <= 0 || h <= 0 || w > 16384 || h > 16384 || (depth != 8 && !packed) || !ch || interlace || zn < 6) goto out;
+    size_t line = packed ? ((size_t)w * depth + 7) / 8 : (size_t)w * ch, row = line + 1;
     raw = heap ? malloc(row * h) : arena_alloc(row * h);
     if (!raw) goto out;
     InfQ sq = {z + 2, zn - 2, 0, 0, 0, raw, 0, row * h};
@@ -640,6 +650,17 @@ static bool png_decode(const u8 *data, size_t size, Image *img, bool heap) {
         }
     }
     size_t count = (size_t)w * h;
+    if (packed) {   /* one byte a pixel, as an 8-bit palette picture's */
+        u8 *un = heap ? malloc(count) : arena_alloc(count);
+        if (!un) goto out;
+        for (int y = 0; y < h; y++)
+            for (int x = 0; x < w; x++) {
+                int bit = x * depth;
+                un[(size_t)y * w + x] = (u8)((px[(size_t)y * line + (bit >> 3)] >> (8 - depth - (bit & 7))) & ((1 << depth) - 1));
+            }
+        if (heap) free(px);
+        px = un;
+    }
     rgba = heap ? malloc(count * 4) : arena_alloc(count * 4);
     if (!rgba) goto out;
     {
