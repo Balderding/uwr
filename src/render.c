@@ -1554,7 +1554,7 @@ static void frame_constants(Frame *f) {
     memcpy(c->eye, cam->pos, 12), c->eye[3] = (float)g_hold_frame;
     /* the light's size for soft shadows; bounced light; how much of the probes' old light they keep */
     c->look[0] = 0.06f, c->look[1] = look->bounce, c->look[2] = reset ? 0.0f : 0.93f, c->look[3] = look->sheen;
-    c->size[0] = (float)rw, c->size[1] = (float)rh, c->size[2] = R.cfg.exposure;
+    c->size[0] = (float)rw, c->size[1] = (float)rh, c->size[2] = R.cfg.exposure, c->size[3] = 0;
     float gamma = look->gamma > 0.1f ? look->gamma : 1.0f;
     c->post[0] = 1.0f / R.cfg.exposure, c->post[1] = 1.0f, c->post[2] = 1.0f / (2.2f * gamma), c->post[3] = (float)R.ui_s;
     hdr_follow();   /* HDR output (render_set_hdr): the swap chain's format follows the setting and the monitor */
@@ -1844,7 +1844,7 @@ static void frame_upscale(Frame *f) {
                 if (nr) show = SLOT_NR, R.nr_frames_ok++, c->post[1] = R.cfg.nr_saturation;
                 else R.nr_frames_failed++;
             }
-        }
+        } else c->size[3] = 1;   /* (the scene itself is shown: present.hlsl scales it up) */
         /* NGX changes the bound heaps and root state */
         ID3D12GraphicsCommandList_SetDescriptorHeaps(R.cl, 1, f->heaps);
         ID3D12GraphicsCommandList_SetGraphicsRootSignature(R.cl, R.root);

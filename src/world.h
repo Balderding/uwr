@@ -16,7 +16,7 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
 extern int world_glow_things;   /* 1: a glowing rock and an orb are drawn glowing (uwview.c, the Esc row Glowing stones) */
 /* (2026-12-06) items lying about as 3D meshes: world_items_3d 1 (the Esc row World items 3D, Off by default) draws
    item k from world_items_dir\NNN.obj (data\models3d\objects) in place of its card, where there is one */
-extern int world_items_3d;
+extern int world_items_3d; /* 0 sprite, 1 mesh, 2 baked voxel surface (NNN_vox.obj) */
 extern float world_items_3d_size;   /* their size: 1 = a unit a pixel of the 32 x 32 picture; 1.7 by default (MCP's review: as long as the card) */
 extern char world_items_dir[600];
 int world_item_mesh_any(void);   /* 1 when any item (0-0x13F) has a mesh */

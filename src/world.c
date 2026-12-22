@@ -36,9 +36,9 @@ typedef struct {
 } ItemMesh;
 /* [0]: the flat mesh NNN.obj, [1]: (2026-12-09) the textured one NNN_tex.obj (the male pictures), [2]: (MCP) the
    female pictures' own NNN_tex_f.obj (the female doll's outline differs too much to share one mesh) */
-static ItemMesh *item_mesh[3][0x140];
-static signed char item_mesh_tried[3][0x140];
-static time_t item_mesh_mtime[3][0x140], item_mesh_checked[3][0x140];   /* (a file replaced: that item read again) */
+static ItemMesh *item_mesh[4][0x140];
+static signed char item_mesh_tried[4][0x140];
+static time_t item_mesh_mtime[4][0x140], item_mesh_checked[4][0x140];   /* (a file replaced: that item read again) */
 #define ITEM_MESH_MAX_TRI 4096
 static void item_mesh_free(ItemMesh *im)
 {
@@ -46,7 +46,7 @@ static void item_mesh_free(ItemMesh *im)
 }
 static void item_mesh_path(char *path, size_t n, int k, int tex)
 {
-    snprintf(path, n, tex == 2 ? "%s/%03d_tex_f.obj" : tex ? "%s/%03d_tex.obj" : "%s/%03d.obj", world_items_dir, k);
+    snprintf(path, n, tex == 3 ? "%s/%03d_vox.obj" : tex == 2 ? "%s/%03d_tex_f.obj" : tex ? "%s/%03d_tex.obj" : "%s/%03d.obj", world_items_dir, k);
 }
 static ItemMesh *item_mesh_read(int k, int tex)
 {
@@ -63,6 +63,7 @@ static ItemMesh *item_mesh_read(int k, int tex)
         struct stat st;
         item_mesh_mtime[tex][k] = stat(path, &st) ? 0 : st.st_mtime;
     }
+    if (tex == 3) tex = 0;  /* baked voxel surfaces use palette colours, never plate UVs */
     im = calloc(1, sizeof *im);
     if (!im) { fclose(f); return NULL; }
     im->p = malloc(sizeof *im->p * ITEM_MESH_MAX_TRI), im->c = malloc(sizeof *im->c * ITEM_MESH_MAX_TRI);
@@ -178,12 +179,12 @@ static ItemMesh *item_mesh_get(int k, int tex)
     if (!item_mesh_tried[tex][k]) item_mesh_tried[tex][k] = 1, item_mesh[tex][k] = item_mesh_read(k, tex), item_mesh_checked[tex][k] = now;
     return item_mesh[tex][k];
 }
-static ItemMesh *item_mesh_of(int k) { return item_mesh_get(k, 0); }
+static ItemMesh *item_mesh_of(int k) { return item_mesh_get(k, world_items_3d == 2 ? 3 : 0); }
 int world_item_mesh_any(void)
 {
     for (int k = 0; k < 0x140; k++)
         if (item_mesh_of(k)) return 1;
-    return world_item_tex_any();
+    return world_items_3d != 2 && world_item_tex_any();
 }
 int world_item_tex_any(void)
 {
@@ -234,7 +235,7 @@ static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const fl
     int ti = itex_index(k);
     float rect[4] = {0, 0, 0, 0};
     int sx = 0;
-    if (world_items_tex && m && ti >= 0 &&   /* (each sex on its own: a female with no _f_ set never borrows the male's, nor back) */
+    if (world_items_3d != 2 && world_items_tex && m && ti >= 0 &&   /* (each sex on its own: a female with no _f_ set never borrows the male's, nor back) */
         (world_player_female ? m->itex_ok[ti][1] && (im = item_mesh_get(k, 2)) != NULL && (sx = 1)
                              : m->itex_ok[ti][0] && (im = item_mesh_get(k, 1)) != NULL)) {
         int c = (quality >> 4) & 3;
@@ -244,7 +245,7 @@ static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const fl
         /* (2026-12-13, MCP prototype) the Esc row 3D item textures on: an item whose NNN.obj has a vt on every corner and
            whose own picture is in m's atlas (level.c level_item_ptex; never the plate set's 5) drawn with it, lit as the
            plate set's; Off, or either missing: its colours exactly as before */
-        if (world_items_ptex && m && im && im->uv && m->ptex_ok[k])
+        if (world_items_3d != 2 && world_items_ptex && m && im && im->uv && m->ptex_ok[k])
             rect[0] = m->ptex_x[k], rect[1] = m->ptex_y[k], rect[2] = m->ptex_w[k], rect[3] = m->ptex_h[k];
     }
     const float s = SPRITE_SCALE * 0.5f * world_items_3d_size, lift = 0.002f;

@@ -23,7 +23,7 @@ typedef struct {
     float eye[4], right[4], up[4], sim[4], torch[4], torchc[4], misc[4];
 } RpConst;
 typedef struct { float pos[3], uv[2], col[4], seed; } DVert;   /* 40 bytes */
-typedef struct { float pos[3], size, yaw, col[3], seed; double born; } Decal;
+typedef struct { float pos[3], slope[2], size, yaw, col[3], seed; double born; } Decal;   /* slope: the floor's rise a tile along x and z */
 
 static struct {
     VkDescriptorPool pool;
@@ -275,7 +275,7 @@ static bool vfx_decals_start(void)
     return true;
 }
 
-void render_decals_add(float x, float y, float z, int kind, float size, float yaw, const float rgb[3])
+void render_decals_add(float x, float y, float z, const float slope[2], int kind, float size, float yaw, const float rgb[3])
 {
     gpu_idle();
     static const float COL[RD_KINDS][3] = {{0.40f, 0.04f, 0.03f}, {0.22f, 0.19f, 0.16f}, {0.75f, 0.88f, 1.0f}, {0.45f, 0.75f, 0.12f}};
@@ -283,6 +283,7 @@ void render_decals_add(float x, float y, float z, int kind, float size, float ya
     F.dhead = (F.dhead + 1) % RD_MAX;
     if (F.n < RD_MAX) F.n++;
     d->pos[0] = x, d->pos[1] = y, d->pos[2] = z, d->size = size, d->yaw = yaw;
+    d->slope[0] = slope ? slope[0] : 0, d->slope[1] = slope ? slope[1] : 0;
     memcpy(d->col, rgb ? rgb : COL[kind < 0 || kind >= RD_KINDS ? 0 : kind], 12);
     d->seed = (float)((F.dhead * 2654435761u) % 1000u) / 1000.0f;
     d->born = (double)rv_ticks() / 1000.0;
@@ -309,7 +310,8 @@ static void vfx_decals_frame(const float vp[16])
         for (int k = 0; k < 6; k++) {
             DVert *v = &out[nv++];
             float u = CU[k] * 2 - 1, w = CV[k] * 2 - 1;
-            v->pos[0] = d->pos[0] + u * c - w * sn, v->pos[1] = d->pos[1] + 0.006f, v->pos[2] = d->pos[2] + u * sn + w * c;
+            float dx = u * c - w * sn, dz = u * sn + w * c;   /* (on a slope: laid along it, not level) */
+            v->pos[0] = d->pos[0] + dx, v->pos[1] = d->pos[1] + dx * d->slope[0] + dz * d->slope[1] + 0.006f, v->pos[2] = d->pos[2] + dz;
             v->uv[0] = CU[k], v->uv[1] = CV[k];
             memcpy(v->col, d->col, 12), v->col[3] = 0.85f * a;
             v->seed = d->seed;

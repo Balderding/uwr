@@ -928,16 +928,21 @@ static void mt_collect(int w)
     if (w == 0) MT.ear_job = 0, memset(MT.ear_hist, 0, sizeof MT.ear_hist);   /* (the listener's own effect: applied) */
     MT.handed[w] = 0;
 }
-/* the workers ended and their mixers and buffers freed (release_all, before the effects they apply) */
-static void mt_stop(void)
+/* the workers ended and their mixers and buffers freed (release_all, before the effects they apply). 0 when one has
+   not ended in ms (2026-12-22): then nothing is freed or cleared, as it still uses all of it; to be called again */
+static int mt_stop(DWORD ms)
 {
+    int left = 0;
     InterlockedExchange(&MT.quit, 1);
-    for (int w = 0; w < MT_MAX; w++) {
-        if (MT.th[w]) {
-            SetEvent(MT.go[w]);
-            if (WaitForSingleObject(MT.th[w], 5000) != WAIT_OBJECT_0) RLOG_W("steam", "echoes on more cores: worker %d did not end in 5 s", w);
-            CloseHandle(MT.th[w]);
+    for (int w = 0; w < MT_MAX; w++) if (MT.th[w]) SetEvent(MT.go[w]);
+    for (int w = 0; w < MT_MAX; w++)
+        if (MT.th[w] && WaitForSingleObject(MT.th[w], ms) != WAIT_OBJECT_0) {
+            RLOG_W("steam", "echoes on more cores: worker %d did not end in %u ms", w, (unsigned)ms);
+            left++;
         }
+    if (left) return 0;
+    for (int w = 0; w < MT_MAX; w++) {
+        if (MT.th[w]) CloseHandle(MT.th[w]);
         if (MT.go[w]) CloseHandle(MT.go[w]);
         if (MT.done[w]) CloseHandle(MT.done[w]);
         if (MT.mixer[w]) p_iplReflectionMixerRelease(&MT.mixer[w]);
@@ -953,6 +958,7 @@ static void mt_stop(void)
                MT.n, MT.blocks, MT.drops, tot / (double)MT.n / (double)MT.blocks, worst);
     }
     memset(&MT, 0, sizeof MT);
+    return 1;
 }
 /* the workers for this start (uwst_init, Steam Audio made): 2 (UWPORT_ECHO_THREADS=N the checks'), never more than the
    cores less 2; none with the row Off or when anything fails (then one thread, as before, and a warning) */
@@ -995,7 +1001,7 @@ static void mt_start(const IPLAudioSettings *au, IPLReflectionEffectSettings *rs
     }
     if (why) {
         RLOG_W("steam", "echoes on more cores: %s; the echoes on one thread, as before", why);
-        mt_stop();
+        mt_stop(INFINITE);   /* (given no work yet: they end at once) */
         MT.asked = (int)mt_want;
         return;
     }
@@ -1003,10 +1009,14 @@ static void mt_start(const IPLAudioSettings *au, IPLReflectionEffectSettings *rs
     MT.mp.type = IPL_REFLECTIONEFFECTTYPE_CONVOLUTION, MT.mp.numChannels = S.nch, MT.mp.irSize = S.irsize;
     RLOG_I("steam", "echoes on more cores: %d worker threads (%d cores), slot i on worker i %% %d", n, cores, n);
 }
+static int st_stuck;   /* (2026-12-22) an echo worker had not ended at the last stop: Steam Audio's parts are still there */
 static void release_all(void)
 {
     if (S.ctx) bake_stop();
-    mt_stop();   /* (Echoes on more cores: the workers ended before the effects they apply go) */
+    /* (Echoes on more cores: the workers ended before the effects they apply go; one that has not ended still applies
+       them, so then all is kept: freed at the next start or stop, or by the process's end) */
+    st_stuck = !mt_stop(5000);
+    if (st_stuck) { S.on = 0; return; }
     for (int i = 0; i < UWST_VOICES; i++) {
         if (S.v[i].dfx) p_iplDirectEffectRelease(&S.v[i].dfx);
         if (S.v[i].bfx) p_iplBinauralEffectRelease(&S.v[i].bfx);
@@ -1080,6 +1090,13 @@ int uwst_init(const char *bindir, int rate)
     IPLReflectionEffectSettings rs;
     IPLAmbisonicsDecodeEffectSettings ds;
     if (S.on) return 1;
+    if (st_stuck) {   /* (the last stop's parts, freed now that its worker has ended) */
+        release_all();
+        if (st_stuck) {
+            fprintf(stderr, "fx: acoustics high off (an echo worker of the last start has not ended)\n");
+            return 0;
+        }
+    }
     if (!S.dll) {
         snprintf(p, sizeof p, "%s" UWOS_SEP UWOS_LIB_PHONON, bindir ? bindir : ".");
         if (!uwos_lib_findable(p) || !(S.dll = LoadLibraryExA(p, NULL, LOAD_WITH_ALTERED_SEARCH_PATH))) {

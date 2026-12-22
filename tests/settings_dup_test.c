@@ -1,11 +1,14 @@
 /* settings_dup_test.c (2026-12-04, w1fix): port\win32\setfile.h, the settings.txt writers' line put in place. A key
    written twice (or three times) in the file is kept once, at its first place, with the new value; every other line
    stays as it was, in order; a key not there is added at the end; no file: the key alone.
-     clang -O1 -o settings_dup_test.exe tests\settings_dup_test.c        (no arguments; scratch in the temp folder)
+     clang -O1 -o settings_dup_test.exe tests\settings_dup_test.c        (no arguments; scratch in the current folder)
    Exit code: the failures. */
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#ifdef _WIN32
+#include <windows.h>
+#endif
 #include "../port/win32/setfile.h"
 
 static int fails;
@@ -29,6 +32,21 @@ static size_t put(const char *text, const char *key, const char *value, char *ou
     if (f) fclose(f);
     out[n] = 0;
     return n;
+}
+
+static const char *whole(const char *p, char *out, size_t cap)
+{
+    FILE *f = fopen(p, "r");
+    size_t n = f ? fread(out, 1, cap - 1, f) : 0;
+    if (f) fclose(f);
+    out[n] = 0;
+    return out;
+}
+static int there(const char *p)
+{
+    FILE *f = fopen(p, "r");
+    if (f) fclose(f);
+    return f != NULL;
 }
 
 int main(void)
@@ -59,6 +77,37 @@ int main(void)
         put(big, "fov", "90", out, 8 * 1024, &cut);
         size_t l = strlen(out);
         check("a file too long: cut, still ends with the key's line", cut && l < 8 * 1024 && l >= 7 && !strcmp(out + l - 7, "fov 90\n"));
+    }
+    /* (2026-12-22) setfile_save: the file itself, in the current folder */
+    {
+        const char *p = "settings_dup_test.txt", *tmp = "settings_dup_test.txt.tmp", *bad;
+        FILE *h;
+        remove(p), remove(tmp);
+        bad = setfile_save(p, "fov", "90", &cut);
+        check("save: no file yet, made with the key", !bad && !strcmp(whole(p, out, sizeof out), "fov 90\n"));
+        bad = setfile_save(p, "vsync", "1", &cut);
+        check("save: a second key beside the first", !bad && !strcmp(whole(p, out, sizeof out), "fov 90\nvsync 1\n"));
+        check("save: no .tmp left", !there(tmp));
+        h = fopen(p, "r");   /* (open elsewhere: Windows refuses to replace it, so it is written in place) */
+        bad = setfile_save(p, "fov", "100", &cut);
+        if (h) fclose(h);
+        check("save: a file open elsewhere is still written", !bad && !strcmp(whole(p, out, sizeof out), "fov 100\nvsync 1\n") && !there(tmp));
+#ifdef _WIN32
+        {   /* locked against reading: left as it is (before, it was written again with the one key) */
+            HANDLE l = CreateFileA(p, GENERIC_READ, FILE_SHARE_WRITE, NULL, OPEN_EXISTING, 0, NULL);
+            bad = setfile_save(p, "gamma", "2", &cut);
+            CloseHandle(l);
+            check("save: an unreadable file is refused", l != INVALID_HANDLE_VALUE && bad && !strcmp(bad, "read"));
+            check("save: ... and keeps every setting", !strcmp(whole(p, out, sizeof out), "fov 100\nvsync 1\n") && !there(tmp));
+        }
+        {   /* read-only: not kept, said, and whole */
+            SetFileAttributesA(p, FILE_ATTRIBUTE_READONLY);
+            bad = setfile_save(p, "gamma", "2", &cut);
+            SetFileAttributesA(p, FILE_ATTRIBUTE_NORMAL);
+            check("save: a read-only file is refused and keeps every setting", bad && !strcmp(whole(p, out, sizeof out), "fov 100\nvsync 1\n"));
+        }
+#endif
+        remove(p), remove(tmp);
     }
     printf("%s\n", fails ? "settings_dup_test: FAILED" : "settings_dup_test: all passed");
     return fails;

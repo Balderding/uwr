@@ -19,7 +19,7 @@
 #define SLOTS 6
 static struct {
     volatile LONG active;            /* recording: frames wanted */
-    int w, h;
+    int w, h, bw, bh;                /* the video's size; the slots' */
     LONGLONG start, freq, end;        /* QueryPerformanceCounter ticks */
     IMFSinkWriter *wr;
     DWORD stream;
@@ -136,17 +136,31 @@ bool uwrec_start(const char *dir, int w, int h, int seconds)
     if (Rc.active || Rc.thread) return false;
     CoInitializeEx(NULL, COINIT_MULTITHREADED);
     if (FAILED(MFStartup(MF_VERSION, MFSTARTUP_LITE))) return false;
+    if (w != Rc.bw || h != Rc.bh) {   /* (the pictures' slots of an earlier video of another size) */
+        for (int k = 0; k < SLOTS; k++) free(Rc.buf[k]), Rc.buf[k] = NULL;
+        Rc.bw = w, Rc.bh = h;
+    }
+    for (int k = 0; k < SLOTS; k++)
+        if (!Rc.buf[k] && !(Rc.buf[k] = malloc((size_t)w * h * 4))) {
+            fprintf(stderr, "uwview: video: no memory for the pictures (%dx%d)\n", w, h);
+            MFShutdown();
+            return false;
+        }
     if (!rec_open(dir, w, h)) { MFShutdown(); return false; }
     Rc.w = w, Rc.h = h, Rc.put = Rc.get = 0, Rc.frames = Rc.dropped = 0, Rc.last_ts = 0, Rc.stop = 0;
-    for (int k = 0; k < SLOTS; k++) {
-        if (!Rc.buf[k]) Rc.buf[k] = malloc((size_t)w * h * 4);
-        Rc.full[k] = 0;
-    }
+    for (int k = 0; k < SLOTS; k++) Rc.full[k] = 0;
     LARGE_INTEGER f, c;
     QueryPerformanceFrequency(&f), QueryPerformanceCounter(&c);
     Rc.freq = f.QuadPart, Rc.start = c.QuadPart, Rc.end = c.QuadPart + f.QuadPart * seconds;
     Rc.wake = CreateEventA(NULL, FALSE, FALSE, NULL);
-    Rc.thread = CreateThread(NULL, 0, rec_worker, NULL, 0, NULL);
+    if (Rc.wake) Rc.thread = CreateThread(NULL, 0, rec_worker, NULL, 0, NULL);
+    if (!Rc.thread) {   /* (2026-12-22) no worker: nothing would encode the frames or close the file */
+        fprintf(stderr, "uwview: video: no %s (error %lu)\n", Rc.wake ? "thread" : "event", (unsigned long)GetLastError());
+        if (Rc.wake) CloseHandle(Rc.wake), Rc.wake = NULL;
+        IMFSinkWriter_Release(Rc.wr), Rc.wr = NULL;
+        MFShutdown();
+        return false;
+    }
     InterlockedExchange(&Rc.active, 1);
     fprintf(stderr, "uwview: recording %d seconds to %s\n", seconds, Rc.path);
     return true;
@@ -225,7 +239,14 @@ void uwrec_shutdown(void)
 {
     if (Rc.active) rec_finish();
     if (Rc.thread) {
-        WaitForSingleObject(Rc.thread, 10000);
+        if (WaitForSingleObject(Rc.thread, 10000) != WAIT_OBJECT_0) {
+            /* (2026-12-22) still closing the file: this DLL is kept loaded (its code runs in that thread) and what the
+               thread uses is left to it */
+            HMODULE me;
+            GetModuleHandleExA(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN, (LPCSTR)(void *)rec_worker, &me);
+            fprintf(stderr, "uwview: video %s: not closed after 10 s, left to finish by itself\n", Rc.path);
+            return;
+        }
         CloseHandle(Rc.thread), CloseHandle(Rc.wake), Rc.thread = NULL;
     }
 }

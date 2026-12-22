@@ -183,6 +183,17 @@ float level_floor_y(const Level *lv, float x, float z) {
     }
     return h * STEP;
 }
+void level_floor_slope(const Level *lv, float x, float z, float out[2]) {
+    const Tile *t = tile_at(lv, (int)floorf(x), (int)floorf(z));
+    out[0] = out[1] = 0;
+    if (!t) return;
+    switch (t->type) {
+    case T_SLOPE_N: out[1] = STEP; break;
+    case T_SLOPE_S: out[1] = -STEP; break;
+    case T_SLOPE_E: out[0] = STEP; break;
+    case T_SLOPE_W: out[0] = -STEP; break;
+    }
+}
 
 /* --- building the triangles -------------------------------------------------------------------- */
 typedef struct {
@@ -386,7 +397,8 @@ static void clip_half(const Poly *in, float a, float b, float c, Poly *out) {
 
 /* the face as triangles: its texture's relief mesh repeated over it, cut to its outline, raised along its
  * normal by the heights (eased to the base within TAPER texels of its tapered edges); flat when no relief */
-static int g_stamp_key[1 << 15], g_stamp_val[1 << 15], g_stamp_gen[1 << 15], g_gen;
+static u32 g_stamp_key[1 << 15];
+static int g_stamp_val[1 << 15], g_stamp_gen[1 << 15], g_gen;
 static void emit_face(Build *b, const Face *f, const Relief *r) {
     if (!r || !r->nt) { /* flat */
         int i[4];
@@ -467,7 +479,7 @@ static void emit_face(Build *b, const Face *f, const Relief *r) {
                         u32 hsh = ((u32)ku * 73856093u ^ (u32)kv * 19349663u) & ((1 << 15) - 1);
                         int found = -1;
                         while (g_stamp_gen[hsh] == g_gen) {
-                            if (g_stamp_key[hsh] == (ku * 65599 ^ kv) && b->v[g_stamp_val[hsh]].uv[0] == u) {
+                            if (g_stamp_key[hsh] == ((u32)ku * 65599u ^ (u32)kv) && b->v[g_stamp_val[hsh]].uv[0] == u) {
                                 found = g_stamp_val[hsh];
                                 break;
                             }
@@ -488,7 +500,7 @@ static void emit_face(Build *b, const Face *f, const Relief *r) {
                                 pos[c3] = f->p[0][c3] + A[c3] * (u - f->uv[0][0]) + B[c3] * (v - f->uv[0][1]) + f->nrm[c3] * h * depth * ease;
                             found = add_vertex(b, pos, uv, f->rect, f->nrm);
                             if (found < 0) return;
-                            g_stamp_gen[hsh] = g_gen, g_stamp_key[hsh] = ku * 65599 ^ kv, g_stamp_val[hsh] = found;
+                            g_stamp_gen[hsh] = g_gen, g_stamp_key[hsh] = (u32)ku * 65599u ^ (u32)kv, g_stamp_val[hsh] = found;
                         }
                         id[k] = found;
                     }
@@ -664,6 +676,7 @@ static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, i
 /* the textures' relief meshes as geometry (uw.exe); off: the original's flat faces, the normal maps alone */
 bool level_relief = true;
 u8 level_new_sprite[512];
+int level_items_hd;
 int level_newart;   /* (2026-12-15) 0 off, 2-4: see level.h */
 extern int world_items_ptex;   /* (world.c) the Esc row 3D item textures */
 extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the items' own 3D meshes and their pictures) */
@@ -1075,24 +1088,27 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
          * twice the detail (sprite_div 2: world.h's sprite_unit draws it at half a pixel's size). It has no relief
          * maps of its own: flat, as any picture without them */
         bool ours = false;
-        if (level_newart >= 2 && level_newart <= 4) {   /* (2026-12-15) the new art, exactly level_newart x the original's */
+        for (int hd = level_items_hd; hd >= 0; --hd) {
             Image o;
-            int d = level_newart;
+            int d = hd ? 8 : level_newart;
+            if (!hd && (d < 2 || d > 4)) break;
             snprintf(path, sizeof path, "%s\\newart\\%dx\\objects\\%03d.png", data_dir, d, k);
             if (png_exists(path) && png_read(path, &img)) {
                 char opath[600];
                 snprintf(opath, sizeof opath, "%s\\sprites\\objects\\%03d.png", data_dir, k);
-                if (png_read(opath, &o) && img.w == o.w * d && img.h == o.h * d && na_cell(m, k, img.w, img.h, &na_x, &na_y, &na_h)) {
+                if ((!hd || (img.w == 128 && img.h == 128)) && png_read(opath, &o) && img.w == o.w * d && img.h == o.h * d && na_cell(m, k, img.w, img.h, &na_x, &na_y, &na_h)) {
                     int x0 = m->sprite_x[k], y0 = m->sprite_y[k];
                     for (int y = 0; y < img.h; y++) memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
                     m->sprite_w[k] = (u8)img.w, m->sprite_h[k] = (u8)img.h, m->sprite_div[k] = (u8)d;
                     na_n++;
-                    arena_reset(mark);
-                    continue;
+                    ours = true;
+                    break;
                 }
                 na_skip++;
             }
+            arena_reset(mark);
         }
+        if (ours) { arena_reset(mark); continue; }
         /* (2026-12-06) level_new_sprite 2: the 3D-made one (data\newsprites3d) first, then the redrawn one */
         for (int f = level_new_sprite[k] == 2 ? 0 : 1; level_new_sprite[k] && f < 2 && !ours; f++) {
             snprintf(path, sizeof path, "%s\\%s\\objects\\%03d.png", data_dir, f ? "newsprites" : "newsprites3d", k);

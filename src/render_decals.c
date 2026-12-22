@@ -1,5 +1,5 @@
 /* render_decals.c: the decals (the effects plan's Task 4; src\shaders\decal.hlsl): marks lying on the floor, a ring of
- * RD_MAX a level (the oldest replaced), each a square a hair above the floor turned by its yaw, drawn after the level
+ * RD_MAX a level (the oldest replaced), each a square a hair above the floor (along it on a slope) turned by its yaw, drawn after the level
  * and its pictures, depth-tested, no depth written, multiplying the floor's colour. They are presentation only: not
  * saved (a load shows a clean floor: uwview.c clears them on a level change and on a jump of the eye), never read by
  * the game. Off (fx_decals 0): none drawn. Walls get none (a blow's mark on a wall is left to the game's own spark). */
@@ -17,7 +17,7 @@
 
 #define RD_MAX 512
 typedef struct { float pos[3], uv[2], col[4], seed; } DVert;   /* 40 bytes */
-typedef struct { float pos[3], size, yaw, col[3], seed; double born; } Decal;
+typedef struct { float pos[3], slope[2], size, yaw, col[3], seed; double born; } Decal;   /* slope: the floor's rise a tile along x and z */
 
 static struct {
     bool ok;
@@ -93,13 +93,14 @@ bool rfx_decals_init(void *devp)
     return true;
 }
 
-void render_decals_add(float x, float y, float z, int kind, float size, float yaw, const float rgb[3])
+void render_decals_add(float x, float y, float z, const float slope[2], int kind, float size, float yaw, const float rgb[3])
 {
     static const float COL[RD_KINDS][3] = {{0.40f, 0.04f, 0.03f}, {0.22f, 0.19f, 0.16f}, {0.75f, 0.88f, 1.0f}, {0.45f, 0.75f, 0.12f}};
     Decal *d = &D.d[D.head];
     D.head = (D.head + 1) % RD_MAX;
     if (D.n < RD_MAX) D.n++;
     d->pos[0] = x, d->pos[1] = y, d->pos[2] = z, d->size = size, d->yaw = yaw;
+    d->slope[0] = slope ? slope[0] : 0, d->slope[1] = slope ? slope[1] : 0;
     memcpy(d->col, rgb ? rgb : COL[kind < 0 || kind >= RD_KINDS ? 0 : kind], 12);
     d->seed = (float)((D.head * 2654435761u) % 1000u) / 1000.0f;
     d->born = (double)GetTickCount64() / 1000.0;
@@ -124,7 +125,8 @@ void rfx_decals_draw(void *clp, const float vp[16], size_t rtv_ptr, size_t dsv_p
         for (int k = 0; k < 6; k++) {
             DVert *v = &D.vp[nv++];
             float u = CU[k] * 2 - 1, w = CV[k] * 2 - 1;
-            v->pos[0] = d->pos[0] + u * c - w * sn, v->pos[1] = d->pos[1] + 0.006f, v->pos[2] = d->pos[2] + u * sn + w * c;
+            float dx = u * c - w * sn, dz = u * sn + w * c;   /* (on a slope: laid along it, not level) */
+            v->pos[0] = d->pos[0] + dx, v->pos[1] = d->pos[1] + dx * d->slope[0] + dz * d->slope[1] + 0.006f, v->pos[2] = d->pos[2] + dz;
             v->uv[0] = CU[k], v->uv[1] = CV[k];
             memcpy(v->col, d->col, 12), v->col[3] = 0.85f * a;
             v->seed = d->seed;

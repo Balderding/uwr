@@ -1912,29 +1912,19 @@ static void dials_load(void)
    renderer does for its own rows (src\uwview.c settings_save) */
 static void fx_setting_save(const char *key, int value)
 {
-    static char out[64 * 1024];
     char data[UWF_PATH], p[UWF_PATH + 32], v[16];
-    const char *e = getenv("UWVIEW_SETTINGS");
-    size_t n;
+    const char *e = getenv("UWVIEW_SETTINGS"), *bad;
     int cut;
-    FILE *f;
     if (!plat_base_dir()) return;
     uwf_our_data(data, sizeof data);
     snprintf(p, sizeof p, "%s/settings.txt", data);
     if (e && *e) snprintf(p, sizeof p, "%s", e);   /* (2026-12-04, w1fix) a check's own file, never the player's: as
                                                       src\uwview.c settings_save */
-    if ((f = fopen(p, "r")) == NULL && errno != ENOENT)   /* (the file written below then holds this key alone) */
-        RLOG_E("front", "cannot open %s: %s", p, rlog_errno());
     /* (2026-12-04, w1fix: setfile.h) the first line with the key replaced and any later one dropped: the readers take
        the last (uwaudio.c setting_get), so a key written twice kept its old value after every change */
     snprintf(v, sizeof v, "%d", value);
-    n = setfile_put(f, out, sizeof out, key, v, &cut);
-    if (f) fclose(f);
-    if (cut) RLOG_E("front", "%s is too long (over %zu bytes): its rest is dropped", p, sizeof out - 600);
-    if ((f = fopen(p, "w")) != NULL) {
-        if (fwrite(out, 1, n, f) != n) RLOG_E("front", "cannot write %s: %s", p, rlog_errno());
-        if (fclose(f) != 0) RLOG_E("front", "cannot write %s: %s", p, rlog_errno());
-    } else RLOG_E("front", "cannot open %s: %s", p, rlog_errno());
+    if ((bad = setfile_save(p, key, v, &cut)) != NULL) RLOG_E("front", "cannot %s %s: %s (%s not kept)", bad, p, rlog_errno(), key);
+    else if (cut) RLOG_E("front", "%s is too long (over 63 KB): its rest is dropped", p);
 }
 /* a dial's row is shown: its part of the sound runs */
 static int dial_shown(int i)
@@ -2377,8 +2367,8 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     }
     if (list && menu_n < menu_cap - 1 && V.option(1998, 0, v, sizeof v)) {   /* (2026-12-06) items lying as 3D meshes */
         snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMS3D, lab[menu_n] = "World items 3D", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "On: items lying on the floor that have a 3D model are drawn as that model, lying flat. Your pack keeps the pictures. Off: the pictures everywhere. Default Off.";
+        menu_ids[menu_n] = MO_ITEMS3D, lab[menu_n] = "Item style", val[menu_n] = vbuf[menu_n];
+        hint[menu_n] = "Sprites uses your sprite settings. 128px sprites upgrades world and pack pictures. 3D mesh and Voxels change world items only. Missing art uses the usual sprite.";
         menu_n++;
     }
     if (list && menu_n < menu_cap - 1 && V.option(1997, 0, v, sizeof v)) {   /* (2026-12-06) and their size */

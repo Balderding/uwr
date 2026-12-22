@@ -197,7 +197,7 @@ int render_particles_live(void);     /* alive now (from their lives as spawned) 
 /* the decals (render_decals.c): marks on the floor at x, y (the floor's height), z, size tiles across, turned by yaw;
  * rgb their colour (NULL: the kind's); up to 512 a level, the oldest replaced */
 enum { RD_BLOOD, RD_SCORCH, RD_ICE, RD_ACID, RD_KINDS };
-void render_decals_add(float x, float y, float z, int kind, float size, float yaw, const float rgb[3]);
+void render_decals_add(float x, float y, float z, const float slope[2], int kind, float size, float yaw, const float rgb[3]);
 void render_decals_clear(void);
 int render_decals_count(void);
 /* the water (fx_water: the scene's shader): a splash's ring at x, z (tiles), strength 1 a splash */

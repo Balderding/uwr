@@ -253,6 +253,7 @@ const Pic *ui_item_pic_ours(int item) {
     }
     return NULL;
 }
+int ui_items_hd;
 int ui_newart;   /* (2026-12-15) as level_newart: 0 off, 2-4 the new art at that many times the detail */
 /* (2026-12-15) the item's new art picture (data\newart\<k>x\objects), exactly ui_newart x the original's; 0 when none */
 static const Pic *ui_item_pic_newart(int item) {
@@ -265,6 +266,14 @@ static const Pic *ui_item_pic_newart(int item) {
 /* the picture of an item: the new art's (*div its scale) when switched on and there; ours (*div 2 when above 16) if
    there is one, else the original */
 const Pic *ui_item_pic(int item, int *div) {
+    if (ui_items_hd && item >= 0 && item < 512) {
+        const Pic *p = ui_pic("newart\\8x\\objects", item);
+        const Pic *o = p ? ui_pic("sprites\\objects", item) : NULL;
+        if (o && o->w == 16 && o->h == 16 && p->w == 128 && p->h == 128) {
+            if (div) *div = 8;
+            return p;
+        }
+    }
     const Pic *na = ui_item_pic_newart(item);
     if (na) {
         if (div) *div = ui_newart;

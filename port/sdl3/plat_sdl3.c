@@ -282,7 +282,7 @@ static int big_w, big_h;
 static void big_window_size(void)
 {
     char path[1024];
-    const char *e = getenv("UWPORT_SIZE"), *base = plat_base_dir(), *gdi = getenv("UWPORT_GDI");
+    const char *e = getenv("UWPORT_SIZE"), *base = plat_base_dir(), *gdi = getenv("EXHUME_TEST_CHEATS") ? getenv("UWPORT_GDI") : NULL;   /* (a check's only, as plat_win32.c) */
     SDL_Rect wa;
     SDL_PathInfo info;
     int w = 1920, h = 1080, fw = 16, fh = TITLE_ALLOW - 1;   /* (Win32's overlapped window's frame at 100%: 16 x 39) */
@@ -639,6 +639,16 @@ static void term_start(const char *path, int out)
     if ((th = SDL_CreateThread(term_thread, "terminal", NULL)) != NULL) SDL_DetachThread(th);
     else RLOG_W("sdl3", "cannot start the terminal copy thread: %s", SDL_GetError());
 }
+#endif
+#ifdef _WIN32
+/* Quick quit (uwfront.c, Windows only): as plat_win32.c's. Registered last, so run first at exit: our output written
+   out, then the process ends with the game's exit code and nothing else's teardown runs */
+static void quick_end(void)
+{
+    fflush(stdout), fflush(stderr);
+    TerminateProcess(GetCurrentProcess(), (UINT)game_status);
+}
+void uwp_quick_end(void) { atexit(quick_end); }
 #endif
 /* Moves stderr and stdout into home/logs/uwr.log (rotating a log past 5 MB to uwr.1.log) unless they already go to a
    file or pipe, or this is a hidden run. Lines before the move go to the terminal; if freopen itself fails nothing can

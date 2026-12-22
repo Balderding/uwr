@@ -7,7 +7,7 @@ cbuffer C : register(b0) {
     float4 eye;         // xyz; w = frame number
     float4 look;        // x = light size (soft shadows), y = bounce light strength, z = probe blend (0..1),
                         // w = the stone's sheen (a soft highlight that follows the normal maps; 0 none)
-    float4 size;        // render w, h; z = exposure
+    float4 size;        // render w, h; z = exposure; w > 0: DLSS failed this frame, the present pass scales the scene up itself
     float4 post;        // x = 1 / exposure, y = colour given back after DLSS 5, z = 1 / (2.2 gamma), w = UI scale
     float4 lpos[16];    // the orbs drawn this frame (placed lights near the camera): position + range
     float4 lcol[16];    // their colour x intensity
