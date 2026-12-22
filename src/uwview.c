@@ -52,6 +52,13 @@
 /* the effects' passes this DLL has (render.c runs each only while its setting is on) */
 static const RenderFxPasses fx_passes = {rfx_particles_init, rfx_particles_frame, rfx_particles_draw, rfx_decals_init, rfx_decals_draw};
 
+/* Saved values 0 and 1 retain their original meanings. */
+static void item_style_set(int style) {
+    world_items_3d = style == 1 || style == 2 ? style : 0;
+    level_items_hd = ui_items_hd = style == 3;
+}
+static int item_style_get(void) { return level_items_hd ? 3 : world_items_3d; }
+
 static bool started;
 int uwv_conv_fast_flag = 1;   /* Quick conversation drawing (uwconv_draw.c reads it; settings.txt conv_fast) */
 static void uwv_conv_fast(int on) { uwv_conv_fast_flag = on != 0; }
@@ -186,7 +193,7 @@ static void read_settings(const char *path)
             int k = atoi(key + 11);
             if (k >= 0 && k < 512) level_new_sprite[k] = ui_new_sprite[k] = (int)v != 0;
         }
-        else if (!strcmp(key, "world_items_3d")) world_items_3d = (int)v != 0;   /* (2026-12-06) items lying as 3D meshes */
+        else if (!strcmp(key, "world_items_3d")) item_style_set((int)v);   /* (2026-12-06) items lying as 3D meshes */
         else if (!strcmp(key, "world_items_3d_size")) world_items_3d_size = v < 1.0f ? 1.0f : v > 2.5f ? 2.5f : v;   /* and their size */
         else if (!strcmp(key, "world_items_3d_phys")) world_items_3d_phys = (int)v != 0;   /* and their physics */
         else if (!strcmp(key, "world_items_tex")) world_items_tex = (int)v != 0;   /* (2026-12-09) the plate set textured */
@@ -3133,22 +3140,12 @@ static void settings_save(const char *key, const char *value)
         const char *e = getenv("UWVIEW_SETTINGS");
         if (e && *e) snprintf(p, sizeof p, "%s", e);
     }
-    static char out[64 * 1024];
     int cut;
-    FILE *f = fopen(p, "r");
-    if (!f && errno != ENOENT) RLOG_E("view", "cannot read %s: %s (it is written again with %s alone)", p, rlog_errno(), key);
     /* (2026-12-04, w1fix: setfile.h) the first line with the key replaced and any later one dropped: the readers take
        the last, so a key written twice kept its old value after every change */
-    size_t n = setfile_put(f, out, sizeof out, key, value, &cut);
-    if (f) fclose(f);
-    if (cut) RLOG_E("view", "%s is over %zu bytes: the rest of it is dropped when it is written again", p, sizeof out - 600);
-    f = fopen(p, "w");
-    if (!f) RLOG_E("view", "cannot open %s to write: %s (%s not kept)", p, rlog_errno(), key);
-    if (f) {
-        bool bad = fwrite(out, 1, n, f) != n;
-        if (fclose(f) != 0) bad = true;
-        if (bad) RLOG_E("view", "cannot write %s: %s (%s not kept)", p, rlog_errno(), key);
-    }
+    const char *bad = setfile_save(p, key, value, &cut);
+    if (bad) RLOG_E("view", "cannot %s %s: %s (%s not kept)", bad, p, rlog_errno(), key);
+    else if (cut) RLOG_E("view", "%s is over 63 KB: the rest of it was dropped when it was written again", p);
 }
 /* The Sprites tab (its own Esc tab, a row only for an object that has a picture of ours): an object picture of ours, data\newsprites\objects\NNN.png (NNN the object, 000-463; up to 32 x 32: twice
  * the original's detail in the same place), each with a row of its own, there only when its file is. settings.txt
@@ -3915,15 +3912,22 @@ UWV_API int uwv_option(int id, int step, char *value, int n)
     int r;
     if (!started) return 0;
     if (id == 1999) return spr_all_option(step, value, n);                       /* the Sprites tab: every picture at once */
-    if (id == 1998) {   /* (2026-12-06) the Sprites tab: World items 3D, there when any item has a mesh */
-        if (!world_item_mesh_any()) return 0;
+    if (id == 1998) {
+        static const char *const names[] = {"Sprites", "3D mesh", "Voxels", "128px sprites"};
+        static const int next[] = {3, 2, 0, 1}, prev[] = {2, 3, 1, 0};
+        int style = item_style_get();
         if (step) {
-            world_items_3d = !world_items_3d;
-            world_items_reset();   /* (review: with the physics on, every item would drop at once; they settle at once) */
-            settings_save("world_items_3d", world_items_3d ? "1" : "0");
-            RLOG_I("view", "world items 3D %s", world_items_3d ? "on" : "off");
+            int old_hd = level_items_hd;
+            char t[8];
+            style = step < 0 ? prev[style] : next[style];
+            item_style_set(style);
+            if (old_hd != level_items_hd) lv_number = 0;
+            world_items_reset();
+            snprintf(t, sizeof t, "%d", style);
+            settings_save("world_items_3d", t);
+            RLOG_I("view", "world item style %s", names[style]);
         }
-        snprintf(value, (size_t)n, "%s", world_items_3d ? "On" : "Off");
+        snprintf(value, (size_t)n, "%s", names[style]);
         return 1;
     }
     if (id == 1996) {   /* (2026-12-06) the Sprites tab: World items 3D physics (falling, tumbling, settling) */
@@ -4388,7 +4392,9 @@ static void gpu_part(const float p[3], const float v[3], float life, float size,
 static void fx_decal(float x, float z, int kind, float size, const float rgb[3], int who)
 {
     if (!lv_number) return;
-    render_decals_add(x, level_floor_y(&lv, x, z), z, kind, size, frand() * 6.2831853f, rgb);
+    float slope[2];
+    level_floor_slope(&lv, x, z, slope);
+    render_decals_add(x, level_floor_y(&lv, x, z), z, slope, kind, size, frand() * 6.2831853f, rgb);
     if (getenv("UWVIEW_FX_LOG")) RLOG_I("view", "decal %d at %.2f %.2f (creature %d), %d in all", kind, x, z, who, render_decals_count());
 }
 static int fx_emitters;    /* the flames giving embers this frame */

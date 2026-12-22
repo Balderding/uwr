@@ -23,8 +23,19 @@ float scene_depth(float2 px) {
     return depth.Load(int3(int2(q), 0));
 }
 
+// the picture at a window pixel. size.w > 0: DLSS was on and failed, so src is the scene at the render size, in the
+// top left of its texture: scaled up here, bilinear (before, it was shown 1:1, small in the corner)
+float3 picture(float2 px) {
+    if (size.w <= 0) return src.Load(int3(px, 0)).rgb;
+    float2 q = clamp(px * size.xy / outp.xy - 0.5, 0, size.xy - 1);
+    int2 a = int2(q), b = min(a + 1, int2(size.xy) - 1);
+    float2 f = q - a;
+    return lerp(lerp(src.Load(int3(a, 0)).rgb, src.Load(int3(b.x, a.y, 0)).rgb, f.x),
+                lerp(src.Load(int3(a.x, b.y, 0)).rgb, src.Load(int3(b, 0)).rgb, f.x), f.y);
+}
+
 float4 ps(float4 pos : SV_Position) : SV_Target {
-    float3 c = max(src.Load(int3(pos.xy, 0)).rgb * post.x, 0);
+    float3 c = max(picture(pos.xy) * post.x, 0);
     float l = lum(c);
     c = max(lerp(l.xxx, c, post.y), 0);
     // a shoulder: up to 0.6 as it is, above it eased toward the brightest the screen shows: white (1) in SDR; in HDR

@@ -479,8 +479,11 @@ static void vol_frame(float dt)
     }
     if (vol_val[P_DOORS] != 0) {   /* a door on the move: a shove along its swing */
         static float last[128];
-        static int last_n = -1;
-        if (last_n != ndoors) { for (int k = 0; k < ndoors; k++) last[k] = doors[k].open; last_n = ndoors; }
+        static int last_n = -1, last_level;   /* (another level's doors: no shove from the change) */
+        if (last_n != ndoors || last_level != lv_number) {
+            for (int k = 0; k < ndoors; k++) last[k] = doors[k].open;
+            last_n = ndoors, last_level = lv_number;
+        }
         for (int k = 0; k < ndoors; k++) {
             float d = (doors[k].open - last[k]) / dt;
             last[k] = doors[k].open;

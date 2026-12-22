@@ -41,6 +41,21 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+- Your settings file is safe: a settings.txt that could not be read for a moment was written again with one line
+  in it, and every other choice was lost. It is now left alone, and a crash while saving keeps the old file.
+- Blood and scorch marks lie along slopes. Half of a mark on a slope used to be buried in it.
+- When DLSS cannot run, the picture still fills the window.
+- The inventory (Tab): rings sit where the game puts them, the empty hand and ring places no longer wipe the
+  gauntlets' fingers, and stack counts look as in the original.
+- Pressing Tab in the first moment of a game no longer leaves the 1992 screen stuck.
+- Shift + right click no longer destroys the thing you hold, and a container dropped where there is no room keeps
+  what is in it.
+- Video recording (Shift+P): changing the video's size between recordings can no longer crash the game.
+- About forty smaller fixes: several possible crashes, mouse movement with fast (1000 Hz) mice, the mouse wheel,
+  quicker level building, and steadier echoes when the game quits.
+- For your own art: the Esc menu's Sprites tab can draw items as larger pictures, 3D models or voxels, and
+  creatures from larger pictures. The tab shows only when redrawn pictures are installed; none are in this package.
+Also new since the first days of December:
 - Calmer fires by default: Flame swell (torches, braziers) is now 0.05 and Campfire swell 0.15 (Esc, Effects).
   A settings file that already has its own values keeps them.
 - The map with the inventory open: opening the map (M) while the inventory was up showed no pointer at all, so

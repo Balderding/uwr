@@ -139,12 +139,14 @@ extern u8 level_new_sprite[512];
  * detail, data\newart\<k>x\objects\NNN.png and data\newart\<k>x\creatures\NN\pP_FFF.png, each exactly k times its
  * original both ways (else the original's). Over every other picture of ours. Presentation only. */
 extern int level_newart;
+extern int level_items_hd; /* prefer 128px object art without changing creature scale */
 bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], int norbs, Mesh *m);
 /* texture i's place in the atlas (0-209 the walls, 210-261 the floors): x, y, w, h */
 void level_texture_rect(int i, float r[4]);
 
 /* floor height (world y) at a point, and whether the point is inside rock */
 float level_floor_y(const Level *lv, float x, float z);
+void level_floor_slope(const Level *lv, float x, float z, float out[2]);   /* its rise a tile along x and along z (0, 0: flat) */
 bool level_solid_at(const Level *lv, float x, float z);
 float level_ceil_y(void);
 /* the tiles and objects from the original's level block (0x7c08 bytes, as LEV.ARK and the rules core's mapdata hold it) */

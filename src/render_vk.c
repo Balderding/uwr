@@ -1380,7 +1380,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     memcpy(c->eye, cam->pos, 12), c->eye[3] = (float)g_hold_frame;
     /* the light's size for soft shadows; bounced light; how much of the probes' old light they keep */
     c->look[0] = 0.06f, c->look[1] = look->bounce, c->look[2] = reset ? 0.0f : 0.93f, c->look[3] = look->sheen;
-    c->size[0] = (float)rw, c->size[1] = (float)rh, c->size[2] = V.cfg.exposure;
+    c->size[0] = (float)rw, c->size[1] = (float)rh, c->size[2] = V.cfg.exposure, c->size[3] = 0;
     float gamma = look->gamma > 0.1f ? look->gamma : 1.0f;
     c->post[0] = 1.0f / V.cfg.exposure, c->post[1] = 1.0f, c->post[2] = 1.0f / (2.2f * gamma), c->post[3] = (float)V.ui_s;
     hdr_follow();   /* HDR output (render_set_hdr): the swap chain's format follows the setting and the monitor */
@@ -1613,7 +1613,9 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         pf_mark(PF_VOLDRAW);
     }
     /* DLSS (or Ray Reconstruction); the present pass shows its output, or the scene's colour */
-    present_source(dlss && dlss_evaluate(high, jx, jy, rw, rh, reset) ? &DL.out : &V.scene);
+    const bool up = dlss && dlss_evaluate(high, jx, jy, rw, rh, reset);
+    if (dlss && !up) c->size[3] = 1;   /* (the scene itself is shown: present.hlsl scales it up) */
+    present_source(up ? &DL.out : &V.scene);
     pf_mark(PF_DLSS);
     /* the present pass into the output's picture: the 8-bit one, or with HDR on the FP16 one (the window's); a
        screenshot with HDR on: the same frame drawn again as SDR (the constants' copy, hdr.x 0) into the 8-bit one */

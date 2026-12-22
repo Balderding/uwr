@@ -263,7 +263,7 @@ void ngx_rr_release(void) {
     if (RR.handle) N.release(RR.handle);
     RR.handle = NULL;
     if (RR.params && N.destroy) N.destroy(RR.params);
-    RR.params = NULL;
+    RR.params = NULL, RR.failed = false;   /* (tried again at the next size or quality, as ngx_vk.c) */
 }
 
 /* --- DLSS 5 neural rendering ------------------------------------------------------------------ */
