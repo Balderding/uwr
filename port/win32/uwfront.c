@@ -2359,6 +2359,7 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     int any = 0;
     char v[128];
     if (!V.dll || !V.option) return 0;
+    if (V.option(1990, 0, v, sizeof v)) any = 1;   /* (2026-12-23) the 128px pictures alone: the tab for its Item style row */
     if (list && menu_n < menu_cap - 1 && V.option(1999, 0, v, sizeof v)) {   /* first: all of them at once */
         snprintf(vbuf[menu_n], 128, "%s", v);
         menu_ids[menu_n] = MO_SPRALL, lab[menu_n] = "All redrawn pictures", val[menu_n] = vbuf[menu_n];

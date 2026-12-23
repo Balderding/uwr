@@ -3155,6 +3155,7 @@ static signed char spr_have[512];   /* 0 not looked for yet, 1 the file is there
 /* (2026-12-06, MCP for the user) the 3D-made pictures beside the redrawn ones: data\newsprites3d\objects\NNN.png, the
    same rules; spr_have3d as spr_have (filled together). level_new_sprite 2: the 3D-made one (else the redrawn one) */
 static signed char spr_have3d[512];
+static signed char spr_have8[512];   /* (2026-12-23) and the 128px style's (data\newart\8x\objects) */
 /* (2026-12-04, w1fix) every object's answer at once, by one listing of the folder, at the first level's build (or the
    menu's first rows, whichever comes first): the first Esc menu opened made up to 512 file opens of its own (part of
    its 1.4 s). Without a listing (no such folder): each file asked for as before, all in this one go */
@@ -3191,6 +3192,7 @@ static void spr_fill(void)
     data_dirs(data, game);
     spr_fill_dir(data, "newsprites\\objects", spr_have);
     spr_fill_dir(data, "newsprites3d\\objects", spr_have3d);
+    spr_fill_dir(data, "newart\\8x\\objects", spr_have8);
 }
 static int spr_there_new(int k)   /* object k has a redrawn picture */
 {
@@ -3912,6 +3914,12 @@ UWV_API int uwv_option(int id, int step, char *value, int n)
     int r;
     if (!started) return 0;
     if (id == 1999) return spr_all_option(step, value, n);                       /* the Sprites tab: every picture at once */
+    if (id == 1990) {   /* (2026-12-23) not a row: 1 when the 128px style has pictures (the Sprites tab is shown for its Item style) */
+        spr_fill();
+        for (int k = 0; k < 512; k++)
+            if (spr_have8[k] > 0) { snprintf(value, (size_t)n, "On"); return 1; }
+        return 0;
+    }
     if (id == 1998) {
         static const char *const names[] = {"Sprites", "3D mesh", "Voxels", "128px sprites"};
         static const int next[] = {3, 2, 0, 1}, prev[] = {2, 3, 1, 0};

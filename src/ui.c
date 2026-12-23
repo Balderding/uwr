@@ -269,8 +269,9 @@ const Pic *ui_item_pic(int item, int *div) {
     if (ui_items_hd && item >= 0 && item < 512) {
         const Pic *p = ui_pic("newart\\8x\\objects", item);
         const Pic *o = p ? ui_pic("sprites\\objects", item) : NULL;
-        if (o && o->w == 16 && o->h == 16 && p->w == 128 && p->h == 128) {
-            if (div) *div = 8;
+        int k = o ? item_hd_div(p->w, p->h, o->w, o->h) : 0;
+        if (k) {
+            if (div) *div = k;
             return p;
         }
     }

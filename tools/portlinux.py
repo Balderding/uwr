@@ -51,7 +51,7 @@ if not PLAIN:
     copy += [(os.path.join(HERE, 'port', 'sdl3'), f) for f in os.listdir(os.path.join(HERE, 'port', 'sdl3'))]
     # our Esc menu without the renderer (uwmenu.c): src\'s drawing of it (the game's letters: smoothtext_none.c), in a
     # folder of its own (menu\): src's base.h is not the game's base.h
-    copy += [(os.path.join(HERE, 'src'), os.path.join('menu', f)) for f in ('menu_draw.c', 'menu_draw.h', 'ui.c', 'ui.h',
+    copy += [(os.path.join(HERE, 'src'), os.path.join('menu', f)) for f in ('menu_draw.c', 'menu_draw.h', 'ui.c', 'ui.h', 'itemhd.h',
                                                                             'base.c', 'base.h', 'png.c', 'smoothtext.h',
                                                                             'smoothtext_none.c')]
     for sd, f in copy:

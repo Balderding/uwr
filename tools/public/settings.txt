@@ -22,6 +22,8 @@ light_adaptation auto
 fx_particles 1
 fx_decals 1
 fx_water 1
+# the redrawn item pictures (Esc, Sprites, Item style): 3 is 128px sprites, 0 the original's
+world_items_3d 3
 
 # sound
 fx_audio 1

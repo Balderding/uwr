@@ -5,7 +5,7 @@
 # language model. Refuses when the target exists, without the footsteps' credits, and when anything looks like a game
 # file, a ROM, a model or a picture. The zip keeps the programs' "may run" mark (uwr-linux, uwr.sh, laigter-cli).
 # Usage: python -I tools/mkrelease_linux.py NAME README PUBLIC_COMMIT   (NAME e.g. uwr-preview-2026-11-29-linux)
-import os, sys, shutil, zipfile, subprocess
+import os, sys, shutil, zipfile, subprocess, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from uwr_paths import ROOT, TOOLS   # the compilers and SDKs: UWR_TOOLS (tools\uwr_paths.py)
 import keylist                      # keybindings.txt from the key table (tools\keylist.py)
@@ -76,6 +76,15 @@ SYSDOC = os.path.join(TOOLS, 'linux-sysroot', 'usr', 'share', 'doc')
 put(os.path.join(SYSDOC, 'libsdl3-0', 'copyright'), os.path.join('uwr', 'licenses', 'SDL3-copyright.txt'))
 put(os.path.join(SYSDOC, 'libsndio7.0', 'copyright'), os.path.join('uwr', 'licenses', 'sndio-copyright.txt'))
 put(os.path.join(ROOT, 'docs', 'ESC_MENU.md'), 'esc-menu.md')
+# (2026-12-23, the user: include the art) the 128px item pictures (Item style), and only those: uwr/newart/8x/objects/NNN.png
+ART = os.path.join(DIST, 'uwr', 'newart', '8x', 'objects')
+# (only the pictures the user approved for release, by checksum: tools/public/item-pictures.md5, not whatever dist has)
+PICS = dict(reversed(l.split()) for l in open(os.path.join(ROOT, 'tools', 'public', 'item-pictures.md5'), encoding='utf-8') if l.strip())
+for f in PICS:
+    if hashlib.md5(open(os.path.join(ART, f), 'rb').read()).hexdigest() != PICS[f]: sys.exit('refused: %s is not the approved picture' % f)
+if not PICS or b'## The redrawn item pictures' not in open(NOTICES, 'rb').read():
+    sys.exit('refused: no item pictures, or THIRD-PARTY-NOTICES.md has no section for them')
+for f in PICS: put(os.path.join(ART, f), os.path.join('uwr', 'newart', '8x', 'objects', f))
 STEPS = os.path.join(DIST, 'uwr', 'steps')
 if not os.path.isfile(os.path.join(STEPS, 'CREDITS.txt')): sys.exit('refused: %s has no CREDITS.txt' % STEPS)
 if b'## The recorded footsteps' not in open(NOTICES, 'rb').read():
@@ -123,7 +132,8 @@ files = []
 for d, ds, fs in os.walk(OUT):
     for f in fs:
         p = os.path.join(d, f)
-        assert not f.lower().endswith(BAD), p
+        art = os.path.relpath(p, OUT).replace(os.sep, '/') in ['uwr/newart/8x/objects/' + a for a in PICS]
+        assert art or not f.lower().endswith(BAD), p
         assert not f.lower().endswith('.sofa') or os.path.relpath(p, OUT).replace(os.sep, '/') in ['uwr/hrtf/' + h for h in HEADS], p
         files.append(p)
 z = zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED, compresslevel=9)

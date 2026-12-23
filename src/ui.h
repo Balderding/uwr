@@ -2,6 +2,7 @@
  * high, so the original's pixel pictures keep their look), laid over the finished picture by the present pass.
  * Pictures and fonts come from data\ui (the game's own: .GR pictures as PNGs, the .SYS fonts). */
 #pragma once
+#include "itemhd.h"
 #include "base.h"
 
 typedef struct {

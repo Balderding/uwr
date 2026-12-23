@@ -41,6 +41,10 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+- New item pictures: 113 items (weapons, armour, food, keys, plants and more) are redrawn at up to 128 x 128, on the
+  floor and in your pack. They are on as this package comes. If you keep the uwr\settings.txt you already have,
+  turn them on in the Esc menu: Sprites tab, Item style, 128px sprites. Sprites there gives the 1992 pictures.
+New in the preview of 2026-12-22:
 - Your settings file is safe: a settings.txt that could not be read for a moment was written again with one line
   in it, and every other choice was lost. It is now left alone, and a crash while saving keeps the old file.
 - Blood and scorch marks lie along slopes. Half of a mark on a slope used to be buried in it.
@@ -53,8 +57,8 @@ New in this preview
 - Video recording (Shift+P): changing the video's size between recordings can no longer crash the game.
 - About forty smaller fixes: several possible crashes, mouse movement with fast (1000 Hz) mice, the mouse wheel,
   quicker level building, and steadier echoes when the game quits.
-- For your own art: the Esc menu's Sprites tab can draw items as larger pictures, 3D models or voxels, and
-  creatures from larger pictures. The tab shows only when redrawn pictures are installed; none are in this package.
+- For your own art: the Esc menu's Sprites tab can also draw items as 3D models or voxels, and creatures from
+  larger pictures. None of those are in this package; esc-menu.md has the file names.
 Also new since the first days of December:
 - Calmer fires by default: Flame swell (torches, braziers) is now 0.05 and Campfire swell 0.15 (Esc, Effects).
   A settings file that already has its own values keeps them.
