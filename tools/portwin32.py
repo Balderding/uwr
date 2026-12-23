@@ -58,7 +58,7 @@ if BACKEND == 'sdl3':
     COPY += [(os.path.join(HERE, 'port', 'sdl3'), f) for f in os.listdir(os.path.join(HERE, 'port', 'sdl3'))]
     # our Esc menu without the renderer (port\sdl3\uwmenu.c): the renderer's own drawing of it, from src\ (the game's
     # letters: smoothtext_none.c, no GDI), in a folder of its own (menu\): src's base.h is not the game's base.h
-    COPY += [(os.path.join(HERE, 'src'), os.path.join('menu', f)) for f in ('menu_draw.c', 'menu_draw.h', 'ui.c', 'ui.h',
+    COPY += [(os.path.join(HERE, 'src'), os.path.join('menu', f)) for f in ('menu_draw.c', 'menu_draw.h', 'ui.c', 'ui.h', 'itemhd.h',
                                                                             'base.c', 'base.h', 'png.c', 'smoothtext.h',
                                                                             'smoothtext_none.c')]
 # (the second review: the copy is untracked there; an edit made to it instead of to port\win32 would be lost

@@ -4,6 +4,7 @@
  * World space: x east, z north, y up; one tile = 1.0. Floor heights are 0-15 steps of STEP and the
  * ceiling is at CEIL_STEPS steps (unconfirmed from UW.EXE; see NOTES.md). */
 #pragma once
+#include "itemhd.h"
 #include "base.h"
 
 #define STEP 0.25f

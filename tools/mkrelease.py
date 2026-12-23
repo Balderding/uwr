@@ -7,7 +7,7 @@
 # for Windows, in the one-folder layout (copied into the player's own game folder, beside UW.EXE). Only named files
 # are copied; nothing of the game's own, no ROMs, no player's files, nothing made from the game's art. Refuses when the
 # target exists, and when anything looks like a game file, a ROM, a model or a picture.
-import os, sys, shutil, zipfile, subprocess
+import os, sys, shutil, zipfile, subprocess, hashlib
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from uwr_paths import ROOT   # the repository (tools\uwr_paths.py)
 import keylist               # keybindings.txt from the key table (tools\keylist.py)
@@ -70,6 +70,15 @@ put(os.path.join(ROOT, 'external', 'mt32emu', 'COPYING.LESSER.txt'), os.path.joi
 put(os.path.join(ROOT, 'external', 'mt32emu', 'AUTHORS.txt'), os.path.join('uwr', 'licenses', 'munt-AUTHORS.txt'))
 put(os.path.join(ROOT, 'external', 'nuked-opl3', 'LICENSE'), os.path.join('uwr', 'licenses', 'nuked-opl3-LGPL-2.1.txt'))
 put(os.path.join(ROOT, 'docs', 'ESC_MENU.md'), 'esc-menu.md')
+# (2026-12-23, the user: include the art) the 128px item pictures (Item style), and only those: uwr/newart/8x/objects/NNN.png
+ART = os.path.join(DIST, 'uwr', 'newart', '8x', 'objects')
+# (only the pictures the user approved for release, by checksum: tools/public/item-pictures.md5, not whatever dist has)
+PICS = dict(reversed(l.split()) for l in open(os.path.join(ROOT, 'tools', 'public', 'item-pictures.md5'), encoding='utf-8') if l.strip())
+for f in PICS:
+    if hashlib.md5(open(os.path.join(ART, f), 'rb').read()).hexdigest() != PICS[f]: sys.exit('refused: %s is not the approved picture' % f)
+if not PICS or b'## The redrawn item pictures' not in open(NOTICES, 'rb').read():
+    sys.exit('refused: no item pictures, or THIRD-PARTY-NOTICES.md has no section for them')
+for f in PICS: put(os.path.join(ART, f), os.path.join('uwr', 'newart', '8x', 'objects', f))
 # the recorded footsteps (2026-11-28): every take, SOURCES.txt and CREDITS.txt; never without the credits
 STEPS = os.path.join(DIST, 'uwr', 'steps')
 if not os.path.isfile(os.path.join(STEPS, 'CREDITS.txt')): sys.exit('refused: %s has no CREDITS.txt' % STEPS)
@@ -109,7 +118,8 @@ for d, ds, fs in os.walk(OUT):
     for f in fs:
         p = os.path.join(d, f)
         low = f.lower()
-        assert not low.endswith(BAD) and low not in ('uw.exe', 'uwsound.exe', 'uinstall.exe', 'lha.exe', 'install.olb'), p
+        art = os.path.relpath(p, OUT).replace(os.sep, '/') in ['uwr/newart/8x/objects/' + a for a in PICS]
+        assert (art or not low.endswith(BAD)) and low not in ('uw.exe', 'uwsound.exe', 'uinstall.exe', 'lha.exe', 'install.olb'), p
         assert not low.endswith('.sofa') or os.path.relpath(p, OUT).replace(os.sep, '/') in ['uwr/hrtf/' + h for h in HEADS], p
         files.append(p)
 z = zipfile.ZipFile(ZIP, 'w', zipfile.ZIP_DEFLATED, compresslevel=9)

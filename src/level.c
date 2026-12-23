@@ -1096,7 +1096,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             if (png_exists(path) && png_read(path, &img)) {
                 char opath[600];
                 snprintf(opath, sizeof opath, "%s\\sprites\\objects\\%03d.png", data_dir, k);
-                if ((!hd || (img.w == 128 && img.h == 128)) && png_read(opath, &o) && img.w == o.w * d && img.h == o.h * d && na_cell(m, k, img.w, img.h, &na_x, &na_y, &na_h)) {
+                if (png_read(opath, &o) && (!hd || (d = item_hd_div(img.w, img.h, o.w, o.h)) != 0) && img.w == o.w * d && img.h == o.h * d && na_cell(m, k, img.w, img.h, &na_x, &na_y, &na_h)) {
                     int x0 = m->sprite_x[k], y0 = m->sprite_y[k];
                     for (int y = 0; y < img.h; y++) memcpy(m->atlas + ((size_t)(y0 + y) * ATLAS_SIZE + (size_t)x0) * 4, img.rgba + (size_t)y * img.w * 4, (size_t)img.w * 4);
                     m->sprite_w[k] = (u8)img.w, m->sprite_h[k] = (u8)img.h, m->sprite_div[k] = (u8)d;
