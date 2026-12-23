@@ -1687,6 +1687,7 @@ enum { MO_CARDMUSIC = 196, MO_CARDSPEECH = 197, MO_ROOMINFO = 199, MO_DIAL = 200
 enum { MO_RVSYNC = 111, MO_REXPOSE, MO_RGAMMA, MO_RINVERT, MO_RHAND, MO_RSHEEN, MO_RBOUNCES, MO_RRAYLEN, MO_RSPRN, MO_RSPRAO,
        MO_RSPRH, MO_RD5TONE, MO_RD5SAT, MO_RCAMPSW, MO_RFLAMESW, MO_QFADES = 126, MO_SETSCREEN = 127, MO_LOGDETAIL = 128,
        MO_SEENMAP = 130, MO_MAPARROWS = 131, MO_MAPNOTES = 132, MO_FEUD = 133, MO_MENUFAST = 134, MO_SYSPTR = 135, MO_INVFAST = 136, MO_OVERLAP = 137, MO_QUICKQUIT = 138, MO_CONVFAST = 139,
+       MO_GXGLOW = 140, MO_GXWET, MO_GXCONTACT, MO_GXSHIMMER, MO_GXPATHS, MO_GXRAISED,   /* (2026-12-23: uwv_option 106-111) */
        MO_ENH = 167 };
 _Static_assert(MO_ENH + ENH_COUNT <= MO_CARDMUSIC, "the enhancements' rows run into the sound cards'");
 /* The game's own sound devices (the Roland, a Sound Blaster, ...): DATA\UW.CFG's two cards in the home folder, as the settings screen's Sound tab
@@ -2103,6 +2104,7 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_RD5TONE, "DLSS 5 tone", 101, "DLSS 5's tone, 0.00 to 2.00 in steps of 0.05. From the next start. Default 1.00."},
     {MO_RD5SAT, "DLSS 5 saturation", 102, "DLSS 5's colour strength, 0.00 to 2.00 in steps of 0.05. From the next start. Default 1.15."},
     {MO_BOUNCE, "Bounced light", 4, "On: light bounces off walls and floors into the shadows, so they are less dark. Off: no bounced light."},
+    {MO_GXPATHS, "Path tracing", 110, "Every pixel's light is followed through 2, 4 or 8 bounces, each lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. Needs Ray tracing and DLSS Ray Reconstruction. Default Off."},
     {MO_RBOUNCES, "Light bounces", 96, "How many times bounced light bounces again: 1 to 4, or As many as build up (the light probes feed back). Default 1."},
     {MO_RRAYLEN, "Bounce ray reach", 97, "How far a bounced light ray goes: 2 to 32 tiles. Longer finds more light, a little slower. Default 8."},
     {MO_SHADOWS, "Object shadows (.)", 9, "On: objects and creatures cast shadows (needs Ray tracing). The . key switches it too."},
@@ -2112,6 +2114,9 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_MAPHEIGHT, "Relief height map detail", 55, "Detail of the height maps the stones' own small shadows come from: As the textures, Original, 256 or 512."},
     {MO_RELIEF, "Normal maps (F6)", 5, "On: light picks out the bumps and grooves of the stone, so walls and floors look less flat. F6 switches it too."},
     {MO_NSTR, "Normal map strength", 8, "How deep the stone's bumps look: 0.25 (faint) to 4.00 (strong), in steps of 0.25. Used by Normal maps. Default 0.75."},
+    {MO_GXRAISED, "Raised stone", 111, "On: the stones of walls and floors stand out as real shapes. Off: flat walls and floors, as the original's, with only the light picking out the bumps. The level is built again. Default On."},
+    {MO_GXWET, "Wet stone and metal", 107, "Damp patches on walls and floors, and metal things on the ground, shine and mirror the light round them (the reflections need Ray tracing): 0.00 (dry) to 1.00. Default 0.50."},
+    {MO_GXCONTACT, "Contact shadows", 108, "The floor and walls darken where an object or a creature stands close to them: 0.00 (none) to 1.00. Needs Ray tracing and Object shadows. Default 0.60."},
     {MO_RSHEEN, "Stone sheen", 95, "A shine on the stone walls and floors: 0.00 (none, the default) to 1.00."},
     {MO_TEXAO, "Joint shadows (AO)", 50, "Darkens the joints between the stones of walls and floors: Off, or 25% to 200%. Higher is darker."},
     {MO_TEXSHADOW, "Relief shadows", 51, "Stones cast small shadows of their own from each light: Off, or Depth 1 to 8. Higher: deeper relief, more shadow. Default Depth 8."},
@@ -2131,6 +2136,8 @@ static const struct { int id; const char *label; int opt; const char *hint; } ME
     {MO_HEAD, "#Sprites", -1, ""},
     {MO_SPRPAGE, "", -1, ""},   /* (a row for each object picture of ours that is there: spr_rows_build) */
     {MO_HEAD, "#Effects", -1, ""},
+    {MO_GXGLOW, "Glow", 106, "A soft glow round fires, lava, lights and other bright things: 0.00 (none) to 2.00. Default 0.50."},
+    {MO_GXSHIMMER, "Heat shimmer", 109, "The hot air over fires and lava bends what you see through it: 0.00 (none) to 2.00. Default 1.00."},
     {MO_PARTICLES, "Particles", 10, "On: sparks, smoke and dust in the air. Off: none. Default On."},
     {MO_DECALS, "Decals", 11, "On: marks such as blood are left on floors and walls. Off: none. Default On."},
     {MO_WATER, "Water", 12, "On: water moves and bends the view of what is under it. Off: plain water. Default On."},
@@ -2467,15 +2474,16 @@ static const PresetRow PR_GRAPHICS[] = {   /* (uwview.c's S, render.c's and rend
     {MO_MAPNORMAL, "As the textures"}, {MO_MAPAO, "As the textures"}, {MO_MAPHEIGHT, "As the textures"}, {MO_RELIEF, "On"},
     {MO_NSTR, "0.75"}, {MO_TEXAO, "100%"}, {MO_TEXSHADOW, "Depth 8"}, {MO_LIGHTCOL, "CAT16"}, {MO_LIGHTFADE, "2 / 3 / 4 tiles"},
     {MO_BREATH, "20%"}, {MO_ADAPT, "Automatic*"}, {MO_HDR, "On*"}, {MO_OVERLAP, "On"},
+    {MO_GXPATHS, "Off"}, {MO_GXRAISED, "On"}, {MO_GXWET, "0.50"}, {MO_GXCONTACT, "0.60"},
 };
-static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"} };
+static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"}, {MO_GXWET, "0.00"}, {MO_GXCONTACT, "0.00"} };
 static const PresetRow PR_G_BALANCED[] = { {MO_DLSSMODE, "Quality*"}, {MO_TEXRES, "Upscaled 256"} };
 static const PresetRow PR_G_BEST[] = { {MO_RR, "On"}, {MO_TEXRES, "Upscaled 512"}, {MO_TEXSHADOW, "Depth 8"} };
 static const PresetRow PR_EFFECTS[] = {    /* (uwview.c's FX, on since 2026-12-01, and GL) */
     {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"}, {MO_FOG, "High"}, {MO_CAMPSMOKE, "On"}, {MO_WATERMIST, "On"}, {MO_GLOWSTONES, "On"},
-    {MO_MOONLIGHT, "10% of a candle"}, {MO_ELEMLIGHT, "30% of a candle"},
+    {MO_MOONLIGHT, "10% of a candle"}, {MO_ELEMLIGHT, "30% of a candle"}, {MO_GXGLOW, "0.50"}, {MO_GXSHIMMER, "1.00"},
 };
-static const PresetRow PR_E_OFF[] = { {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_FOG, "Off"}, {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"} };
+static const PresetRow PR_E_OFF[] = { {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_FOG, "Off"}, {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"}, {MO_GXGLOW, "0.00"}, {MO_GXSHIMMER, "0.00"} };
 static const PresetRow PR_E_ON[] = { {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"} };
 /* (Positional sound and Acoustics last: the rows above them are shown only while those are on) */
 static const PresetRow PR_SOUND[] = {

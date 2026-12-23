@@ -100,3 +100,48 @@ float3 ray_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounce
     if (rtlim.y > 1.5) inc += bounce_at(pr, hp + n * 0.05, n) * bounce * reach_window_seen(hl);
     return alb * inc;
 }
+
+// Path tracing (the Esc menu's row, gfx.z bounces): the light followed on from a first ray through that many bounces, each
+// surface lit by the lights it sees (one_light's pick) and coloured by its own texture, the next way picked by the cosine.
+// What is left after the last one is the probes' (as ray_light's), unless one bounce is the limit.
+float3 path_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounce, int n, inout uint seed) {
+    float3 sum = 0, thr = 1;
+    [loop] for (int b = 0; b < n; b++) {
+        RayQuery<RAY_FLAG_FORCE_OPAQUE> rq;
+        RayDesc rd;
+        rd.Origin = P, rd.Direction = dir, rd.TMin = 0.005, rd.TMax = rtlim.x;
+        rq.TraceRayInline(scene_as, RAY_FLAG_NONE, 0x01, rd);
+        rq.Proceed();
+        if (rq.CommittedStatus() != COMMITTED_TRIANGLE_HIT) break;
+        uint prim = rq.CommittedPrimitiveIndex();
+        float2 bc = rq.CommittedTriangleBarycentrics();
+        Vtx v0 = verts[tri_index[prim * 3]], v1 = verts[tri_index[prim * 3 + 1]], v2 = verts[tri_index[prim * 3 + 2]];
+        float3 n0 = normalize(v0.nrm);
+        if (dot(n0, dir) >= 0) break;
+        float3 hp = P + dir * rq.CommittedRayT(), hl = hp + n0 * 0.01;
+        float2 uv = v0.uv * (1 - bc.x - bc.y) + v1.uv * bc.x + v2.uv * bc.y;
+        float3 alb = lin((v0.rect.z > 0 ? atlas_at(v0.rect, uv).rgb : float3(1, 1, 1)) * v0.col.rgb);
+        thr *= alb;
+        float3 inc = 0, Ld, src;
+        float d;
+        if (light_at(hl, 0) == 0) {
+            float3 e = light_term(0, hp, n0, n0, Ld, d, seed, src);
+            if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e;
+        }
+        uint count = 0;
+        [loop] for (uint m = 1; m <= 8; m++) { if (light_at(hl, m) == NO_LIGHT) break; count++; }
+        if (count > 0) {
+            uint k = light_at(hl, 1 + min(count - 1, (uint)(rnd(seed) * count)));
+            float3 e = light_term(k, hp, n0, n0, Ld, d, seed, src);
+            if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e * count;
+        }
+        if (v0.col.a > 1.25 && v0.col.a < 1.35) inc += 2.0;   // lava: its own light
+        if (b == n - 1) inc += bounce_at(pr, hp + n0 * 0.05, n0) * bounce * reach_window_seen(hl);
+        sum += thr * min(inc, 8.0);   // (a cap: a lone bright path is a speck the cleaner smears)
+        float u1 = rnd(seed), u2 = rnd(seed) * 6.2831853, r = sqrt(u1);
+        float3 t1 = normalize(cross(n0, abs(n0.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0))), t2 = cross(n0, t1);
+        dir = normalize(t1 * (r * cos(u2)) + t2 * (r * sin(u2)) + n0 * sqrt(saturate(1 - u1)));
+        P = hl;
+    }
+    return sum;
+}

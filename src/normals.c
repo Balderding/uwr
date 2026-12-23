@@ -1,7 +1,10 @@
+#include "par.h"
+#undef MAX_DEG
 #include "normals.h"
 
 #include <math.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 
 /* the way the maps are made; a map the engine made with an older way (and nobody changed since) is made again */
@@ -133,7 +136,9 @@ void normals_make(const u8 *rgba, int w, int h, float texels_per_tile, float bev
  * exactly), no triangle may turn over. OBJ: "v u v h" (u, v in the texture's units, h 0 mortar .. 1 a stone's
  * face), "f a b c". */
 #define RELIEF_ERROR 0.8f  /* texels: the outline and bulge of each stone; the normal map shades the curves */
-#define RELIEF_VERSION "# uo-new relief v7"
+/* at 14 the triangles were too coarse to follow the joints: long black slashes across the raised stones */
+#define RELIEF_TEXELS 6
+#define RELIEF_VERSION "# uo-new relief v8"
 
 static float height_at(const float *ht, int w, int h, float x, float y) { /* texel units, bilinear, repeating */
     x -= 0.5f, y -= 0.5f;
@@ -281,20 +286,30 @@ static bool relief_current(const char *path) {
     return strncmp(line, "# relief of a texture as geometry, made by uo-new", 49) != 0 && strncmp(line, "# uo-new relief v", 17) != 0;
 }
 
-bool relief_mesh_write(const char *path, const float *ht, int w, int h, float units) {
-    if (w != h || w < 4) return true; /* square pictures only (all the game's are) */
-    size_t mark = arena_mark();
+/* (2026-12-23: its memory its own, not the arena's, so that several can be made at once: relief_meshes_make) */
+typedef struct { void *p[24]; int n; bool bad; } Mem;
+static void *mem_new(Mem *m, size_t n) {
+    void *p = m->n < 24 ? calloc(1, n ? n : 1) : NULL;
+    if (p) m->p[m->n++] = p; else m->bad = true;
+    return p;
+}
+static bool mem_drop(Mem *m) { for (int i = 0; i < m->n; i++) free(m->p[i]); m->n = 0; return false; }
+/* the mesh as OBJ text (malloced, the caller's to free); NULL: none */
+static char *relief_mesh_text(const float *ht, int w, int h, float units, size_t *len) {
+    if (w != h || w < 4) return NULL; /* square pictures only (all the game's are) */
+    Mem mem = {0};
     int g = w + 1;
     Simp s = {0};
     s.nv = g * g, s.nt = 2 * w * w;
-    s.p = arena_alloc(sizeof *s.p * (size_t)s.nv);
-    s.t = arena_alloc(sizeof *s.t * (size_t)s.nt);
-    s.tdead = arena_alloc((size_t)s.nt), s.vdead = arena_alloc((size_t)s.nv), s.border = arena_alloc((size_t)s.nv);
-    s.ntri = arena_alloc(sizeof(int) * (size_t)s.nv);
-    s.tris = arena_alloc(sizeof *s.tris * (size_t)s.nv);
-    s.stamp = arena_alloc(sizeof(u32) * (size_t)s.nv);
-    s.Q = arena_alloc(sizeof(Quadric) * (size_t)s.nv);
+    s.p = mem_new(&mem, sizeof *s.p * (size_t)s.nv);
+    s.t = mem_new(&mem, sizeof *s.t * (size_t)s.nt);
+    s.tdead = mem_new(&mem, (size_t)s.nt), s.vdead = mem_new(&mem, (size_t)s.nv), s.border = mem_new(&mem, (size_t)s.nv);
+    s.ntri = mem_new(&mem, sizeof(int) * (size_t)s.nv);
+    s.tris = mem_new(&mem, sizeof *s.tris * (size_t)s.nv);
+    s.stamp = mem_new(&mem, sizeof(u32) * (size_t)s.nv);
+    s.Q = mem_new(&mem, sizeof(Quadric) * (size_t)s.nv);
     /* the relief's depth in texels of this picture (the same in the world for every texture) */
+    if (mem.bad) return mem_drop(&mem), NULL;
     float depth = NORMAL_DEPTH_TILES * (float)w; /* one repeat of every texture covers one tile */
     for (int y = 0; y < g; y++)
         for (int x = 0; x < g; x++) {
@@ -329,7 +344,7 @@ bool relief_mesh_write(const char *path, const float *ht, int w, int h, float un
     /* 1. the borders as lines: each border's height profile keeps the points that matter (Douglas-Peucker within
      * RELIEF_ERROR); the opposite border keeps the same ones (its heights are the same: the texture repeats),
      * the others merge into their neighbour along the border */
-    u8 *keep = arena_alloc((size_t)g);
+    u8 *keep = mem_new(&mem, (size_t)g);
     for (int axis = 0; axis < 2; axis++) {
         memset(keep, 0, (size_t)g);
         /* the profile along x at y = 0 (axis 0), along y at x = 0 (axis 1) */
@@ -364,9 +379,9 @@ bool relief_mesh_write(const char *path, const float *ht, int w, int h, float un
                 s.border[a] = 1;
             }
     }
-    /* 2. the inside: the cheapest merges first, until the budget (about one triangle per 14 texels) */
-    int budget = MAX(64, w * w / 14);
-    Heap hp = {arena_alloc(sizeof(Cand) * (size_t)s.nt * 400), 0, s.nt * 400};
+    /* 2. the inside: the cheapest merges first, until the budget (RELIEF_TEXELS texels a triangle) */
+    int budget = MAX(64, w * w / RELIEF_TEXELS);
+    Heap hp = {mem_new(&mem, sizeof(Cand) * (size_t)s.nt * 400), 0, s.nt * 400};
     for (int v = 0; v < s.nv; v++) push_edges_of(&s, &hp, v);
     while (hp.n && alive > budget) {
         Cand c = heap_pop(&hp);
@@ -381,9 +396,9 @@ bool relief_mesh_write(const char *path, const float *ht, int w, int h, float un
         if (hp.n > hp.cap - 4096) break; /* (never in practice) */
     }
     /* the OBJ */
-    int *index = arena_alloc(sizeof(int) * (size_t)s.nv);
+    int *index = mem_new(&mem, sizeof(int) * (size_t)s.nv);
     size_t cap = (size_t)s.nv * 48 + (size_t)s.nt * 32 + 256, tn = 0;
-    char *text = arena_alloc(cap);
+    char *text = mem_new(&mem, cap);
     tn += (size_t)snprintf(text + tn, cap - tn, RELIEF_VERSION ": a texture's relief as geometry: v u v h (u, v in the texture's units, "
                                                 "h 0 mortar .. 1 a stone's face); delete to have it made again\n");
     float scale = units / (float)w;
@@ -401,10 +416,56 @@ bool relief_mesh_write(const char *path, const float *ht, int w, int h, float un
         kept++;
     }
     (void)kept;
+    char *out = malloc(tn + 1);
+    if (out) memcpy(out, text, tn), *len = tn;
+    mem_drop(&mem);
+    return out;
+}
+bool relief_mesh_write(const char *path, const float *ht, int w, int h, float units) {
+    size_t n = 0;
+    if (w != h || w < 4) return true;
+    char *text = relief_mesh_text(ht, w, h, units, &n);
+    if (!text) return false;
     make_dirs_for(path);
-    bool ok = file_write(path, text, tn);
-    arena_reset(mark);
+    bool ok = file_write(path, text, n);
+    free(text);
     return ok;
+}
+
+/* the relief meshes of these textures (level.c's numbers: 0-209 walls, 210 + floor) that are not there yet, made from
+ * their pictures, several at once: a wall takes a third of a second, a level has some forty */
+typedef struct { float *ht[262]; int w[262]; bool floor[262]; char *text[262]; size_t len[262]; } MeshJobs;
+static void mesh_job(void *ctx, int i) {
+    MeshJobs *j = ctx;
+    if (j->ht[i]) j->text[i] = relief_mesh_text(j->ht[i], j->w[i], j->w[i], j->floor[i] ? 32.0f : 64.0f, &j->len[i]);
+}
+void relief_meshes_make(const char *data_dir, const int *tex, int n) {
+    char p[1100];
+    size_t mark = arena_mark();
+    MeshJobs *j = arena_alloc(sizeof *j);
+    n = n > 262 ? 262 : n;
+    for (int i = 0; i < n; i++) {
+        bool floor = tex[i] >= 210;
+        int k = floor ? tex[i] - 210 : tex[i];
+        Image img;
+        snprintf(p, sizeof p, "%s\\textures\\%s_mesh\\%03d.obj", data_dir, floor ? "floors" : "walls", k);
+        if (file_exists(p)) continue;
+        snprintf(p, sizeof p, "%s\\textures\\%s\\%03d.png", data_dir, floor ? "floors" : "walls", k);
+        if (!png_read(p, &img) || img.w != img.h || img.w < 4) continue;
+        float bevel = 4.5f * (float)img.w / 64.0f;
+        u8 *out = arena_alloc((size_t)img.w * img.h * NORMAL_SCALE * NORMAL_SCALE * 4);   /* (normals_make's map, not kept) */
+        j->ht[i] = arena_alloc(sizeof(float) * (size_t)img.w * img.h), j->w[i] = img.w, j->floor[i] = floor;
+        normals_make(img.rgba, img.w, img.h, (float)img.w, bevel < 1.5f ? 1.5f : bevel, out, j->ht[i]);
+    }
+    par_for(n, mesh_job, j);
+    for (int i = 0; i < n; i++) {
+        if (!j->text[i]) continue;
+        snprintf(p, sizeof p, "%s\\textures\\%s_mesh\\%03d.obj", data_dir, j->floor[i] ? "floors" : "walls", j->floor[i] ? tex[i] - 210 : tex[i]);
+        make_dirs_for(p);
+        file_write(p, j->text[i], j->len[i]);
+        free(j->text[i]);
+    }
+    arena_reset(mark);
 }
 
 /* --- the maps on disk, and the list of the ones the engine made ---------------------------------- */

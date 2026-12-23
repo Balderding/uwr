@@ -27,5 +27,9 @@ cbuffer C : register(b0) {
     float4 hdrout;      // HDR output (render.c render_set_hdr): x on, y paper white / 80 nits, z peak / paper white;
                         // w > 0.5: the lights' fade by distance (common.hlsli light_fade)
     float4 panel;       // our panel on the GPU (present.hlsl, Vulkan): x on, y its scale (window pixels a pixel), z, w its size
+    float4 gfx;         // 2026-12-23: x the glow's strength (0 off), y wet stone (0 dry), z path tracing's bounces (0 off),
+                        // w contact shadows' strength (0 none)
+    float4 gfx2;        // x heat shimmer (0 none), y how many heat sources, z the time (s), w 1: the stones are raised (level_relief)
+    float4 heat[16];    // what is hot (fires, lava), nearest first: position, w its radius (tiles)
 };
 static const float NEAR_Z = 0.02, FAR_Z = 200.0;

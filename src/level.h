@@ -132,6 +132,7 @@ bool level_save(const Level *lv, const char *dir);
  * floors_normal) into the arena; each light gets a small glowing orb (colour alpha 2 = emissive) */
 /* the textures' relief meshes as geometry (true, uw.exe) or the original's flat faces (the port's renderer) */
 extern bool level_relief;
+extern u8 level_lava[64 * 64];   /* 1 where the last level_mesh's tile is lava (z * 64 + x) */
 /* 1: object k's picture is ours when its file is there (data\newsprites\objects\NNN.png, up to 32 x 32); 2 the
  * 3D-made one (data\newsprites3d\objects\NNN.png, else the one above); the Esc menu's Sprites tab (uwview.c).
  * Presentation only. */

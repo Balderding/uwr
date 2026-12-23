@@ -1,6 +1,7 @@
 #include "par.h"   /* (2026-11-18: the cells and the fills on several threads) */
 #undef PF_MAX      /* (windows.h's, through par.h: level_mesh has its own) */
 #include "level.h"
+#include "normals.h"
 
 #include <math.h>
 #include <stdio.h>
@@ -209,12 +210,13 @@ typedef struct {
     int ni, icap;
     Face *f;
     int nf, fcap;
+    bool grow;       /* its own malloced buffers, made larger as they fill (faces_par) */
 } Build;
 
 /* what is underfoot on each floor texture (data\levels\terrain.txt, from the game's TERRAIN.DAT): 0 floor, 1 water,
  * 2 lava; the vertices of such floors carry it in their colour's alpha (1.2 water, 1.3 lava: the shaders' material) */
 static u8 terr[64];
-static float face_kind = 1;
+static _Thread_local float face_kind = 1;
 static void terrain_load(const char *data_dir) {
     char path[700], line[128];
     memset(terr, 0, sizeof terr);
@@ -237,7 +239,11 @@ static void terrain_load(const char *data_dir) {
 static int tex_terrain(int tex) { return tex >= 210 && tex - 210 < 64 ? terr[tex - 210] : 0; }
 
 static int add_vertex(Build *b, const float p[3], const float uv[2], const float rect[4], const float nrm[3]) {
-    if (b->n >= b->cap) return -1;
+    if (b->n >= b->cap) {
+        Vertex *v = b->grow ? realloc(b->v, sizeof(Vertex) * (size_t)b->cap * 2) : NULL;
+        if (!v) return -1;
+        b->v = v, b->cap *= 2;
+    }
     Vertex *o = &b->v[b->n];
     memset(o, 0, sizeof *o);
     memcpy(o->pos, p, 12);
@@ -249,6 +255,10 @@ static int add_vertex(Build *b, const float p[3], const float uv[2], const float
     return b->n++;
 }
 static void add_tri(Build *b, int i0, int i1, int i2) {
+    if (b->ni + 3 > b->icap && b->grow) {
+        u32 *x = realloc(b->idx, sizeof(u32) * (size_t)b->icap * 2);
+        if (x) b->idx = x, b->icap *= 2;
+    }
     if (i0 < 0 || i1 < 0 || i2 < 0 || b->ni + 3 > b->icap) return;
     b->idx[b->ni++] = (u32)i0, b->idx[b->ni++] = (u32)i1, b->idx[b->ni++] = (u32)i2;
 }
@@ -397,8 +407,8 @@ static void clip_half(const Poly *in, float a, float b, float c, Poly *out) {
 
 /* the face as triangles: its texture's relief mesh repeated over it, cut to its outline, raised along its
  * normal by the heights (eased to the base within TAPER texels of its tapered edges); flat when no relief */
-static u32 g_stamp_key[1 << 15];
-static int g_stamp_val[1 << 15], g_stamp_gen[1 << 15], g_gen;
+static _Thread_local u32 g_stamp_key[1 << 15];
+static _Thread_local int g_stamp_val[1 << 15], g_stamp_gen[1 << 15], g_gen;
 static void emit_face(Build *b, const Face *f, const Relief *r) {
     if (!r || !r->nt) { /* flat */
         int i[4];
@@ -451,7 +461,12 @@ static void emit_face(Build *b, const Face *f, const Relief *r) {
                 Poly a, c;
                 a.n = 3;
                 a.p[0][0] = x0, a.p[0][1] = y0, a.p[1][0] = x1, a.p[1][1] = y1, a.p[2][0] = x2, a.p[2][1] = y2;
-                for (int k = 0; k < f->n && a.n; k++) {
+                /* wholly inside the face and past its tapers: nothing to cut (the same points as the cutting gives) */
+                bool whole = true;
+                for (int k = 0; k < f->n && whole; k++)
+                    for (int q = 0; q < 3; q++)
+                        if (ea[k] * a.p[q][0] + eb[k] * a.p[q][1] + (f->taper[k] ? ec[k] - TAPER : ec[k]) < 0) { whole = false; break; }
+                for (int k = 0; k < f->n && a.n && !whole; k++) {
                     clip_half(&a, ea[k], eb[k], ec[k], &c);
                     a = c;
                 }
@@ -460,7 +475,7 @@ static void emit_face(Build *b, const Face *f, const Relief *r) {
                 Poly parts[8];
                 int np = 1;
                 parts[0] = a;
-                for (int k = 0; k < f->n; k++) {
+                for (int k = 0; k < f->n && !whole; k++) {
                     if (!f->taper[k]) continue;
                     int cur = np;
                     for (int q = 0; q < cur && np < 8; q++) {
@@ -541,6 +556,48 @@ static void set_tapers(Build *b) {
         }
     }
 #undef EKEY
+}
+
+/* the faces with their relief, on several threads (2026-12-23: 11.7 s on one): a run of faces each into buffers of its
+ * own, put together afterwards in the faces' order, so the mesh is the one a single thread makes */
+#define FACE_RUNS 128
+typedef struct { const Build *b; const Relief *relief; Build run[FACE_RUNS]; } FacesPar;
+static void faces_run(void *ctx, int i) {
+    FacesPar *p = ctx;
+    Build *o = &p->run[i];
+    o->grow = true, o->cap = 1 << 14, o->icap = 1 << 16;
+    o->v = malloc(sizeof(Vertex) * (size_t)o->cap), o->idx = malloc(sizeof(u32) * (size_t)o->icap);
+    if (!o->v || !o->idx) return;
+    int a = (int)((long long)p->b->nf * i / FACE_RUNS), z = (int)((long long)p->b->nf * (i + 1) / FACE_RUNS);
+    for (int k = a; k < z; k++) {
+        const Face *f = &p->b->f[k];
+        const Relief *r = &p->relief[f->tex];
+        face_kind = tex_terrain(f->tex) == 1 ? 1.2f : tex_terrain(f->tex) == 2 ? 1.3f : 1.0f;
+        emit_face(o, f, r->nt && face_kind == 1.0f ? r : NULL);
+    }
+    face_kind = 1;
+}
+/* false: not enough memory or room (the caller makes them flat) */
+static bool faces_par(Build *b, const Relief *relief, int vroom, int iroom) {
+    FacesPar *p = calloc(1, sizeof *p);
+    if (!p) return false;
+    p->b = b, p->relief = relief;
+    par_for(FACE_RUNS, faces_run, p);
+    long long n = 0, ni = 0;
+    bool ok = true;
+    for (int i = 0; i < FACE_RUNS; i++) ok = ok && p->run[i].v && p->run[i].idx, n += p->run[i].n, ni += p->run[i].ni;
+    ok = ok && n <= vroom && ni <= iroom;
+    for (int i = 0; i < FACE_RUNS; i++) {
+        Build *o = &p->run[i];
+        if (ok) {
+            memcpy(b->v + b->n, o->v, sizeof(Vertex) * (size_t)o->n);
+            for (int k = 0; k < o->ni; k++) b->idx[b->ni + k] = o->idx[k] + (u32)b->n;
+            b->n += o->n, b->ni += o->ni;
+        }
+        free(o->v), free(o->idx);
+    }
+    free(p);
+    return ok;
 }
 
 static int clampi(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -675,6 +732,7 @@ static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, i
 
 /* the textures' relief meshes as geometry (uw.exe); off: the original's flat faces, the normal maps alone */
 bool level_relief = true;
+u8 level_lava[64 * 64];
 u8 level_new_sprite[512];
 int level_items_hd;
 int level_newart;   /* (2026-12-15) 0 off, 2-4: see level.h */
@@ -1476,13 +1534,34 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
     /* the faces as triangles, raised by their textures' relief */
     set_tapers(&b);
     int relief_faces = 0;
-    for (int i = 0; i < b.nf; i++) {
+    bool par_done = false;
+    if (level_relief && !getenv("UWVIEW_RELIEF_ONE")) {   /* (UWVIEW_RELIEF_ONE=1, the checks: on one thread, to compare) */
+        int want[262], nwant = 0;
+        static bool seen[262];
+        memset(seen, 0, sizeof seen);
+        for (int i = 0; i < b.nf; i++)
+            if (!seen[b.f[i].tex] && tex_terrain(b.f[i].tex) == 0) seen[b.f[i].tex] = true, want[nwant++] = b.f[i].tex;
+        relief_meshes_make(data_dir, want, nwant);
+        for (int i = 0; i < b.nf; i++) {
+            int t = b.f[i].tex;
+            if (!tried[t] && tex_terrain(t) == 0) {
+                snprintf(path, sizeof path, "%s\\textures\\%s_mesh\\%03d.obj", data_dir, t < 210 ? "walls" : "floors", t < 210 ? t : t - 210);
+                relief_load(path, t < 210 ? 64.0f : 32.0f, &relief[t]);
+            }
+            tried[t] = true;
+            relief_faces += relief[t].nt > 0;
+        }
+        par_done = faces_par(&b, relief, b.cap - norbs * 432, b.icap - norbs * 432);
+        if (!par_done) memset(relief, 0, sizeof relief), relief_faces = 0, logf_("level: the raised stones do not fit: flat\n");
+    }
+    for (int i = 0; i < b.nf && !par_done; i++) {
         const Face *f = &b.f[i];
         int t = f->tex;
         if (!tried[t]) {
             tried[t] = true;
             if (!level_relief) goto flat; /* the original's flat faces: the normal maps alone give the stone its depth */
             snprintf(path, sizeof path, "%s\\textures\\%s_mesh\\%03d.obj", data_dir, t < 210 ? "walls" : "floors", t < 210 ? t : t - 210);
+            relief_meshes_make(data_dir, &t, 1);
             relief_load(path, t < 210 ? 64.0f : 32.0f, &relief[t]);
         }
     flat:
@@ -1514,10 +1593,17 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
     m->index = b.idx;
     m->indices = b.ni;
     m->faces = b.nf, m->relief_faces = relief_faces;
+    if (getenv("UWVIEW_BUILD_LOG")) {   /* (the mesh's sum: the threads' and the one thread's alike) */
+        u32 h = 2166136261u;
+        for (size_t i = 0; i < sizeof(Vertex) / 4 * (size_t)b.n; i++) h = (h ^ ((const u32 *)b.v)[i]) * 16777619u;
+        for (int i = 0; i < b.ni; i++) h = (h ^ b.idx[i]) * 16777619u;
+        fprintf(stderr, "uwview: the mesh's sum %08x (%d vertices, %d numbers)\n", h, b.n, b.ni);
+    }
     for (int i = 0; i < 64 * 64; i++) {
         m->grid[i * 4] = lv->tile[i].type;
         m->grid[i * 4 + 1] = lv->tile[i].height;
         m->grid[i * 4 + 2] = lv->tile[i].type == T_SOLID ? 0 : (u8)terr[clampi(lv->floors[lv->tile[i].floor % 10], 0, 51)];   /* 1 water, 2 lava: the lava's glow */
+        level_lava[i] = m->grid[i * 4 + 2] == 2;
     }
     lm_t[lm_n++] = clock();
     if (getenv("UWVIEW_BUILD_LOG"))

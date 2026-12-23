@@ -48,7 +48,15 @@ typedef struct {
     float texture_ao;      /* the walls' and floors' occlusion maps (NNN_o.png: the joints): 0 none, 1 as made */
     float texture_shadow;  /* their height maps (NNN_p.png): the relief's depth the lights' shadows are cast from,
                             * texels of a 64 texel texture (0 none) */
+    /* 2026-12-23, each its own Esc row, 0 none */
+    float glow;            /* the glow round what is bright (bloom.hlsl) */
+    float wet;             /* wet stone and shining metal: highlights, and traced reflections with ray tracing */
+    float contact;         /* contact shadows under objects (ray tracing) */
+    float shimmer;         /* the hot air over fires and lava */
+    int paths;             /* path tracing: the bounces followed from every pixel (ray tracing High only) */
 } Look;
+/* what is hot this frame, nearest first (16 at most): position, w its radius, tiles */
+void render_set_heat(const float (*src)[4], int n);
 
 /* the placed lights of a level and each tile's list of them (lights_tiles), at a level's load */
 /* every light reaches 10% less far (the user, 2026-11-16): a placed or burning light's range times this as the

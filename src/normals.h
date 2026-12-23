@@ -24,6 +24,8 @@ void normals_make(const u8 *rgba, int w, int h, float texels_per_tile, float bev
 /* the relief as geometry (data\textures\walls_mesh, floors_mesh\NNN.obj): the full detail (a height every half
  * texel) simplified to what the eye needs; heights w x h (0..1), units = the texture's size in the world's
  * texture coordinates (64 walls, 32 floors) */
+/* the relief meshes of textures tex[0..n-1] (0-209 walls, 210 + floor) that are not there yet, made from their pictures */
+void relief_meshes_make(const char *data_dir, const int *tex, int n);
 bool relief_mesh_write(const char *path, const float *heights, int w, int h, float units);
 /* writes the normal maps that are missing; returns how many, or -1 when a texture cannot be read */
 int normals_missing(const char *data_dir);

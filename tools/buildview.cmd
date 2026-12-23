@@ -18,6 +18,8 @@ set SH=src\shaders
 %DXC% -T cs_6_5 -E cs -Fh %B%\gen\probes_cs.h -Vn PROBES_CS %SH%\probes.hlsl || exit /b 1
 %DXC% -T vs_6_0 -E vs -Fh %B%\gen\present_vs.h -Vn PRESENT_VS %SH%\present.hlsl || exit /b 1
 %DXC% -T ps_6_0 -E ps -Fh %B%\gen\present_ps.h -Vn PRESENT_PS %SH%\present.hlsl || exit /b 1
+%DXC% -T ps_6_0 -E ps_down -Fh %B%\gen\bloom_down.h -Vn BLOOM_DOWN %SH%\bloom.hlsl || exit /b 1
+%DXC% -T ps_6_0 -E ps_blur -Fh %B%\gen\bloom_blur.h -Vn BLOOM_BLUR %SH%\bloom.hlsl || exit /b 1
 rem the Vulkan renderer's (uwview_vk.dll, src\render_vk.c): the same HLSL as SPIR-V, b0 at binding 0, tN at 16 + N,
 rem uN at 48 + N (docs\superpowers\plans\2026-11-15-vulkan-renderer.md)
 rem -fvk-use-dx-layout: structured buffers' structs packed as D3D12's (a Vertex 76 bytes, not std430's 96), so the C
@@ -25,6 +27,8 @@ rem structs serve both renderers (checked after the build: tools\vklayout.py)
 set SPV=-spirv -fspv-target-env=vulkan1.3 -fvk-use-dx-layout -fvk-b-shift 0 0 -fvk-t-shift 16 0 -fvk-u-shift 48 0 -fvk-s-shift 64 0
 %DXC% %SPV% -T vs_6_0 -E vs -Fh %B%\gen\present_vs_spv.h -Vn PRESENT_VS_SPV %SH%\present.hlsl || exit /b 1
 %DXC% %SPV% -D VKPANEL -T ps_6_0 -E ps -Fh %B%\gen\present_ps_spv.h -Vn PRESENT_PS_SPV %SH%\present.hlsl || exit /b 1
+%DXC% %SPV% -T ps_6_0 -E ps_down -Fh %B%\gen\bloom_down_spv.h -Vn BLOOM_DOWN_SPV %SH%\bloom.hlsl || exit /b 1
+%DXC% %SPV% -T ps_6_0 -E ps_blur -Fh %B%\gen\bloom_blur_spv.h -Vn BLOOM_BLUR_SPV %SH%\bloom.hlsl || exit /b 1
 rem the scene without ray tracing (M2). No -fvk-invert-y: render_vk.c draws it with a negative-height viewport
 %DXC% %SPV% -T vs_6_0 -E vs -Fh %B%\gen\scene_vs_spv.h -Vn SCENE_VS_SPV %SH%\scene.hlsl || exit /b 1
 %DXC% %SPV% -T ps_6_0 -E ps -Fh %B%\gen\scene_ps_spv.h -Vn SCENE_PS_SPV %SH%\scene.hlsl || exit /b 1

@@ -20,6 +20,8 @@
 #include "rlog.h"
 
 /* the shaders, compiled by DXC at build time (build.cmd; sources in src\shaders) */
+#include "bloom_blur.h"
+#include "bloom_down.h"
 #include "present_ps.h"
 #include "present_vs.h"
 #include "probes_cs.h"
@@ -82,6 +84,9 @@ typedef struct {
     float texres[4];    /* the walls' and floors' high-res copy: x its scale (0: off) */
     float hdr[4];       /* HDR output: x on, y paper white / 80 (scRGB's 1.0 is 80 nits), z peak / paper white */
     float panel[4];     /* our panel on the GPU (Vulkan's present.hlsl): x on, y its scale, z, w its size (D3D12: 0) */
+    float gfx[4];       /* the glow, wet stone, path tracing's bounces, contact shadows */
+    float gfx2[4];      /* the heat shimmer, how many heat sources, the time (s) */
+    float heat[16][4];  /* what is hot: position, radius (tiles) */
 } Constants;
 #define CB_SHOT_OFF 2048   /* the screenshot's SDR copy of the constants in the 4096-byte constant buffer (HDR on) */
 
@@ -241,6 +246,9 @@ static struct {
     ID3D12PipelineState *present_hdr_pso;   /* the present pass into the HDR (FP16 scRGB) back buffers */
     bool hdr_on;                            /* the swap chain is HDR now (render_set_hdr) */
     int hdr_check;                          /* frames to the next look at the monitor's HDR */
+    ID3D12PipelineState *glow_pso[2];       /* the glow's two passes (bloom.hlsl) and their pictures, an eighth of the size */
+    ID3D12Resource *glow[2];
+    bool glow_ok;
     ID3D12PipelineState *grid_pso; /* with ray tracing started: the shader without it (ray tracing switched off) */
     ID3D12Resource *albedo, *spec, *nrough; /* Ray Reconstruction's guides (ray tracing High) */
     ID3D12Resource *color, *motion, *depth, *dlss_out, *nr_out, *final_tex, *readback, *cbuf, *vbuf, *ibuf, *atlas, *natlas, *snatlas, *grid;
@@ -484,12 +492,16 @@ static bool make_roots(void) {
     D3D12_DESCRIPTOR_RANGE ranges[4] = {{D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 3, 0, 0, 0}, {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 9, 0, 3},
                                         {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 11, 0, 13},
                                         {D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 12, 0, 15}};   /* t12: the upscaled textures */
+    /* (the present pass's glow is t13 there, 12 past its table: a range of its own below; t5 is a root buffer here) */
+    D3D12_DESCRIPTOR_RANGE all[5];
+    memcpy(all, ranges, sizeof ranges);
+    all[4] = (D3D12_DESCRIPTOR_RANGE){D3D12_DESCRIPTOR_RANGE_TYPE_SRV, 1, 13, 0, 12};
     D3D12_ROOT_PARAMETER p[CP_COUNT];
     memset(p, 0, sizeof p);
     p[0].ParameterType = D3D12_ROOT_PARAMETER_TYPE_CBV;
     p[1].ParameterType = D3D12_ROOT_PARAMETER_TYPE_DESCRIPTOR_TABLE;
-    p[1].DescriptorTable.NumDescriptorRanges = 4;
-    p[1].DescriptorTable.pDescriptorRanges = ranges;
+    p[1].DescriptorTable.NumDescriptorRanges = 5;
+    p[1].DescriptorTable.pDescriptorRanges = all;
     static const UINT GREG[7] = {3, 4, 6, 7, 5, 8, 10};   /* t10: the cards' vertices (their shadows) */
     for (int i = 0; i < 7; i++) p[2 + i].ParameterType = D3D12_ROOT_PARAMETER_TYPE_SRV, p[2 + i].Descriptor.ShaderRegister = GREG[i];
     D3D12_ROOT_SIGNATURE_DESC rd = {GP_COUNT, p, 0, NULL, D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT};
@@ -504,8 +516,9 @@ static bool make_roots(void) {
 
 /* descriptor slots: the scene's table (atlas, normal atlas, grid); the present pass's tables (the picture shown,
  * the depth, one unused) */
-enum { SLOT_ATLAS = 0, SLOT_NATLAS = 1, SLOT_GRID = 2, SLOT_SNATLAS = 3, SLOT_COLOR = 4, SLOT_DLSS = 7, SLOT_NR = 10, SLOT_SAOATLAS = 13, SLOT_HATLAS = 15, HEAP_SRV = 16 };
-enum { RTV_COLOR = 0, RTV_MOTION = 1, RTV_ALBEDO = 2, RTV_SPEC = 3, RTV_NROUGH = 4, RTV_FINAL = 5, RTV_BACK = 6, RTVS = RTV_BACK + FRAMES };
+enum { SLOT_ATLAS = 0, SLOT_NATLAS = 1, SLOT_GRID = 2, SLOT_SNATLAS = 3, SLOT_COLOR = 4, SLOT_DLSS = 7, SLOT_NR = 10, SLOT_SAOATLAS = 13, SLOT_HATLAS = 15,
+       SLOT_GLOWED = 16 /* the blurred glow at 12 past each present table: 16, 19, 22 */, SLOT_GLOW0 = 26, HEAP_SRV = 40 };
+enum { RTV_COLOR = 0, RTV_MOTION = 1, RTV_ALBEDO = 2, RTV_SPEC = 3, RTV_NROUGH = 4, RTV_FINAL = 5, RTV_GLOW = 6, RTV_BACK = 8, RTVS = RTV_BACK + FRAMES };
 
 /* ---- HDR output (g_hdr_*, above) ---- */
 /* the monitor the window is on: true when Windows runs it in HDR (its colour space ST.2084 / Rec. 2020); *peak its
@@ -788,6 +801,19 @@ bool render_init(const RenderConfig *cfg) {
     R.present_pso = make_pso(code(PRESENT_VS, sizeof PRESENT_VS), code(PRESENT_PS, sizeof PRESENT_PS), 0);
     R.present_hdr_pso = make_pso(code(PRESENT_VS, sizeof PRESENT_VS), code(PRESENT_PS, sizeof PRESENT_PS), -1);   /* (none: no HDR) */
     if (!R.scene_pso || !R.present_pso) return false;
+    {   /* the glow (2026-12-23): without it the picture is as before */
+        D3D12_CLEAR_VALUE gcv = {DXGI_FORMAT_R16G16B16A16_FLOAT, {{0, 0, 0, 1}}};
+        for (int i = 0; i < 2; i++) {
+            R.glow[i] = make_texture((w + 7) / 8, (h + 7) / 8, DXGI_FORMAT_R16G16B16A16_FLOAT, D3D12_RESOURCE_FLAG_ALLOW_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, &gcv);
+            if (R.glow[i]) ID3D12Device_CreateRenderTargetView(R.dev, R.glow[i], NULL, cpu_at(R.rtv_heap, R.rtv_step, RTV_GLOW + i));
+        }
+        R.glow_pso[0] = make_pso(code(PRESENT_VS, sizeof PRESENT_VS), code(BLOOM_DOWN, sizeof BLOOM_DOWN), -1);
+        R.glow_pso[1] = make_pso(code(PRESENT_VS, sizeof PRESENT_VS), code(BLOOM_BLUR, sizeof BLOOM_BLUR), -1);
+        R.glow_ok = R.glow[0] && R.glow[1] && R.glow_pso[0] && R.glow_pso[1];
+        if (R.glow[0]) srv(R.glow[0], DXGI_FORMAT_R16G16B16A16_FLOAT, SLOT_GLOW0);
+        for (int i = 0; i < 3 && R.glow[1]; i++) srv(R.glow[1], DXGI_FORMAT_R16G16B16A16_FLOAT, SLOT_GLOWED + 3 * i);
+        if (!R.glow_ok) RLOG_W("render", "the glow's passes failed (no glow)");
+    }
     start_rt();
     g_rp_ok = g_fxp && g_fxp->particles_init && g_fxp->particles_init(R.dev);   /* (used only while fx_particles is on) */
     g_rd_ok = g_fxp && g_fxp->decals_init && g_fxp->decals_init(R.dev);         /* (fx_decals) */
@@ -1302,6 +1328,18 @@ static void mat_mul(const float *a, const float *b, float *o) {
     memcpy(o, t, sizeof t);
 }
 
+/* the 2026-12-23 effects' constants (render_set_heat's sources with them) */
+static float g_heat[16][4];
+static int g_heat_n;
+void render_set_heat(const float (*src)[4], int n) {
+    g_heat_n = n < 0 ? 0 : n > 16 ? 16 : n;
+    if (g_heat_n) memcpy(g_heat, src, sizeof(float) * 4 * (size_t)g_heat_n);
+}
+static void gfx_constants(Constants *c, const Look *look, float secs) {
+    c->gfx[0] = look->glow, c->gfx[1] = look->wet, c->gfx[2] = (float)look->paths, c->gfx[3] = look->contact;
+    c->gfx2[0] = look->shimmer, c->gfx2[1] = (float)g_heat_n, c->gfx2[2] = fmodf(secs, 628.3185f), c->gfx2[3] = level_relief ? 1.0f : 0.0f;
+    memcpy(c->heat, g_heat, sizeof c->heat);
+}
 /* world: x east, y up, z north. view: right, up, forward rows; depth = distance along forward.
  * jx, jy: a shift of the whole picture in clip space (the DLSS jitter) */
 /* the part of the output the camera's view fills (fractions of it, from the top left): the whole by default; the
@@ -1667,6 +1705,8 @@ static void frame_orbs_and_settings(Frame *f) {
         }
         c->fxw[0] = g_fx.water ? 1.0f : 0.0f, c->fxw[1] = (float)nr, c->fxw[2] = secs, c->fxw[3] = 0;
     }
+    gfx_constants(c, look, secs);
+    if (!R.glow_ok) c->gfx[0] = 0;
 }
 
 /* the copies sent at the frame's start: the atlas's rewritten top rows (render_update_atlas) and the interface */
@@ -1860,6 +1900,22 @@ static void frame_present_pass(Frame *f) {
     Constants *c = f->c;
     int show = f->show;
     D3D12_GPU_VIRTUAL_ADDRESS cbva = f->cbva;
+    if (R.glow_ok && c->gfx[0] > 0) {   /* the glow: the bright part of the picture shown, then its blur */
+        D3D12_VIEWPORT gvp = {0, 0, (float)((R.cfg.w + 7) / 8), (float)((R.cfg.h + 7) / 8), 0, 1};
+        D3D12_RECT gsc = {0, 0, (R.cfg.w + 7) / 8, (R.cfg.h + 7) / 8};
+        ID3D12GraphicsCommandList_RSSetViewports(R.cl, 1, &gvp);
+        ID3D12GraphicsCommandList_RSSetScissorRects(R.cl, 1, &gsc);
+        ID3D12GraphicsCommandList_IASetPrimitiveTopology(R.cl, D3D_PRIMITIVE_TOPOLOGY_TRIANGLELIST);
+        for (int i = 0; i < 2; i++) {
+            D3D12_CPU_DESCRIPTOR_HANDLE gt = cpu_at(R.rtv_heap, R.rtv_step, RTV_GLOW + i);
+            barrier(R.glow[i], D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE, D3D12_RESOURCE_STATE_RENDER_TARGET);
+            ID3D12GraphicsCommandList_OMSetRenderTargets(R.cl, 1, &gt, FALSE, NULL);
+            ID3D12GraphicsCommandList_SetPipelineState(R.cl, R.glow_pso[i]);
+            ID3D12GraphicsCommandList_SetGraphicsRootDescriptorTable(R.cl, GP_TABLE, gpu_at(i ? SLOT_GLOW0 : show));
+            ID3D12GraphicsCommandList_DrawInstanced(R.cl, 3, 1, 0, 0);
+            barrier(R.glow[i], D3D12_RESOURCE_STATE_RENDER_TARGET, D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE);
+        }
+    }
     UINT bi = R.swap ? IDXGISwapChain3_GetCurrentBackBufferIndex(R.swap) : 0;
     ID3D12Resource *target = R.swap ? R.back[bi] : R.final_tex;
     D3D12_RESOURCE_STATES before = R.swap ? D3D12_RESOURCE_STATE_PRESENT : D3D12_RESOURCE_STATE_COPY_SOURCE;
