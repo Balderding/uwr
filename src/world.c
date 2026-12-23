@@ -608,6 +608,13 @@ int world_creature_card_mv(const Mesh *m, int k, int fr, const float pos[3], con
 }
 
 int world_glow_things = 1;
+/* a thing of metal lying in the world: weapons (not the cudgel), mail and plate, crowns, rings, coins, keys (scene.hlsl's
+   kind 3.15: it shines and mirrors, the Esc row Wet stone and metal) */
+static bool world_item_metal(int id) {
+    if (id < 0x0F) return id != 7;
+    if (id >= 0x20 && id <= 0x2E) return (id - 0x20) % 3 != 0;
+    return (id >= 0x30 && id <= 0x32) || (id >= 0x36 && id <= 0x3B) || id == 0xA0 || (id >= 0x101 && id <= 0x10E);
+}
 int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex *out, int cap) {
     int n = 0, left = 0, fell_back = 0;
     static const Level *warned_lv;
@@ -655,7 +662,7 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
                         if (mv) { n += mv; i = o->next; continue; }
                         if (near && item_mesh_of(pic)) fell_back++;   /* (it has a mesh: no room for it) */
                     }
-                    n += card(m, out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : 3);
+                    n += card(m, out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : world_item_metal(o->item) ? 3.15f : 3);
                     if (o->item == 0xAD)   /* the ankh's picture brighter, gold (its pixels are dark) */
                         for (int k = n - 6; k < n; k++) out[k].color[0] = 2.2f, out[k].color[1] = 1.9f, out[k].color[2] = 1.1f;
                 }

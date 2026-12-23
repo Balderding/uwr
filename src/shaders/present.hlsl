@@ -11,6 +11,24 @@ Texture2D<float4> pan : register(t3);  // our panel's overlay (the inventory: ui
 Texture2D<float4> ptx : register(t4);  // its smooth text at the window's pixels, premultiplied (ui.c's text layer)
 #endif
 
+#ifdef VKPANEL
+Texture2D<float4> glowt : register(t5);
+#else
+Texture2D<float4> glowt : register(t13);   // (t5 is a buffer in render.c's root)
+#endif
+// glowt: the glow (bloom.hlsl), an eighth of the size
+
+// the glow at a window pixel, smooth between its texels (a cubic B-spline's weights)
+float3 glow_at(float2 px) {
+    float2 q = px / 8 - 0.5, b = floor(q), f = q - b;
+    int2 hi = int2(ceil(outp.xy / 8)) - 1;
+    float2 w[4] = {(1 - f) * (1 - f) * (1 - f) / 6, (4 - 6 * f * f + 3 * f * f * f) / 6, (1 + 3 * f + 3 * f * f - 3 * f * f * f) / 6, f * f * f / 6};
+    float3 s = 0;
+    [unroll] for (int y = 0; y < 4; y++) [unroll] for (int x = 0; x < 4; x++)
+        s += glowt.Load(int3(clamp(int2(b) + int2(x - 1, y - 1), int2(0, 0), hi), 0)).rgb * w[x].x * w[y].y;
+    return s;
+}
+
 float4 vs(uint id : SV_VertexID) : SV_Position {
     float2 p = float2((id << 1) & 2, id & 2);
     return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
@@ -34,8 +52,32 @@ float3 picture(float2 px) {
                 lerp(src.Load(int3(a.x, b.y, 0)).rgb, src.Load(int3(b, 0)).rgb, f.x), f.y);
 }
 
+// Heat shimmer (gfx2.x): how far the hot air over fires and lava moves what is seen through it, window pixels
+float2 shimmer(float2 px) {
+    float2 off = 0;
+    float A = FAR_Z / (FAR_Z - NEAR_Z), B = NEAR_Z * FAR_Z / (FAR_Z - NEAR_Z);
+    float zs = B / max(A - scene_depth(px), 1e-6), t = gfx2.z;
+    int n = (int)gfx2.y;
+    [loop] for (int k = 0; k < n && k < 16; k++) {
+        float4 cc = mul(vp_nojit, float4(heat[k].xyz, 1));
+        if (cc.w < 0.3 || zs < cc.w - heat[k].w * 0.5) continue;   // behind the eye; or something stands before the hot air
+        float2 sp = float2((cc.x / cc.w * 0.5 + 0.5) * outp.x, (0.5 - cc.y / cc.w * 0.5) * outp.y);
+        float unit = outp.z * outp.y * 0.5 / cc.w;                 // window pixels a tile there
+        float2 d = (px - sp) / unit;                               // tiles; y down
+        float up = -d.y, wide = heat[k].w * (1 + 0.5 * saturate(up)), top = min(1.1, heat[k].w * 4);   // (a small fire: a low, narrow column)
+        float in_ = exp(-d.x * d.x / (wide * wide)) * smoothstep(-0.1, 0.12, up) * (1 - smoothstep(top * 0.3, top, up));
+        if (in_ < 0.01) continue;
+        float2 w = float2(sin(d.y * 34 + t * 9 + k) + 0.6 * sin(d.y * 61 + t * 14 + d.x * 17), 0.5 * sin(d.x * 41 + d.y * 23 + t * 11));
+        off += w * in_ * unit * 0.004;
+    }
+    return off * gfx2.x;
+}
+
 float4 ps(float4 pos : SV_Position) : SV_Target {
-    float3 c = max(picture(pos.xy) * post.x, 0);
+    float2 ppx = pos.xy;
+    if (gfx2.x > 0 && gfx2.y > 0) ppx = clamp(ppx + shimmer(ppx), 0.5, outp.xy - 0.5);
+    float3 c = max(picture(ppx) * post.x, 0);
+    if (gfx.x > 0) c += glow_at(ppx) * gfx.x;
     float l = lum(c);
     c = max(lerp(l.xxx, c, post.y), 0);
     // a shoulder: up to 0.6 as it is, above it eased toward the brightest the screen shows: white (1) in SDR; in HDR

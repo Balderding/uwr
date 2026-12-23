@@ -635,40 +635,43 @@ static bool start_device(void)
     return true;
 }
 
+#include "render_vk_glow.h"
 static bool start_present(void)
 {
-    VkDescriptorSetLayoutBinding b[6] = {
+    VkDescriptorSetLayoutBinding b[7] = {
         {0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, VK_SHADER_STAGE_VERTEX_BIT | VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {16, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {17, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {18, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},
         {19, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},   /* our panel's overlay (pan) */
         {20, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},   /* and its smooth text (ptx) */
+        {21, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, VK_SHADER_STAGE_FRAGMENT_BIT, NULL},   /* the glow (render_vk_glow.h) */
     };
-    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 6, .pBindings = b};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 7, .pBindings = b};
     if (vkCreateDescriptorSetLayout(V.dev, &li, NULL, &V.dsl) != VK_SUCCESS) return false;
     VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &V.dsl};
     if (vkCreatePipelineLayout(V.dev, &pli, NULL, &V.pl) != VK_SUCCESS) return false;
     /* (the pool: this set and the scene's, start_scene) */
     /* (the pool: this set, the scene's and the probes', start_scene and rt_start) */
-    VkDescriptorPoolSize ps[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 24}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16},
+    VkDescriptorPoolSize ps[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 4}, {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 26}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 16},
                                   {VK_DESCRIPTOR_TYPE_ACCELERATION_STRUCTURE_KHR, 2}};
     VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 4, .poolSizeCount = g_rt_dev ? 4u : 3u, .pPoolSizes = ps};
     if (vkCreateDescriptorPool(V.dev, &dpi, NULL, &V.dpool) != VK_SUCCESS) return false;
     VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = V.dpool, .descriptorSetCount = 1, .pSetLayouts = &V.dsl};
     if (vkAllocateDescriptorSets(V.dev, &dai, &V.set) != VK_SUCCESS) return false;
     VkDescriptorBufferInfo cb = {V.cbuf.buf, 0, sizeof(Constants)};
-    VkDescriptorImageInfo im[5] = {{VK_NULL_HANDLE, V.scene.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+    VkDescriptorImageInfo im[6] = {{VK_NULL_HANDLE, V.scene.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                    {VK_NULL_HANDLE, V.depth.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                    {VK_NULL_HANDLE, V.ui.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
                                    {VK_NULL_HANDLE, V.pan.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
-                                   {VK_NULL_HANDLE, V.ptx.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
-    VkWriteDescriptorSet w[6] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = V.set, .dstBinding = 0, .descriptorCount = 1,
+                                   {VK_NULL_HANDLE, V.ptx.view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL},
+                                   {VK_NULL_HANDLE, GW.img[1].view, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL}};
+    VkWriteDescriptorSet w[7] = {{VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = V.set, .dstBinding = 0, .descriptorCount = 1,
                                   .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &cb}};
-    for (int i = 0; i < 5; i++)
+    for (int i = 0; i < 6; i++)
         w[1 + i] = (VkWriteDescriptorSet){VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = V.set, .dstBinding = 16u + (uint32_t)i,
                                           .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &im[i]};
-    vkUpdateDescriptorSets(V.dev, 6, w, 0, NULL);
+    vkUpdateDescriptorSets(V.dev, 7, w, 0, NULL);
 
     VkShaderModule vs = shader(PRESENT_VS_SPV, sizeof PRESENT_VS_SPV), fs = shader(PRESENT_PS_SPV, sizeof PRESENT_PS_SPV);
     if (!vs || !fs) return false;
@@ -696,9 +699,9 @@ static bool start_present(void)
     vkDestroyShaderModule(V.dev, fs, NULL);
     if (r == VK_SUCCESS && H.pipe && vkAllocateDescriptorSets(V.dev, &dai, &H.shot_set) == VK_SUCCESS) {
         VkDescriptorBufferInfo cb2 = {V.cbuf.buf, CB_SHOT_OFF, sizeof(Constants)};
-        for (int i = 0; i < 6; i++) w[i].dstSet = H.shot_set;
+        for (int i = 0; i < 7; i++) w[i].dstSet = H.shot_set;
         w[0].pBufferInfo = &cb2;
-        vkUpdateDescriptorSets(V.dev, 6, w, 0, NULL);
+        vkUpdateDescriptorSets(V.dev, 7, w, 0, NULL);
     } else if (H.pipe) vkDestroyPipeline(V.dev, H.pipe, NULL), H.pipe = VK_NULL_HANDLE;
     return r == VK_SUCCESS;
 }
@@ -1156,8 +1159,9 @@ bool render_init(const RenderConfig *cfg)
     memset(V.cbuf.ptr, 0, 4096);
     memset(V.lights.ptr, 0, sizeof(GpuLight) * (MAX_LIGHTS + 1));
     for (int i = 0; i < 64 * 64 * TILE_LIGHTS; i++) ((u32 *)V.tiles.ptr)[i] = NO_LIGHT;
-    if (!first_contents() || !start_present()) return logf_("render: the Vulkan present pass failed\n"), render_shutdown(), false;
+    if (!glow_images() || !first_contents() || !start_present()) return logf_("render: the Vulkan present pass failed\n"), render_shutdown(), false;
     if (!start_scene()) return logf_("render: the Vulkan scene pass failed\n"), render_shutdown(), false;
+    glow_start();
     rt_start();
     dlss_start();   /* always (when the card has it): the settings only say whether DLSS starts on */
     DL.on = DL.ok && cfg->dlss;
@@ -1193,6 +1197,7 @@ void render_shutdown(void)
            NGX asks for; the 2026-11-22 exit crash itself was its shutdown and our unflushed output: ngx_vk.c) */
         dlss_stop();
         drop_swapchain(VK_NULL_HANDLE);
+        glow_stop();
         if (V.present) vkDestroyPipeline(V.dev, V.present, NULL);
         if (H.pipe) vkDestroyPipeline(V.dev, H.pipe, NULL);
         free_img(&H.pic);
@@ -1247,6 +1252,7 @@ static struct {
     bool marked[PF_N];
     double cpu_at[PF_N], cpu[PF_N];
     double gpu[PF_N], gpu_total, gpu_worst, cpu_acq, cpu_rec, cpu_wait, cpu_pres, cpu_worst;
+    double drawn; int ndrawn;   /* the frames whose GPU work passed 1 ms: those that drew the scene */
     int n;
 } PF;
 static double pf_ms(void)
@@ -1312,12 +1318,13 @@ static void pf_end(double t_acq, double t_rec, double t_wait, double t_pres)
     }
     PF.gpu_total += total;
     if (total > PF.gpu_worst) PF.gpu_worst = total;
+    if (total > 1.0) PF.drawn += total, PF.ndrawn++;
     PF.cpu_acq += t_acq, PF.cpu_rec += t_rec, PF.cpu_wait += t_wait, PF.cpu_pres += t_pres;
     double all = t_acq + t_rec + t_wait + t_pres;
     if (all > PF.cpu_worst) PF.cpu_worst = all;
     if (++PF.n < 120) return;
     char line[1024];
-    int at = snprintf(line, sizeof line, "render: perf (%dx%d): GPU %.2f ms a frame (worst %.2f):", V.cfg.w, V.cfg.h, PF.gpu_total / PF.n, PF.gpu_worst);
+    int at = snprintf(line, sizeof line, "render: perf (%dx%d): GPU %.2f ms a frame (worst %.2f; %d drawn, %.2f each):", V.cfg.w, V.cfg.h, PF.gpu_total / PF.n, PF.gpu_worst, PF.ndrawn, PF.ndrawn ? PF.drawn / PF.ndrawn : 0.0);
     for (int k = 1; k < PF_N && at < (int)sizeof line - 80; k++)
         if (PF.gpu[k] > 0.005 * PF.n) at += snprintf(line + at, sizeof line - at, " %s %.2f,", PF_NAME[k], PF.gpu[k] / PF.n);
     at = 0;
@@ -1331,7 +1338,7 @@ static void pf_end(double t_acq, double t_rec, double t_wait, double t_pres)
           PF.cpu_acq / PF.n, PF.cpu_rec / PF.n, PF.cpu_wait / PF.n, PF.cpu_pres / PF.n, PF.cpu_worst);
     memset(PF.gpu, 0, sizeof PF.gpu);
     PF.gpu_total = PF.gpu_worst = PF.cpu_acq = PF.cpu_rec = PF.cpu_wait = PF.cpu_pres = PF.cpu_worst = 0;
-    PF.n = 0;
+    PF.n = PF.ndrawn = 0, PF.drawn = 0;
 }
 
 bool render_frame(const Camera *cam, const Look *look, bool reset)
@@ -1470,6 +1477,8 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         }
         c->fxw[0] = g_fx.water ? 1.0f : 0.0f, c->fxw[1] = (float)nr, c->fxw[2] = secs, c->fxw[3] = 0;
     }
+    gfx_constants(c, look, secs);
+    if (!GW.ok) c->gfx[0] = 0;
 
     /* the swap chain's image for this frame (made again when the window changed) */
     uint32_t si = UINT32_MAX;
@@ -1616,6 +1625,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     const bool up = dlss && dlss_evaluate(high, jx, jy, rw, rh, reset);
     if (dlss && !up) c->size[3] = 1;   /* (the scene itself is shown: present.hlsl scales it up) */
     present_source(up ? &DL.out : &V.scene);
+    if (c->gfx[0] > 0) glow_draw(up ? &DL.out : &V.scene);
     pf_mark(PF_DLSS);
     /* the present pass into the output's picture: the 8-bit one, or with HDR on the FP16 one (the window's); a
        screenshot with HDR on: the same frame drawn again as SDR (the constants' copy, hdr.x 0) into the 8-bit one */

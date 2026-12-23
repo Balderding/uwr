@@ -82,6 +82,44 @@ float3 shadow(float3 a, float3 b) {
 #endif
 }
 
+// Wet stone (gfx.y): how wet the stone is here, 0..1. Damp in broad patches, wettest in the joints and hollows (the
+// height map's low places) and on what faces up; walls streaked from above.
+float wet_noise(float2 p) {
+    float2 i = floor(p), f = p - i;
+    f = f * f * (3 - 2 * f);
+    int2 c = int2(i);   // (whole numbers: a sine hash rounds apart at the cells' edges and shows them)
+    #define WH(o) ((pcg(pcg((uint)(c.x + int(o.x)) + 40503u) + (uint)(c.y + int(o.y))) & 0xFFFF) / 65535.0)
+    return lerp(lerp(WH(float2(0, 0)), WH(float2(1, 0)), f.x), lerp(WH(float2(0, 1)), WH(float2(1, 1)), f.x), f.y);
+    #undef WH
+}
+float wetness(float3 p, float3 Ng, float height) {
+    float up = saturate(Ng.y);
+    float2 q = abs(Ng.y) > 0.5 ? p.xz * 1.3 : float2((p.x + p.z) * 3.0, p.y * 0.7);
+    float n = 0.65 * wet_noise(q) + 0.35 * wet_noise(q * 2.7 + 11.3);
+    float patchy = smoothstep(0.42, 0.68, n);
+    return saturate(patchy * (0.45 + 0.55 * up) * (1.25 - 0.8 * height)) * (Ng.y < -0.5 ? 0.3 : 1);
+}
+#ifdef RT
+// Contact shadows (gfx.w): is an object (never the level itself: mask 0xFE) close by along dir
+bool object_near(float3 a, float3 dir, float len) {
+    RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> q;
+    RayDesc r;
+    r.Origin = a, r.Direction = dir, r.TMin = 0.0, r.TMax = len;
+    q.TraceRayInline(scene_as, RAY_FLAG_NONE, 0xFE, r);
+    while (q.Proceed()) {
+        if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
+        uint p = q.CandidatePrimitiveIndex();
+        SVtx v0 = sverts[p * 3], v1 = sverts[p * 3 + 1], v2 = sverts[p * 3 + 2];
+        if (v0.col.a > 3.25 && v0.col.a < 4.5) continue;   // glass, flames
+        float2 bc = q.CandidateTriangleBarycentrics();
+        float2 uv = v0.uv * (1 - bc.x - bc.y) + v1.uv * bc.x + v2.uv * bc.y;
+        if (v0.rect.z > 0 && atlas_at(v0.rect, uv).a < 0.5) continue;
+        q.CommitNonOpaqueTriangleHit();
+    }
+    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT;
+}
+#endif
+
 // The relief's own shadow on a wall or a floor (the user, 2026-11-14): how much of a light reaches the texel at uv
 // past the texture's relief, by its height map (the normal atlas's alpha, NNN_p.png: 1 the stones' faces, low the
 // joints). Lt: the way to the light in the texture's axes (x along u, y along v, z out of the face); depth: how far
@@ -289,12 +327,26 @@ PO ps(VO i) {
     if (linfo.w > 0.5 && linfo.w < 1.5) { o.color = float4(lin(N * 0.5 + 0.5) * size.z, 1); return o; }
     if (linfo.w > 1.5 && linfo.w < 2.5) { o.color = float4((water ? 1.0 : 0.0).xxx * size.z * 4, 1); return o; }   // the checks: the water's mask
 
+    // wet stone: darker, and a tight highlight and a reflection on it (below), smoother than the dry stone's normals
+    float wet = gfx.y > 0 && texrelief && !lava ? gfx.y * wetness(i.wpos, Ng, nm.a) : 0;
+    if (wet > 0) {
+        c.rgb *= 1 - 0.3 * wet;
+        N = normalize(lerp(N, Ng, saturate(1.5 * wet)));   // (water lies level over the stone's grain)
+        shine = max(shine, 0.28 * wet), shine_pow = lerp(24, 70, wet), relief = true;
+    }
+
+    // a metal thing on the ground (kind 3.15: world.c world_item_metal): its highlights and, traced, what it mirrors
+    bool metal = gfx.y > 0 && i.col.a > 3.1 && i.col.a < 3.2;
+    if (metal) shine = max(shine, 1.2 * gfx.y), shine_pow = 32;
+
     // the lights, each seen through a shadow ray (aimed at a random point of the light, so the edges of
     // shadows are soft once DLSS has gathered a few frames); on relief, a stone edge toward the light shades
     uint seed = pcg((uint)i.pos.x * 1973u + (uint)i.pos.y * 9277u + (uint)eye.w * 26699u);
     float3 acc = 0, sheen = 0;
     float3 V = normalize(eye.xyz - i.wpos);
-    float3 pl = i.wpos + Ng * 0.01;
+    // raised stones (gfx2.w): the rays start above the relief (0.035 of a tile), so that its coarse triangles do not shade
+    // themselves in slashes; the stones' own shadows are relief_shadow's, by the finer height map
+    float3 pl = i.wpos + Ng * (gfx2.w > 0.5 && texrelief ? 0.04 : 0.01);
     [loop] for (uint m = 0; m <= 8; m++) {
         uint k = light_at(pl, m);
         if (k == NO_LIGHT) break;
@@ -316,7 +368,9 @@ PO ps(VO i) {
         // with every bevel and crack, where the diffuse light only dims them a little
         if (shine > 0 && (relief || water)) {
             float3 H = normalize(L + V);
-            sheen += e / max(saturate(dot(N, L)), 0.2) * pow(saturate(dot(N, H)), shine_pow) * shine * vis;
+            // (a placed light's highlight is gone before its tiles end: no straight edge on the wet floor)
+            float edge = wet > 0 && k != 0 ? 1 - smoothstep(0.55, 1.0, d / max(lights[k].pr.w, 1e-3)) : 1;
+            sheen += e / max(saturate(dot(N, L)), 0.2) * pow(saturate(dot(N, H)), shine_pow) * shine * vis * edge;
         }
     }
     {   // the lava round the point (the grid's z: 2): its glow, a warm unshadowed light falling off with distance,
@@ -338,13 +392,38 @@ PO ps(VO i) {
     }
     float3 refl = 0;
 #ifdef RT
+    if (wet > 0.02) {   // what the wet stone mirrors, by its Fresnel; a little scattered (the cleaner gathers it)
+        float3 Rw = normalize(reflect(-V, N) + (float3(rnd(seed), rnd(seed), rnd(seed)) * 2 - 1) * lerp(0.3, 0.05, wet));
+        if (dot(Rw, Ng) < 0.02) Rw = normalize(Rw + Ng * (0.02 - dot(Rw, Ng)));
+        float fw = (0.04 + 0.96 * pow(1 - saturate(dot(N, V)), 5)) * wet, hw;
+        refl += ray_light(i.wpos + Ng * 0.02, Rw, probes, look.y, false, seed, hw) * fw;
+#ifdef RTHIGH
+        o.spec = float4(fw.xxx, 1);
+#endif
+    }
+    if (metal) {
+        float3 Rm = reflect(-V, N);
+        float hm;
+        refl += ray_light(i.wpos + V * 0.05, Rm, probes, look.y, false, seed, hm) * lin(c.rgb) * gfx.y * 1.5;
+    }
+    float touch = 1;   // (on the direct light and, below, the bounced)
+    if (gfx.w > 0 && !card && !wquad && !water && !lava) {   // contact shadows: objects close over this point
+        float near = 0;
+        [unroll] for (int cs = 0; cs < 2; cs++) {
+            float a1 = rnd(seed), a2 = rnd(seed) * 6.2831853, ar = sqrt(a1);
+            float3 q1 = normalize(cross(Ng, abs(Ng.y) < 0.99 ? float3(0, 1, 0) : float3(1, 0, 0))), q2 = cross(Ng, q1);
+            float3 cd = q1 * (ar * cos(a2)) + q2 * (ar * sin(a2)) + Ng * sqrt(saturate(1 - a1));
+            near += object_near(pl, cd, 0.32) ? 0.5 : 0;
+        }
+        touch = max(0, 1 - 1.5 * gfx.w * near);
+    }
     if (water) {   // the reflection: what the mirrored view ray sees, lit as it is, by the water's Fresnel
         // a rough surface: the mirrored ray scattered a little each frame (DLSS gathers it into a blur), and weak
         float3 Rd = normalize(reflect(-V, N) + (float3(rnd(seed), rnd(seed), rnd(seed)) * 2 - 1) * (WATER_PLAIN ? 0.07 : 0.18));
         if (Rd.y < 0.02) Rd = normalize(Rd - float3(0, Rd.y - 0.02, 0));
         float fr = WATER_PLAIN ? 0.02 + 0.98 * pow(1 - saturate(dot(N, V)), 5) : 0.04 + 0.96 * pow(1 - saturate(dot(N, V)), 5);
         float ht;
-        refl = ray_light(i.wpos + Ng * 0.02, Rd, probes, look.y, false, seed, ht) * fr * (WATER_PLAIN ? 1.0 : 0.35);
+        refl += ray_light(i.wpos + Ng * 0.02, Rd, probes, look.y, false, seed, ht) * fr * (WATER_PLAIN ? 1.0 : 0.35);
     }
 #endif
 #if defined(RTHIGH)
@@ -356,13 +435,16 @@ PO ps(VO i) {
         float3 dir = normalize(t1 * (r * cos(u2)) + t2 * (r * sin(u2)) + N * sqrt(saturate(1 - u1)));
         if (dot(dir, Ng) < 0.01) dir = normalize(dir - Ng * (2 * dot(dir, Ng) - 0.02));
         float ht;
-        acc += ray_light(i.wpos + Ng * 0.02, dir, probes, look.y, true, seed, ht) * look.y * reach_window_seen(pl);
+        float3 back = gfx.z > 0.5 ? path_light(i.wpos + Ng * 0.02, dir, probes, look.y, (int)gfx.z, seed)
+                                  : ray_light(i.wpos + Ng * 0.02, dir, probes, look.y, true, seed, ht);
+        acc += back * look.y * reach_window_seen(pl);
     }
-    o.nrough = float4(N, 1);
+    o.nrough = float4(N, lerp(1, 0.25, wet));
 #elif defined(RT)
     acc += bounce_at(probes, i.wpos + Ng * 0.05, N) * look.y * reach_window_seen(pl);
 #endif
 #ifdef RT
+    acc *= touch;
     // the effects' water: the caustics, the lights that reach it focused by its waves into bright threads on what lies
     // under (the ray-traced builds only: the light arriving is the traced light)
     if (water && fxw.x > 0.5) {

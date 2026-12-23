@@ -42,12 +42,12 @@ passed over.
 | Tab | Presets | What each one sets |
 | --- | --- | --- |
 | Display | Default | Field of view 85, Smooth motion On, Message fade 5 s, the three door rows On, Font size 80%, Menu text, Conversation text and Message text Smooth, Menu background Solid colour, Quick menu drawing On, Quick inventory drawing On, Quick conversation drawing On, Pointer in menus System, Character sheet Full, Mini-map Off. |
-| Graphics | Default | DLSS Super Resolution On in DLAA mode, Ray tracing On, Ray Reconstruction On, DLSS 5 On (style B - Natural, intensity and structure 100%), Bounced light On, Object shadows On, Textures Original, the three map detail rows As the textures, Normal maps On at strength 0.75, Joint shadows 100%, Relief shadows Depth 8, Light colour CAT16, Light fade 2 / 3 / 4 tiles, Fire breathing 20%, Light adaptation Automatic, HDR output On, Frame overlap On. |
-| | Fastest | As Default, but DLSS mode Performance, Bounced light Off, Object shadows Off, Relief shadows Off. |
+| Graphics | Default | DLSS Super Resolution On in DLAA mode, Ray tracing On, Ray Reconstruction On, DLSS 5 On (style B - Natural, intensity and structure 100%), Bounced light On, Object shadows On, Textures Original, the three map detail rows As the textures, Normal maps On at strength 0.75, Joint shadows 100%, Relief shadows Depth 8, Light colour CAT16, Light fade 2 / 3 / 4 tiles, Fire breathing 20%, Light adaptation Automatic, HDR output On, Frame overlap On, Path tracing Off, Raised stone On, Wet stone and metal 0.50, Contact shadows 0.60. |
+| | Fastest | As Default, but DLSS mode Performance, Bounced light Off, Object shadows Off, Relief shadows Off, Wet stone and metal 0.00, Contact shadows 0.00. |
 | | Balanced | As Default, but DLSS mode Quality and Textures Upscaled 256. |
 | | Best picture | As Default (DLAA), but DLSS Ray Reconstruction On, Textures Upscaled 512 and Relief shadows Depth 8. |
 | Sprites | (no presets) | Each row is switched on its own. |
-| Effects | Default | Particles, Decals and Water On, Fog and light shafts High; Campfire smoke, Water fog and Glowing stones On; Moonstone light 10%, Fire elemental light 30%. |
+| Effects | Default | Particles, Decals and Water On, Fog and light shafts High; Campfire smoke, Water fog and Glowing stones On; Moonstone light 10%, Fire elemental light 30%, Glow 0.50, Heat shimmer 1.00. |
 | | All off | Every row of the tab Off. |
 | | All on | As Default (Particles, Decals and Water On). |
 | Fog and smoke | Default | Every row of the tab at its default (the main Fog and smoke switch is left as it is). |
@@ -211,6 +211,10 @@ Rows marked "card" are shown only when the graphics card and its driver can do w
 | **Normal map strength** | 0.25 to 4.00, steps of 0.25. Default 0.75 | How deep the stone's bumps look. | Normal maps on. |
 | **Stone sheen** | 0.00 (default) to 1.00, steps of 0.05 | A shine on the stone walls and floors. 0 is none. | |
 | **Joint shadows (AO)** | Off, or 25% to 200% in steps of 25. Default 100% | Darkens the joints and hollows between the stones of walls and floors, where little light would reach ("ambient occlusion", AO). Higher is darker. | |
+| **Path tracing** | Off (default), 2, 4 or 8 bounces | Follows every pixel's light through that many bounces, each one lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. | Ray tracing and DLSS Ray Reconstruction. |
+| **Raised stone** | On (default) / Off | On, the stones of walls and floors stand out as real shapes. Off, walls and floors are flat, as in the original, and only the light picks out the bumps. The level is built again when you switch it. | |
+| **Wet stone and metal** | 0.00 (dry) to 1.00, steps of 0.10. Default 0.50 | Damp patches on walls and floors, and metal things on the ground, shine and mirror the light round them. | Ray tracing for the reflections. |
+| **Contact shadows** | 0.00 (none) to 1.00, steps of 0.10. Default 0.60 | The floor and walls darken where an object or a creature stands close to them. | Ray tracing and Object shadows. |
 | **Relief shadows** | Off, or Depth 1 to 8. Default Depth 8 | The stones cast small shadows of their own across walls and floors, away from each light. A higher depth treats the stone's relief as deeper, so the shadows are stronger. | |
 | **Sprite normal strength** | 0.00 to 1.00, steps of 0.05. Default 0.50 | How strongly the objects' and creatures' pictures are lit by their normal maps. 0 is flat. | |
 | **Sprite joint shadows** | 0.00 to 1.00, steps of 0.05. Default 0.50 | How dark the objects' and creatures' occlusion maps make their creases. 0 is none. | |
@@ -254,6 +258,8 @@ same room as the original. The game looks for them when it starts. The original 
 | **Decals** | On (default) / Off | Marks left on floors and walls, such as blood. |
 | **Water** | On (default) / Off | Water that moves and bends the view of what lies under it. |
 | **Fog and light shafts** | Off / Low / Medium / High (default) | Fog in the air, and shafts of light through it. (Its row did not show until 2026-11-18.) |
+| **Glow** | 0.00 (none) to 2.00, steps of 0.10. Default 0.50 | A soft glow round fires, lava, lights and other bright things. |
+| **Heat shimmer** | 0.00 (none) to 2.00, steps of 0.10. Default 1.00 | The hot air over fires and lava bends what you see through it. |
 | **Campfire smoke** | On (default) / Off | Grey smoke rises from every campfire, spreads under the ceiling and thins out over a few seconds. Needs Particles. |
 | **Water fog** | On (default) / Off | A thin pale fog lies over the water near you and drifts slowly. Needs Particles. |
 | **Glowing stones** | On (default) / Off | Glowing rocks, orbs and orb rocks shine and light the floor about a foot round them. Off, they are plain objects, as in the original. |

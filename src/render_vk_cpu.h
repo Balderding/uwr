@@ -52,6 +52,9 @@ typedef struct {
     float texres[4];    /* the walls' and floors' high-res copy: x its scale (0: off) */
     float hdr[4];       /* HDR output: x on, y paper white / 80 (scRGB's 1.0 is 80 nits), z peak / paper white */
     float panel[4];     /* our panel on the GPU (Vulkan's present.hlsl): x on, y its scale, z, w its size (D3D12: 0) */
+    float gfx[4];       /* the glow, wet stone, path tracing's bounces, contact shadows */
+    float gfx2[4];      /* the heat shimmer, how many heat sources, the time (s) */
+    float heat[16][4];  /* what is hot: position, radius (tiles) */
 } Constants;
 
 /* a light as the shaders take it (common.hlsli GLight) */
@@ -183,6 +186,19 @@ static void mat_mul(const float *a, const float *b, float *o) {
     for (int r = 0; r < 4; r++)
         for (int c = 0; c < 4; c++) t[r * 4 + c] = a[r * 4] * b[c] + a[r * 4 + 1] * b[4 + c] + a[r * 4 + 2] * b[8 + c] + a[r * 4 + 3] * b[12 + c];
     memcpy(o, t, sizeof t);
+}
+
+/* the 2026-12-23 effects' constants (render_set_heat's sources with them) */
+static float g_heat[16][4];
+static int g_heat_n;
+void render_set_heat(const float (*src)[4], int n) {
+    g_heat_n = n < 0 ? 0 : n > 16 ? 16 : n;
+    if (g_heat_n) memcpy(g_heat, src, sizeof(float) * 4 * (size_t)g_heat_n);
+}
+static void gfx_constants(Constants *c, const Look *look, float secs) {
+    c->gfx[0] = look->glow, c->gfx[1] = look->wet, c->gfx[2] = (float)look->paths, c->gfx[3] = look->contact;
+    c->gfx2[0] = look->shimmer, c->gfx2[1] = (float)g_heat_n, c->gfx2[2] = fmodf(secs, 628.3185f), c->gfx2[3] = level_relief ? 1.0f : 0.0f;
+    memcpy(c->heat, g_heat, sizeof c->heat);
 }
 
 /* world: x east, y up, z north. view: right, up, forward rows; depth = distance along forward.

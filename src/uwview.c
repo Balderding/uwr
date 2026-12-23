@@ -57,6 +57,8 @@ static void item_style_set(int style) {
     world_items_3d = style == 1 || style == 2 ? style : 0;
     level_items_hd = ui_items_hd = style == 3;
 }
+/* 2026-12-23: the graphics effects, each its own Esc row */
+static struct { float glow, wet, contact, shimmer; int paths, raised; } GX = {0.5f, 0.5f, 0.6f, 1.0f, 0, 1};
 static int item_style_get(void) { return level_items_hd ? 3 : world_items_3d; }
 
 static bool started;
@@ -223,6 +225,12 @@ static void read_settings(const char *path)
         else if (!strcmp(key, "flame_swell")) render_set_puff_depth(flame_swell = v);   /* the fires' coherent swell, 0-0.5 */   /* objects, creatures, doors */                 /* uw.exe's: the vertical field of view, degrees */   /* uw.exe's: how fast the mouse turns the view */
         else if (!strcmp(key, "invert_mouse")) S.invert_mouse = (int)v;   /* tiles a bounce ray goes (8) */
         else if (!strcmp(key, "rt_bounces")) S.bounces = (int)v;     /* 1 one bounce; 2+ the probes' feedback */
+        else if (!strcmp(key, "gfx_glow")) GX.glow = v < 0 ? 0 : v > 2 ? 2 : v;
+        else if (!strcmp(key, "gfx_wet")) GX.wet = v < 0 ? 0 : v > 1 ? 1 : v;
+        else if (!strcmp(key, "gfx_contact")) GX.contact = v < 0 ? 0 : v > 1 ? 1 : v;
+        else if (!strcmp(key, "gfx_shimmer")) GX.shimmer = v < 0 ? 0 : v > 2 ? 2 : v;
+        else if (!strcmp(key, "gfx_paths")) GX.paths = (int)v < 0 ? 0 : (int)v > 8 ? 8 : (int)v;
+        else if (!strcmp(key, "gfx_raised")) GX.raised = v != 0;
         else if (!strcmp(key, "sheen")) S.sheen = v;   /* the port: the stone's sheen, 0 none */
         else if (!strcmp(key, "port_normal_strength")) S.normal_strength = v;
         else if (!strcmp(key, "torch_in_hand")) S.hand = (int)v;   /* the port: the light held up over the head (1), or at the eye (0) */
@@ -612,7 +620,7 @@ static bool level_build(int n)
     if (nl < 0) nl = 0;
     lights_tiles(&lv, lights, nl, tiles);
     nlights = nbase = nl, mv_index = -1, mv_tried = false, burn_sig = 0;
-    level_relief = false; /* the original's flat walls and floors, our normal maps on them */
+    level_relief = GX.raised != 0; /* raised stones, or the original's flat walls and floors with our normal maps on them */
     bt[1] = clock();
     bool mesh_ok = level_mesh(&lv, data, NULL, 0, &m);
     bt[2] = clock();
@@ -3897,6 +3905,23 @@ static int opt_more(int id, int step, char *value, int n)
         render_set_puff_depth(flame_swell);
         return r;
     }
+    /* (2026-12-23) the graphics effects */
+    case 106: return opt_num(&GX.glow, step, 0, 2.0f, 0.1f, "gfx_glow", "", 0, 0, value, n);
+    case 107: return opt_num(&GX.wet, step, 0, 1.0f, 0.1f, "gfx_wet", "", 0, 0, value, n);
+    case 108: return opt_num(&GX.contact, step, 0, 1.0f, 0.1f, "gfx_contact", "", 0, 0, value, n);
+    case 109: return opt_num(&GX.shimmer, step, 0, 2.0f, 0.1f, "gfx_shimmer", "", 0, 0, value, n);
+    case 110: {  /* Path tracing: off, or the bounces followed */
+        static const int B[4] = {0, 2, 4, 8};
+        int k = GX.paths >= 8 ? 3 : GX.paths >= 4 ? 2 : GX.paths >= 1 ? 1 : 0;
+        if (step) GX.paths = B[k = (k + (step > 0 ? 1 : 3)) % 4], snprintf(t, sizeof t, "%d", GX.paths), settings_save("gfx_paths", t);
+        if (!k) snprintf(value, (size_t)n, "Off");
+        else snprintf(value, (size_t)n, "%d bounces%s", B[k], render_rt_high_active() ? "" : " (needs Ray Reconstruction)");
+        return 1;
+    }
+    case 111:    /* Raised stone: the level built again with it or without */
+        if (step) GX.raised = !GX.raised, settings_save("gfx_raised", GX.raised ? "1" : "0"), lv_number = 0;
+        snprintf(value, (size_t)n, "%s", GX.raised ? "On" : "Off");
+        return 1;
     case 105: {  /* Log detail (the front end's own row, kept in its uw1port.cfg): this DLL's logger has its own level,
                     set here. step = the level + 1 (1 Errors only to 4 Everything); 0 reads it */
         static const char *const L[4] = {"Errors only", "Warnings", "Normal", "Everything"};
@@ -4314,6 +4339,34 @@ static void frame_compare_shots(bool ok)
     }
 }
 /* one frame: the interface layer (uwv_ui_size, RGBA, rows from the top) over the scene, presented */
+/* what is hot near the eye, nearest first: the lava's tiles and the flames (present.hlsl's shimmer) */
+static void frame_heat(void)
+{
+    float src[16][4], dd[16];
+    int n = 0;
+    if (lv_number && GX.shimmer > 0) {
+        int cx = (int)cam.pos[0], cz = (int)cam.pos[2];
+        for (int pass = 0; pass < 2; pass++)
+            for (int k = 0; k < (pass ? nlights : 17 * 17); k++) {
+                float p[4];
+                if (pass) {
+                    if (lights[k].kind != LIGHT_WALL_TORCH || lights[k].flame < 0.011f) continue;
+                    memcpy(p, lights[k].pos, 12), p[3] = lights[k].flame * 0.8f, p[3] = p[3] < 0.06f ? 0.06f : p[3] > 0.2f ? 0.2f : p[3];   /* (wider, it bent the walls beside the fire) */
+                } else {
+                    int x = cx + k % 17 - 8, z = cz + k / 17 - 8;
+                    if (x < 0 || z < 0 || x > 63 || z > 63 || !level_lava[z * 64 + x]) continue;
+                    p[0] = (float)x + 0.5f, p[2] = (float)z + 0.5f, p[1] = level_floor_y(&lv, p[0], p[2]), p[3] = 0.5f;
+                }
+                float ex = p[0] - cam.pos[0], ey = p[1] - cam.pos[1], ez = p[2] - cam.pos[2], d = ex * ex + ey * ey + ez * ez;
+                if (d > 100) continue;
+                if (n == 16 && dd[15] <= d) continue;
+                int at = n < 16 ? n++ : 15;
+                while (at > 0 && dd[at - 1] > d) dd[at] = dd[at - 1], memcpy(src[at], src[at - 1], 16), at--;
+                dd[at] = d, memcpy(src[at], p, 16);
+            }
+    }
+    render_set_heat((const float (*)[4])src, n);
+}
 static bool clip_wanted;                /* P: the next frame to the clipboard */
 UWV_API int uwv_frame(const unsigned char *ui_rgba)
 {
@@ -4328,7 +4381,8 @@ UWV_API int uwv_frame(const unsigned char *ui_rgba)
         else RLOG_E("view", "the comparison's interface layer: out of memory (the live one used)");
     }
     render_set_ui(cmp_phase && cmp_phase < 3 && cmp_ui ? cmp_ui : ui_rgba);
-    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow};
+    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow, GX.glow, GX.wet, GX.contact, GX.shimmer, GX.paths};
+    frame_heat();
     frame_compare_fx(&look);
     fx_frame();
     if (cmp_phase == 1 || cmp_phase == 2) {

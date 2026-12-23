@@ -58,6 +58,17 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+Six new graphics effects, each with its own row in the Esc menu:
+- Glow (Effects): a soft glow round lava, fires and other bright things.
+- Heat shimmer (Effects): the hot air over lava and fires bends what you see through it.
+- Raised stone (Graphics): the stones of walls and floors stand out as real shapes. Levels take a second or two
+  longer to load with it; Off gives the flat walls back.
+- Wet stone and metal (Graphics): damp patches and metal things shine and mirror the light round them.
+- Contact shadows (Graphics): the floor darkens under and beside objects. Needs ray tracing.
+- Path tracing (Graphics): every pixel's light followed through 2, 4 or 8 bounces. Off unless you turn it on; the
+  slowest. Needs ray tracing and DLSS Ray Reconstruction.
+The first five are on. On a slower graphics card, choose the Graphics tab's preset Fastest, and Raised stone Off.
+New in the first preview of 2026-12-23:
 - New item pictures: 113 items (weapons, armour, food, keys, plants and more) are redrawn at up to 128 x 128, on the
   floor and in your pack. They are on as this package comes. If you keep the uwr/settings.txt you already have,
   turn them on in the Esc menu: Sprites tab, Item style, 128px sprites. Sprites there gives the 1992 pictures.

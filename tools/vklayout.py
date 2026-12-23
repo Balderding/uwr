@@ -39,7 +39,8 @@ int main(void) {
     printf("Constants %zu:", sizeof(Constants));
     M(Constants, vp), M(Constants, vp_nojit), M(Constants, vp_prev), M(Constants, eye), M(Constants, look), M(Constants, size), M(Constants, post),
     M(Constants, lpos), M(Constants, lcol), M(Constants, linfo), M(Constants, outp), M(Constants, tint), M(Constants, rtlim), M(Constants, torchc),
-    M(Constants, sprite), M(Constants, fxw), M(Constants, ripple), M(Constants, texres), M(Constants, hdr), M(Constants, panel);
+    M(Constants, sprite), M(Constants, fxw), M(Constants, ripple), M(Constants, texres), M(Constants, hdr), M(Constants, panel),
+    M(Constants, gfx), M(Constants, gfx2), M(Constants, heat);
     printf("\nGpuLight %zu:", sizeof(GpuLight));
     M(GpuLight, pr), M(GpuLight, col), M(GpuLight, info), M(GpuLight, puff), M(GpuLight, pcol);
     printf("\nVertex %zu:", sizeof(Vertex));
