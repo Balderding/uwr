@@ -434,6 +434,14 @@ static int quad4(Vertex *out, float p[4][3], const float uv[4][2], const float r
  * only 1/32 of a tile thick. Ours keeps its opening (the door picture's opaque part, the same size) and gives the
  * slab depth (DOOR_FRAME_DEPTH) with stone reveals, and the door a thickness, swung on its hinge (a portcullis
  * rises). Pictures only: what blocks and what is pointed at are game.c's, as before. */
+/* door picture pic's place in the atlas: ours on the shelves, else the original's cell; how many times its detail */
+static float door_rect(const Mesh *m, int pic, float r[4]) {
+    int d = m->door_div[pic];
+    if (d) r[0] = m->door_x[pic], r[1] = m->door_y[pic];
+    else d = 1, r[0] = (float)(pic * 32), r[1] = DOOR_ROW;
+    r[2] = (float)(32 * d), r[3] = (float)(64 * d);
+    return (float)d;
+}
 #define DOOR_FRAME_DEPTH 0.125f
 #define DOOR_THICK 0.04f
 int world_door_quads(const Level *lv, const Mesh *m, const Door *d, Vertex *out, int cap) {
@@ -489,9 +497,8 @@ int world_door_quads(const Level *lv, const Mesh *m, const Door *d, Vertex *out,
     /* the door: a board DOOR_THICK thick filling the opening, turned about its hinge toward +nr by open x 90
      * degrees; a portcullis rises into the frame instead. Every door picture has its hinges at its right (the rx
      * edge): the board runs from there (s' 0) to the lx edge (s' W). */
-    float rect[4], tu0, tu1, tv0, tv1;
-    if (has_pic) rect[0] = (float)(pic * 32), rect[1] = DOOR_ROW, rect[2] = 32, rect[3] = 64, tu0 = m->door_l[pic], tu1 = m->door_r[pic],
-                 tv0 = m->door_top[pic], tv1 = 63.999f;
+    float rect[4], tu0, tu1, tv0, tv1, dv = 1;
+    if (has_pic) dv = door_rect(m, pic, rect), tu0 = m->door_l[pic] * dv, tu1 = m->door_r[pic] * dv, tv0 = m->door_top[pic] * dv, tv1 = rect[3] - 0.001f;
     else memcpy(rect, wrect, 16), tu0 = lx * 64, tu1 = rx * 64, tv0 = (ceil - ytop) * 64, tv1 = (ceil - y0) * 64;
     bool portcullis = k == 6;
     float th = portcullis ? 0.02f : DOOR_THICK, W = rx - lx, a = portcullis ? 0.0f : d->open * 1.9634954f;   /* (112.5 degrees open, as the model's leaf below) */
@@ -515,7 +522,7 @@ int world_door_quads(const Level *lv, const Mesh *m, const Door *d, Vertex *out,
                               drew the edge as a streaky grey-green band (the user). The free (lock) edge a quarter of
                               the width in, past the lock plate: planks, the iron bands wrapping round; the hinge edge
                               and the top three texels in */
-            float ce = tu1 + (tu0 - tu1) * 0.25f, ch = tu0 - 3.5f, rt = tv0 + 3.5f; /* (tu0 > tu1 now) */
+            float ce = tu1 + (tu0 - tu1) * 0.25f, ch = tu0 - 3.5f * dv, rt = tv0 + 3.5f * dv; /* (tu0 > tu1 now) */
             float uve[4][2] = {{ce, tv1}, {ce, tv1}, {ce, tv0}, {ce, tv0}}, uvh[4][2] = {{ch, tv1}, {ch, tv1}, {ch, tv0}, {ch, tv0}};
             float uvt[4][2] = {{tu0, rt}, {tu1, rt}, {tu1, rt}, {tu0, rt}};
             float ne[3] = {u[0], 0, u[2]}, nh[3] = {-u[0], 0, -u[2]}, nt[3] = {0, 1, 0};
@@ -569,7 +576,8 @@ int world_door_quads_flat(const Level *lv, const Mesh *m, const Door *d, Vertex 
     }
     /* the door: swung on its hinge (the -hw side) toward +nrm by open x 90 degrees */
     float rect[4];
-    if (pic >= 0 && pic < 16 && m->door_w[pic]) rect[0] = (float)(pic * 32), rect[1] = DOOR_ROW, rect[2] = 32, rect[3] = 64;
+    bool has_pic = pic >= 0 && pic < 16 && m->door_w[pic];
+    if (has_pic) door_rect(m, pic, rect);
     else memcpy(rect, wrect, 16);
     float a = d->open * 1.9634954f, hinge[3], tip[3];   /* (112.5 degrees open) */
     AT(-hw, hinge);
@@ -577,7 +585,7 @@ int world_door_quads_flat(const Level *lv, const Mesh *m, const Door *d, Vertex 
     tip[2] = hinge[2] + (al[2] * cosf(a) + nrm[2] * sinf(a)) * DOOR_WIDTH;
     tip[1] = y0;
     float dn[3] = {-(al[2] * cosf(a) + nrm[2] * sinf(a)), 0, al[0] * cosf(a) + nrm[0] * sinf(a)};
-    if (rect[2] == 32) n += quad(out + n, hinge, tip, y1, y1, 0, 32, 0, 63.999f, rect, dn);
+    if (has_pic) n += quad(out + n, hinge, tip, y1, y1, 0, rect[2], 0, rect[3] - 0.001f, rect, dn);
     else n += quad(out + n, hinge, tip, y1, y1, -hw * 64, hw * 64, (ceil - y1) * 64, (ceil - y0) * 64, rect, dn);
 #undef AT
     return n;
@@ -678,11 +686,11 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
                 if (cell < 0 || cell >= 512 || !m->sprite_w[cell] || n + 6 > cap) continue;
                 float c[3], nrm[3];
                 world_decal_place(lv, tx, tz, o, c, nrm);
-                float w = m->sprite_w[cell] * DECAL_SCALE, h = m->sprite_h[cell] * DECAL_SCALE;
+                float px = DECAL_SCALE / (float)MAX(m->sprite_div[cell], 1), w = m->sprite_w[cell] * px, h = m->sprite_h[cell] * px;
                 float r[3] = {-nrm[2], 0, nrm[0]}; /* right, as seen by someone facing the wall */
                 float a[3] = {c[0] - r[0] * w * 0.5f, c[1] - h * 0.5f, c[2] - r[2] * w * 0.5f};
                 float b[3] = {c[0] + r[0] * w * 0.5f, c[1] - h * 0.5f, c[2] + r[2] * w * 0.5f};
-                float rect[4] = {(float)(cell % 32 * 32), (float)(1024 + cell / 32 * 32), (float)m->sprite_w[cell], (float)m->sprite_h[cell]};
+                float rect[4] = {(float)m->sprite_x[cell], (float)m->sprite_y[cell], (float)m->sprite_w[cell], (float)m->sprite_h[cell]};
                 n += quad(out + n, a, b, c[1] + h * 0.5f, c[1] + h * 0.5f, 0, m->sprite_w[cell] - 0.001f, 0, m->sprite_h[cell] - 0.001f, rect, nrm);
             }
     /* the burning torches on the walls: the lit torch picture (0x95) below the flame's light */
@@ -720,7 +728,7 @@ int world_items_count(void)
  * from our atlas, RGB 0..1 */
 static void atlas_colour(const Mesh *m, const float rect[4], float rgb[3]) {
     int x = (int)rect[0], y = (int)rect[1];
-    if (!m->atlas || x < 0 || y < 0 || x >= ATLAS_SIZE || y >= ATLAS_H) { rgb[0] = rgb[1] = rgb[2] = 0.5f; return; }
+    if (!m->atlas || x < 0 || y < 0 || x >= ATLAS_SIZE || y >= m->atlas_h) { rgb[0] = rgb[1] = rgb[2] = 0.5f; return; }
     const u8 *p = m->atlas + ((size_t)y * ATLAS_SIZE + (size_t)x) * 4;
     rgb[0] = p[0] / 255.0f, rgb[1] = p[1] / 255.0f, rgb[2] = p[2] / 255.0f;
 }
@@ -798,7 +806,7 @@ int world_door_model_quads(const Level *lv, const Mesh *m, const Door *d, const 
             if (secret) { memcpy(mi.rect, wrect, 16); atlas_colour(m, wrect, mi.var0_rgb); }
             else {
                 int pic = k < 6 ? lv->doors[k] : -1;
-                if (pic >= 0 && pic < 16 && m->door_w[pic]) mi.rect[0] = (float)(pic * 32), mi.rect[1] = DOOR_ROW, mi.rect[2] = 32, mi.rect[3] = 64;
+                if (pic >= 0 && pic < 16 && m->door_w[pic]) door_rect(m, pic, mi.rect);
                 else memcpy(mi.rect, wrect, 16);
             }
         }
@@ -887,7 +895,7 @@ int world_model_quads(const Level *lv, const Mesh *m, Vertex *out, int cap) {
                 } else {
                     int q = (first & 0x1F) + oflags % count, cell = TMOBJ_CELL + q;
                     if (q < 32 && cell < 512 && m->sprite_w[cell]) {
-                        mi.rect[0] = (float)(cell % 32 * 32), mi.rect[1] = (float)(1024 + cell / 32 * 32);
+                        mi.rect[0] = (float)m->sprite_x[cell], mi.rect[1] = (float)m->sprite_y[cell];
                         mi.rect[2] = m->sprite_w[cell], mi.rect[3] = m->sprite_h[cell];
                     }
                 }

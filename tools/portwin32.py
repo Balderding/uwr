@@ -173,7 +173,7 @@ portcfg.port = port
 os.chdir(UW1)
 sys.argv = [os.path.join(EXHUME_TOOLS, 'portbuild.py'), '--config', 'exhume.toml'] + sys.argv[1:]
 
-# our D3D12 renderer and the DLSS 5 bridge (tools\buildview.cmd), before the port
+# our renderer (tools\buildview.cmd), before the port
 if not PLAIN and real_run(['cmd', '/c', os.path.join(HERE, 'tools', 'buildview.cmd')]).returncode:
     sys.exit(r'portwin32.py: the renderer (tools\buildview.cmd) did not build')
 # Munt for the port's MT-32 / CM-32L (tools\buildmunt.cmd, once)
@@ -183,25 +183,20 @@ if real_run(['cmd', '/c', os.path.join(HERE, 'tools', 'buildmunt.cmd')]).returnc
 
 def deploy():
     r"""Everything the program needs, beside it in build\port: the renderer (uwview.dll; without it, or when it
-    fails, the port draws with GDI), the DLSS 5 bridge (uw_nvngx.dll, looked for beside the program) and NVIDIA's
-    DLSS libraries with their licence (dlss\, which uwview.dll looks for upward from itself)."""
+    fails, the port draws with GDI), NVIDIA's DLSS libraries with their licence (dlss\, which uwview.dll looks for upward from itself)."""
     out = os.path.join(UW1, 'build', OUT_NAME)
     if not os.path.isdir(out):
         return
     b = os.path.join(HERE, 'build')
     v = os.path.join(b, 'areas', AREA) if AREA else b   # the renderer's (buildview.cmd's %B%)
-    pairs = [(os.path.join(v, 'uwview.dll'), os.path.join(out, 'uwview.dll')),
-             (os.path.join(v, 'uw_nvngx_port.dll'), os.path.join(out, 'uw_nvngx.dll'))]
+    pairs = [(os.path.join(v, 'uwview.dll'), os.path.join(out, 'uwview.dll'))]
     if BACKEND == 'sdl3':
         pairs.append((os.path.join(SDL3, 'bin', 'SDL3.dll'), os.path.join(out, 'SDL3.dll')))
-    # the Vulkan renderer beside it (docs\superpowers\plans\2026-11-15-vulkan-renderer.md): loaded for renderer vulkan
-    if os.path.isfile(os.path.join(v, 'uwview_vk.dll')):
-        pairs.append((os.path.join(v, 'uwview_vk.dll'), os.path.join(out, 'uwview_vk.dll')))
     d = os.path.join(HERE, 'dlss')
     if PLAIN:   # uw-original: no renderer, no DLSS; the Roland (Munt and the ROMs) only
         pairs = []
     for f in ([] if PLAIN else os.listdir(d)):
-        if f.lower().endswith(('.dll', '.txt')):
+        if f.lower().endswith(('.dll', '.txt')) and f.lower() != 'nvngx_dlssnr.dll':   # (DLSS 5's: not used)
             pairs.append((os.path.join(d, f), os.path.join(out, 'dlss', f)))
     # Munt (mt32emu.dll, looked for beside the program) and the user's own Roland ROM images (roms\, which the port
     # finds beside itself and tells apart by their contents: the CM-32L's or MT-32's music and effects)
@@ -216,7 +211,7 @@ def deploy():
         if not os.path.exists(z) or os.path.getmtime(z) < os.path.getmtime(a) or os.path.getsize(z) != os.path.getsize(a):
             shutil.copy2(a, z)
     os.makedirs(os.path.join(out, 'logs'), exist_ok=True)
-    print(r'portwin32.py: deployed to %s: uwview.dll, uw_nvngx.dll, dlss\ (%d files)' % (out, len(pairs) - 2))
+    print(r'portwin32.py: deployed to %s: uwview.dll, dlss\ (%d files)' % (out, len(pairs) - 2))
 
 
 try:

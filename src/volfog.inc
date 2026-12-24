@@ -19,9 +19,9 @@ typedef struct {
 enum {
     VH_MAIN, V_ON, V_LEVEL,
     VH_FOG, F_ON, F_AMOUNT, F_EMIT, F_SRC_WATER, F_SRC_LAVA, F_RISE, F_HEAT, F_SETTLE, F_LAVA_T, F_SPREAD, F_DECAY, F_LAYER,
-    F_R, F_G, F_B, F_BRIGHT, F_EXT, F_GLOW, F_SOFT, F_DETAIL, F_SHAPE, F_STREAM, F_STIR, F_COLD, F_EDGEDRY,
-    VH_SMOKE, S_ON, S_AMOUNT, S_EMIT, S_SRC_CAMP, S_SRC_TORCH, S_SRC_BLAST, S_TEMP_CAMP, S_TEMP_TORCH, S_RISE, S_HEAT, S_SPREAD, S_DECAY, S_COOL,
-    S_R, S_G, S_B, S_BRIGHT, S_EXT, S_GLOW, S_SOFT, S_DETAIL, S_SHAPE, S_PUFF, S_PUFFRATE, S_KICK,
+    F_R, F_G, F_B, F_BRIGHT, F_DARK, F_EXT, F_GLOW, F_SOFT, F_DETAIL, F_SHAPE, F_STREAM, F_STIR, F_COLD, F_EDGEDRY,
+    VH_SMOKE, S_ON, S_AMOUNT, S_EMIT, S_SRC_CAMP, S_SRC_TORCH, S_SRC_BLAST, S_LAVA, S_CAMPSPEED, S_TEMP_CAMP, S_TEMP_TORCH, S_RISE, S_HEAT, S_SPREAD, S_DECAY, S_COOL,
+    S_R, S_G, S_B, S_BRIGHT, S_EXT, S_GLOW, S_SOFT, S_DETAIL, S_FINE, S_SHAPE, S_PUFF, S_PUFFRATE, S_KICK,
     VH_AIR, A_ROOM_T, A_SHARP, A_DRAG, A_SWIRL, A_DETSIZE, A_CORE, A_STRETCH, A_SHEAR, A_DRAFT, A_DRAFTDIR,
     VH_PUSH, P_YOU, P_PUSH, P_WAKE, P_CREATURES, P_DOORS, P_MISSILES, P_BLAST,
     VH_LIGHT, L_SHADOW, L_SAMPLES, L_SHAFTS, L_TORCH, L_OTHERS, L_SELF, L_MULTI, L_BOUNCE,
@@ -31,7 +31,7 @@ enum {
 
 static const VolDial VD[VD_N] = {
     [VH_MAIN] = {"", "#Fog and smoke", "", VK_HEAD},
-    [V_ON] = {"vol_on", "Fog and smoke", "On: fog and smoke are real clouds in the air. They drift, rise, sink, thin out, catch the light, and you push them aside. Vulkan renderer only.", VK_SWITCH, 0, 1, 1, 1},
+    [V_ON] = {"vol_on", "Fog and smoke", "On: fog and smoke are real clouds in the air. They drift, rise, sink, thin out, catch the light, and you push them aside.", VK_SWITCH, 0, 1, 1, 1},
 
     [V_LEVEL] = {"vol_level_own", "Each level's own fog", "On: a level can have its own fog and smoke, made in the Underworld Editor (Level, Fog and smoke): more or less haze and smoke, a draught, its air's temperature, and fog and smoke placed on the map. Kept in DATA\\UWRFOG.TXT. Off: every level by these rows alone.", VK_SWITCH, 0, 1, 1, 1},
 
@@ -52,6 +52,7 @@ static const VolDial VD[VD_N] = {
     [F_G] = {"vol_fog_g", "Fog colour: green", "The fog's colour, second of three sliders: 0 to 1. Default 0.98.", VK_SLIDER, 0, 1, 0.01f, 0.98f, "", 2},
     [F_B] = {"vol_fog_b", "Fog colour: blue", "The fog's colour, third of three sliders: 0 to 1. Default 1.00.", VK_SLIDER, 0, 1, 0.01f, 1.00f, "", 2},
     [F_BRIGHT] = {"vol_fog_bright", "Fog brightness", "How brightly fog shows in light: 0 (it only dims what is behind it) to 4. Default 1.", VK_SLIDER, 0, 4, 0.05f, 1.0f, " x", 2},
+    [F_DARK] = {"vol_fog_dark", "Haze shows in the dark", "A faint pale light of its own in the haze over water, so that it is seen in dark caves too: 0 (only where a light falls on it) to 3. Default 1.", VK_SLIDER, 0, 3, 0.05f, 1.0f, " x", 2},
     [F_EXT] = {"vol_fog_block", "Fog blocks light", "How much a square's depth of full fog hides what is behind it: 0 (clear) to 8. Default 1.6.", VK_SLIDER, 0, 8, 0.1f, 1.6f, "", 1},
     [F_GLOW] = {"vol_fog_droplet", "Fog droplet size", "The size of the fog's water droplets: 5 to 50 thousandths of a millimetre. It sets how fog scatters light: a bright glow round lights seen through it. Default 15.", VK_SLIDER, 5, 50, 1, 15, " um", 0},
     [F_DETAIL] = {"vol_fog_billow", "Fog billows", "Fine cloud shapes in the fog, smaller than the simulation can hold: wisps at the edges and uneven clumps that drift with the air. 0 (smooth, even haze) to 1. Default 0.7.", VK_SLIDER, 0, 1, 0.05f, 0.7f, "", 2},
@@ -69,22 +70,25 @@ static const VolDial VD[VD_N] = {
     [S_SRC_CAMP] = {"vol_smoke_campfires", "Campfires smoke", "On: campfires give off smoke. Off: they give none.", VK_SWITCH, 0, 1, 1, 1},
     [S_SRC_TORCH] = {"vol_smoke_torches", "Torches and lanterns smoke", "On: wall torches, lanterns and other small flames give off a thin smoke. Off: none.", VK_SWITCH, 0, 1, 1, 1},
     [S_SRC_BLAST] = {"vol_smoke_blasts", "Blasts smoke", "On: an explosion leaves a puff of hot smoke. Off: none.", VK_SWITCH, 0, 1, 1, 1},
+    [S_LAVA] = {"vol_smoke_lava", "Lava fumes", "How much smoky fume lava gives off: it rises in curls, glows with the lava's light and gathers under the ceiling. 0 (none) to 3. Default 1.", VK_SLIDER, 0, 3, 0.05f, 1.0f, " x", 2},
+    [S_CAMPSPEED] = {"vol_smoke_campfire_speed", "Campfire smoke speed", "How fast a campfire's smoke climbs and puffs: 0.2 (slow and lazy) to 1.5. 1 is as fast as the fire's real heat drives it. Slower smoke is also thicker. Default 0.5.", VK_SLIDER, 0.2f, 1.5f, 0.05f, 0.5f, " x", 2},
     [S_TEMP_CAMP] = {"vol_smoke_campfire_heat", "Campfire heat", "How much hotter than the room the air over a campfire is: 50 to 800 degrees. Hotter: the smoke climbs faster and thinner. A real campfire (about 30 kW): 400 just over the flames, 140 a metre up. Default 400.", VK_SLIDER, 50, 800, 10, 400, " K", 0},
     [S_TEMP_TORCH] = {"vol_smoke_torch_heat", "Torch heat", "How much hotter than the room the air over a torch or lantern flame is: 20 to 500 degrees. Default 120.", VK_SLIDER, 20, 500, 10, 120, " K", 0},
     [S_RISE] = {"vol_smoke_rise", "Smoke's own weight", "Real smoke weighs next to nothing and goes where the warm air goes: 0. Below 0 it sinks by itself, above 0 it floats up. -1 to 1. Default 0.", VK_SLIDER, -1, 1, 0.01f, 0.0f, "", 2},
     [S_HEAT] = {"vol_smoke_heat", "Heat lifts the air", "How strongly warm air rises and cold air sinks, against the real force (gravity x the difference in temperature): 0 to 3. Default 1 (real).", VK_SLIDER, 0, 3, 0.05f, 1.0f, " x", 2},
     [S_SPREAD] = {"vol_smoke_spread", "Smoke spreads", "How fast smoke seeps sideways into clear air by itself: 0 (holds its shape) to 0.5. Default 0.03.", VK_SLIDER, 0, 0.5f, 0.01f, 0.03f, "", 2},
-    [S_DECAY] = {"vol_smoke_decay", "Smoke thins out", "How fast smoke fades away: the share lost each second, 0 (never) to 2. Default 0.20.", VK_SLIDER, 0, 2, 0.01f, 0.20f, " /s", 2},
+    [S_DECAY] = {"vol_smoke_decay", "Smoke thins out", "How fast smoke fades away: the share lost each second, 0 (never) to 2. Default 0.14.", VK_SLIDER, 0, 2, 0.01f, 0.14f, " /s", 2},
     [S_COOL] = {"vol_smoke_cool", "Air loses its heat", "How fast warm air cools to the room's temperature (faster still beside rock): 0.02 (stays hot, climbs far) to 3 (cools at once). Default 0.25.", VK_SLIDER, 0.02f, 3, 0.01f, 0.25f, " /s", 2},
     [S_R] = {"vol_smoke_r", "Smoke colour: warm", "The smoke's colour, first of three sliders (the warm part of the light it sends back): 0 to 1. Default 0.80.", VK_SLIDER, 0, 1, 0.01f, 0.80f, "", 2},
     [S_G] = {"vol_smoke_g", "Smoke colour: green", "The smoke's colour, second of three sliders: 0 to 1. Default 0.79.", VK_SLIDER, 0, 1, 0.01f, 0.79f, "", 2},
     [S_B] = {"vol_smoke_b", "Smoke colour: blue", "The smoke's colour, third of three sliders: 0 to 1. Default 0.77.", VK_SLIDER, 0, 1, 0.01f, 0.77f, "", 2},
     [S_BRIGHT] = {"vol_smoke_bright", "Smoke brightness", "How brightly smoke shows in light: 0 (black smoke that only hides) to 4. Default 1.", VK_SLIDER, 0, 4, 0.05f, 1.0f, " x", 2},
-    [S_EXT] = {"vol_smoke_block", "Smoke blocks light", "How much a square's depth of full smoke hides what is behind it: 0 (clear) to 8. Default 3.", VK_SLIDER, 0, 8, 0.1f, 3.0f, "", 1},
+    [S_EXT] = {"vol_smoke_block", "Smoke blocks light", "How much a square's depth of full smoke hides what is behind it: 0 (clear) to 16. Default 9.", VK_SLIDER, 0, 16, 0.1f, 9.0f, "", 1},
     [S_GLOW] = {"vol_smoke_glow", "Smoke glow toward lights", "How much brighter smoke is when you look through it toward a light: 0 (the same every way) to 0.9. Wood smoke is about 0.6. Default 0.6.", VK_SLIDER, 0, 0.9f, 0.05f, 0.6f, "", 2},
     [S_DETAIL] = {"vol_smoke_billow", "Smoke billows", "Fine cloud shapes in the smoke, smaller than the simulation can hold: wisps at the edges and uneven clumps that drift with the air. 0 (smooth, even smoke) to 1. Default 0.85.", VK_SLIDER, 0, 1, 0.05f, 0.85f, "", 2},
     [S_PUFF] = {"vol_smoke_puff", "Smoke comes in puffs", "0: every fire gives off smoke evenly, as a smooth ball. Higher: it comes off in uneven puffs, as from a real fire. The same amount of smoke overall. 0 to 1. Default 0.8.", VK_SLIDER, 0, 1, 0.05f, 0.8f, "", 2},
     [S_PUFFRATE] = {"vol_smoke_puff_rate", "Puff rate by fire size", "On: a fire puffs at the rate real flames do, set by its width: a torch about three times a second, a campfire about twice. Off: every fire puffs slowly and unevenly. Needs the Smoke comes in puffs row above 0.", VK_SWITCH, 0, 1, 1, 1},
+    [S_FINE] = {"vol_smoke_fine", "Smoke fine detail", "Small curls and puffs in the smoke that ride along with it, each with its own bright and dark side, so that it looks like rolling smoke and not a haze. 0 (off, faster) to 1. Needs the Smoke billows row above 0. Default 1.", VK_SLIDER, 0, 1, 0.05f, 1.0f, "", 2},
     [S_SHAPE] = {"vol_smoke_round", "Smoke in round puffs", "The form of the smoke's fine shapes: 0 (soft clumps) to 1 (round puffs with dark creases between them, as rolling smoke has). Needs the Smoke billows row above 0. Default 0.4.", VK_SLIDER, 0, 1, 0.05f, 0.4f, "", 2},
     [S_KICK] = {"vol_smoke_puff_kick", "Puffs kick the air", "On: a fire's heat comes in the same beats as its puffs, so each puff is thrown up as a rolling ring, as a real flame sheds them. Off: steady heat. Needs the Smoke comes in puffs row above 0.", VK_SWITCH, 0, 1, 1, 1},
     [S_SOFT] = {"vol_smoke_soft", "Smoke edge softness", "0: thin smoke shows as it is. Higher: thin wisps at the edges are hidden. 0 to 1. Default 0.1.", VK_SLIDER, 0, 1, 0.05f, 0.1f, "", 2},
@@ -211,7 +215,7 @@ static void vol_set(int i, float v)
 typedef struct { int dial; float v; } VolPre;
 static const VolPre VP_LIGHT[] = {{F_AMOUNT, 0.5f}, {F_EMIT, 0.6f}, {S_AMOUNT, 0.5f}, {S_EMIT, 0.6f}, {-1, 0}};
 static const VolPre VP_HEAVY[] = {{F_AMOUNT, 2.0f}, {F_EMIT, 1.8f}, {S_AMOUNT, 2.0f}, {S_EMIT, 1.8f}, {-1, 0}};
-static const VolPre VP_FAST[] = {{A_SHARP, 0}, {A_STRETCH, 0}, {A_SHEAR, 0}, {Q_CELLS, 1}, {Q_BOX, 1}, {Q_PRESSURE, 12}, {Q_VIEW, 32}, {Q_LREFRESH, 2}, {L_SELF, 0}, {-1, 0}};
+static const VolPre VP_FAST[] = {{A_SHARP, 0}, {A_STRETCH, 0}, {A_SHEAR, 0}, {Q_CELLS, 1}, {Q_BOX, 1}, {Q_PRESSURE, 12}, {Q_VIEW, 32}, {Q_LREFRESH, 2}, {L_SELF, 0}, {S_FINE, 0}, {-1, 0}};
 static const VolPre VP_FINE[] = {{Q_HALF, 0}, {Q_CELLS, 3}, {Q_BOX, 3}, {Q_PRESSURE, 40}, {Q_VIEW, 96}, {Q_LREFRESH, 0}, {L_SAMPLES, 2}, {-1, 0}};
 static const VolPre VP_NONE[] = {{-1, 0}};
 static const struct { const char *name; const VolPre *p; } VOL_PRESETS[] = {
@@ -271,7 +275,7 @@ UWV_API int uwv_vol_value(int i, int step, char *value, int n)
     else if (d->kind == VK_SLIDER) snprintf(value, (size_t)n, "%.*f%s", d->dec, vol_val[i], d->unit ? d->unit : "");
     else if (d->kind == VK_CHOICE) vol_choice_n(i, (int)vol_val[i], value, (size_t)n);
     else if (d->kind == VK_ACTION) snprintf(value, (size_t)n, "%s", "Enter");
-    if (i == V_ON && !render_volume_available()) snprintf(value, (size_t)n, "%s", vol_val[i] != 0 ? "On (needs the Vulkan renderer)" : "Off");
+    if (i == V_ON && !render_volume_available()) snprintf(value, (size_t)n, "%s", vol_val[i] != 0 ? "On (not on this card)" : "Off");
     return 1;
 }
 /* a slider's number typed in (the unit, if typed, ignored): 1 taken, 0 not a number or not a slider */
@@ -366,8 +370,61 @@ static void vol_blast(const float p[3], float size)
     vol_puff[k].t = 0.3f, vol_puff[k].r = 0.45f * size;
     vol_puff[k].smoke = vol_val[S_SRC_BLAST] != 0 ? 6.0f * size : 0, vol_puff[k].heat = 500.0f, vol_puff[k].push = 4.0f * vol_val[P_BLAST];
 }
-static RvEmit *vol_emit(void) { return vol_frame_v.nemit < RV_EMIT_MAX ? &vol_frame_v.emit[vol_frame_v.nemit++] : NULL; }
+/* one more thing in the air this frame; NULL: no room */
+static RvEmit *vol_emit(float x, float y, float z, float radius)
+{
+    if (vol_frame_v.nemit >= RV_EMIT_MAX) return NULL;
+    RvEmit *e = &vol_frame_v.emit[vol_frame_v.nemit++];
+    memset(e, 0, sizeof *e);
+    e->pos[0] = x, e->pos[1] = y, e->pos[2] = z, e->radius = radius;
+    return e;
+}
 static float vol_lin(float c) { return powf(c < 0 ? 0 : c, 2.2f); }
+static void vol_rgb(float out[3], int r, float x)   /* a colour's three rows (r the first), linear, x times as bright */
+{
+    for (int k = 0; k < 3; k++) out[k] = vol_lin(vol_val[r + k]) * x;
+}
+/* ---- what is hot or gives off fog and smoke, told once: the picture (vol_frame) and the sound (uwv_heat_spots) both
+ * take it from here ---- */
+/* a flame that burns: its smoke's place over it, how wide, how much, its rows */
+static const struct { float up, radius, smoke; int on, heat; } FLAMES[2] = {
+    {0.12f, 0.10f, 0.8f, S_SRC_TORCH, S_TEMP_TORCH},   /* a torch, a lantern, a candle */
+    {0.30f, 0.28f, 2.6f, S_SRC_CAMP, S_TEMP_CAMP},     /* a campfire */
+};
+typedef struct {
+    float pos[3], radius, fog, smoke, push;
+    float heat, pace;   /* K over the room's air, below 0 colder; how fast its plume climbs and puffs, 1 as it would */
+    bool heard_only;    /* its smoke or fog is switched off: no part in the picture's air, its heat still bends the sound */
+} VolSource;
+#define VOL_SOURCES (MAX_LIGHTS + VOL_SPOTS + 16)
+/* every one within reach of the eye (tiles along x and z; the blasts always) */
+static int vol_sources(VolSource *out, float reach)
+{
+    const bool own = vol_val[V_LEVEL] != 0 && vol_lv.level == lv_number, fog = vol_val[F_ON] != 0, smoke = vol_val[S_ON] != 0;
+    int n = 0;
+    for (int k = 0; k < nlights && k < MAX_LIGHTS; k++) {
+        const Light *L = &lights[k];
+        if (!light_burns(L) || fabsf(L->pos[0] - cam.pos[0]) > reach || fabsf(L->pos[2] - cam.pos[2]) > reach) continue;
+        const bool camp = L->flame >= CAMP_FLAME;
+        const float amount = FLAMES[camp].smoke * vol_val[S_EMIT] * (own ? vol_lv.smoke : 1);
+        out[n++] = (VolSource){.pos = {L->pos[0], L->pos[1] + FLAMES[camp].up, L->pos[2]}, .radius = FLAMES[camp].radius, .smoke = amount,
+                               .heat = vol_val[FLAMES[camp].heat], .pace = camp ? vol_val[S_CAMPSPEED] : 1,
+                               .heard_only = !smoke || vol_val[FLAMES[camp].on] == 0};
+    }
+    for (int k = 0; own && k < vol_lv.nspot; k++) {   /* the level's own (DATA\UWRFOG.TXT); fog cold and damp: it lies low, as over water */
+        const VolSpot *s = &vol_lv.spot[k];
+        if (fabsf(s->x - cam.pos[0]) > reach || fabsf(s->z - cam.pos[2]) > reach) continue;
+        out[n++] = (VolSource){.pos = {s->x, level_floor_y(&lv, s->x, s->z) + s->h, s->z}, .radius = s->r,
+                               .smoke = s->smoke ? vol_val[S_EMIT] * s->amount * 2.0f : 0, .fog = s->smoke ? 0 : vol_val[F_EMIT] * s->amount * 1.5f,
+                               .heat = s->smoke ? s->heat : -vol_val[F_RISE], .pace = 1, .heard_only = s->smoke ? !smoke : !fog};
+    }
+    for (int k = 0; k < 16; k++) {   /* the blasts under way */
+        if (vol_puff[k].t <= 0) continue;
+        out[n++] = (VolSource){.pos = {vol_puff[k].pos[0], vol_puff[k].pos[1], vol_puff[k].pos[2]}, .radius = vol_puff[k].r,
+                               .smoke = smoke ? vol_puff[k].smoke * vol_val[S_EMIT] : 0, .heat = vol_puff[k].heat, .pace = 1, .push = vol_puff[k].push};
+    }
+    return n;
+}
 /* is the place inside the box of air (the far stand-ins, uwview.c's particles: only outside it) */
 static bool vol_covers(float x, float z, int smoke)
 {
@@ -401,33 +458,35 @@ static void vol_frame(float dt)
     v->half = vol_val[Q_HALF] != 0;
     v->pressure = (int)vol_val[Q_PRESSURE], v->view_steps = (int)vol_val[Q_VIEW], v->light_share = 1 << ((int)vol_val[Q_LREFRESH] & 3);
     const bool fog = vol_val[F_ON] != 0, smoke = vol_val[S_ON] != 0;
-    float (*p)[4] = v->par;
-    float dspeed = vol_val[A_DRAFT], dir = vol_val[A_DRAFTDIR] * 3.14159265f / 180.0f;
-    if (own && vol_lv.has_draught && dspeed == 0) dspeed = vol_lv.draught, dir = vol_lv.dir * 3.14159265f / 180.0f;   /* (the menu's own draught wins) */
-    p[RVP_AIR][0] = vol_val[A_DRAG], p[RVP_AIR][1] = vol_val[A_SWIRL], p[RVP_AIR][2] = dspeed * sinf(dir), p[RVP_AIR][3] = dspeed * cosf(dir);
-    p[RVP_FOGA][0] = vol_val[F_RISE], p[RVP_FOGA][1] = vol_val[F_HEAT], p[RVP_FOGA][2] = vol_val[F_SPREAD], p[RVP_FOGA][3] = vol_val[F_DECAY];
-    p[RVP_FOGB][0] = vol_val[F_LAYER], p[RVP_FOGB][1] = fog ? vol_val[F_EMIT] * lfog : 0, p[RVP_FOGB][2] = vol_val[F_SRC_WATER], p[RVP_FOGB][3] = vol_val[F_SRC_LAVA];
-    p[RVP_SMKA][0] = vol_val[S_RISE], p[RVP_SMKA][1] = vol_val[S_HEAT], p[RVP_SMKA][2] = vol_val[S_SPREAD], p[RVP_SMKA][3] = vol_val[S_DECAY];
-    p[RVP_SMKB][0] = vol_val[S_COOL], p[RVP_SMKB][1] = vol_val[S_PUFFRATE], p[RVP_SMKB][2] = vol_val[F_COLD], p[RVP_SMKB][3] = vol_val[A_CORE];
-    p[RVP_FOGL][0] = vol_lin(vol_val[F_R]), p[RVP_FOGL][1] = vol_lin(vol_val[F_G]), p[RVP_FOGL][2] = vol_lin(vol_val[F_B]), p[RVP_FOGL][3] = vol_val[F_BRIGHT];
-    p[RVP_FOGM][0] = fog ? vol_val[F_EXT] * vol_val[F_AMOUNT] : 0, p[RVP_FOGM][1] = vol_val[F_DETAIL], p[RVP_FOGM][2] = vol_val[F_SOFT], p[RVP_FOGM][3] = vol_val[S_PUFF];
-    p[RVP_SMKL][0] = vol_lin(vol_val[S_R]), p[RVP_SMKL][1] = vol_lin(vol_val[S_G]), p[RVP_SMKL][2] = vol_lin(vol_val[S_B]), p[RVP_SMKL][3] = vol_val[S_BRIGHT];
-    p[RVP_SMKM][0] = smoke ? vol_val[S_EXT] * vol_val[S_AMOUNT] : 0, p[RVP_SMKM][1] = vol_val[S_GLOW], p[RVP_SMKM][2] = vol_val[S_SOFT], p[RVP_SMKM][3] = vol_val[S_DETAIL];
-    p[RVP_LIGHTP][0] = vol_val[L_SHADOW], p[RVP_LIGHTP][1] = vol_val[L_SAMPLES], p[RVP_LIGHTP][2] = vol_val[L_OTHERS] != 0 ? vol_val[L_SHAFTS] : 0, p[RVP_LIGHTP][3] = vol_val[L_SELF];
-    p[RVP_LIGHTQ][0] = vol_val[L_TORCH], p[RVP_LIGHTQ][1] = vol_val[L_OTHERS], p[RVP_LIGHTQ][2] = vol_val[Q_LKEEP], p[RVP_LIGHTQ][3] = vol_val[L_MULTI];
-    p[RVP_FOGC][0] = vol_val[F_SETTLE] * 0.01f / 2.4f, p[RVP_FOGC][1] = vol_val[F_LAVA_T], p[RVP_FOGC][2] = vol_val[F_STREAM], p[RVP_FOGC][3] = vol_val[A_STRETCH];
-    {   /* the droplets' phase function by their size (Jendersie and d'Eon 2023's fit for 5 to 50 micrometres) */
-        float d = vol_val[F_GLOW];
-        p[RVP_FOGP][0] = expf(-0.0990567f / (d - 1.67154f));
-        p[RVP_FOGP][1] = expf(-2.20679f / (d + 3.91029f) - 0.428934f);
-        p[RVP_FOGP][2] = expf(3.62489f - 8.29288f / (d + 5.52825f));
-        p[RVP_FOGP][3] = expf(-0.599085f / (d - 0.641583f) - 0.665888f);
-    }
-    p[RVP_EXTRA][0] = vol_val[A_SHARP], p[RVP_EXTRA][1] = vol_val[L_BOUNCE], p[RVP_EXTRA][2] = 273.15f + (own && vol_lv.has_temp ? vol_lv.temp : vol_val[A_ROOM_T]), p[RVP_EXTRA][3] = vol_val[A_DETSIZE];
-    p[RVP_MORE][0] = vol_val[A_SHEAR], p[RVP_MORE][1] = vol_val[F_EDGEDRY], p[RVP_MORE][2] = vol_val[F_STIR], p[RVP_MORE][3] = vol_val[S_KICK];
-    p[RVP_SHAPE][0] = vol_val[F_SHAPE], p[RVP_SHAPE][1] = vol_val[S_SHAPE], p[RVP_SHAPE][2] = p[RVP_SHAPE][3] = 0;
+    float wind = vol_val[A_DRAFT], dir = vol_val[A_DRAFTDIR];
+    if (own && vol_lv.has_draught && wind == 0) wind = vol_lv.draught, dir = vol_lv.dir;   /* (the menu's own draught wins) */
+    dir *= 3.14159265f / 180.0f;
+    const float layer = vol_val[F_LAYER], haze = fog ? vol_val[F_EMIT] * lfog : 0, fumes = smoke ? 0.93f * vol_val[S_LAVA] * vol_val[S_EMIT] * lsmoke : 0;
+    const bool water = vol_val[F_SRC_WATER] != 0, steam = vol_val[F_SRC_LAVA] != 0;
+    const float own_light = water ? 0.32f * vol_val[F_DARK] : 0, d = vol_val[F_GLOW];
+    v->dials = (VolDials){
+        .water_gives = {layer, -vol_val[F_RISE], water ? haze : 0, 0},
+        .lava_gives = {layer * 0.6f, vol_val[F_LAVA_T], steam ? haze * 0.7f : 0, fumes},
+        .air_drag = vol_val[A_DRAG], .air_curl = vol_val[A_SWIRL], .air_draught = {wind * sinf(dir), wind * cosf(dir)}, .air_sharp = vol_val[A_SHARP],
+        .air_room = 273.15f + (own && vol_lv.has_temp ? vol_lv.temp : vol_val[A_ROOM_T]), .air_cools = vol_val[S_COOL], .air_warms = vol_val[F_COLD],
+        .heat_lift = vol_val[S_HEAT], .smoke_weight = vol_val[S_RISE],
+        .puff_depth = vol_val[S_PUFF], .puff_by_size = vol_val[S_PUFFRATE], .puff_beats = vol_val[S_KICK],
+        .fog_settle = vol_val[F_SETTLE] * 0.01f / 2.4f, .fog_dry = vol_val[F_HEAT], .fog_edge_dry = vol_val[F_EDGEDRY],
+        .fog_spread = vol_val[F_SPREAD], .smoke_spread = vol_val[S_SPREAD], .fog_decay = vol_val[F_DECAY], .smoke_decay = vol_val[S_DECAY],
+        .fog_wisps = vol_val[F_STREAM], .fog_stir = vol_val[F_STIR], .fog_soft = vol_val[F_SOFT], .smoke_soft = vol_val[S_SOFT],
+        .fog_block = fog ? vol_val[F_EXT] * vol_val[F_AMOUNT] : 0, .smoke_block = smoke ? vol_val[S_EXT] * vol_val[S_AMOUNT] : 0,
+        .fog_own = {0.55f * own_light, 0.75f * own_light, 0.90f * own_light}, .smoke_glow = vol_val[S_GLOW],
+        /* (by the droplets' size d: Jendersie and d'Eon 2023's fit for 5 to 50 micrometres) */
+        .fog_phase = {expf(-0.0990567f / (d - 1.67154f)), expf(-2.20679f / (d + 3.91029f) - 0.428934f),
+                      expf(3.62489f - 8.29288f / (d + 5.52825f)), expf(-0.599085f / (d - 0.641583f) - 0.665888f)},
+        .billow_size = vol_val[A_DETSIZE], .billow_core = vol_val[A_CORE], .billow_stretch = vol_val[A_STRETCH], .billow_shear = vol_val[A_SHEAR],
+        .fog_billow = vol_val[F_DETAIL], .smoke_billow = vol_val[S_DETAIL], .fog_veils = vol_val[F_SHAPE], .smoke_round = vol_val[S_SHAPE], .smoke_fine = vol_val[S_FINE],
+        .light_shadows = vol_val[L_SHADOW], .light_rays = vol_val[L_SAMPLES], .light_yours = vol_val[L_TORCH], .light_placed = vol_val[L_OTHERS] != 0 ? vol_val[L_SHAFTS] : 0,
+        .light_self = vol_val[L_SELF], .light_multi = vol_val[L_MULTI], .light_room = vol_val[L_BOUNCE], .light_keep = vol_val[Q_LKEEP],
+    };
+    vol_rgb(v->dials.fog_colour, F_R, vol_val[F_BRIGHT]), vol_rgb(v->dials.smoke_colour, S_R, vol_val[S_BRIGHT]);
 
-    const float half = (float)v->box * 0.5f, push = vol_val[P_PUSH], wake = vol_val[P_WAKE];
+    const float half = (float)v->box * 0.5f, push = vol_val[P_PUSH], carry = vol_val[P_WAKE] * (push > 1 ? 1 : push);
     if (dt < 1e-4f) dt = 1e-4f;
     {   /* the player's body: from the floor to the eye, a third of a square thick */
         static float last[3];
@@ -435,13 +494,11 @@ static void vol_frame(float dt)
         float vel[3] = {(cam.pos[0] - last[0]) / dt, 0, (cam.pos[2] - last[2]) / dt}, sp = sqrtf(vel[0] * vel[0] + vel[2] * vel[2]);
         if (!have || sp > 12.0f) vel[0] = vel[2] = sp = 0;   /* (a teleport, a level change: no gust) */
         memcpy(last, cam.pos, 12), have = true;
-        RvEmit *e = vol_val[P_YOU] != 0 ? vol_emit() : NULL;
+        float fy = level_floor_y(&lv, cam.pos[0], cam.pos[2]);
+        RvEmit *e = vol_val[P_YOU] != 0 ? vol_emit(cam.pos[0], fy, cam.pos[2], 0.32f) : NULL;
         if (e) {
-            float fy = level_floor_y(&lv, cam.pos[0], cam.pos[2]);
-            memset(e, 0, sizeof *e);
-            e->pr[0] = cam.pos[0], e->pr[1] = fy, e->pr[2] = cam.pos[2], e->pr[3] = 0.32f;
-            e->vh[0] = vel[0], e->vh[2] = vel[2], e->vh[3] = cam.pos[1] - fy > 0.3f ? cam.pos[1] - fy : 0.3f;
-            e->q[3] = 0.6f * push * sp, e->k[0] = wake * (push > 1 ? 1 : push);
+            e->vel[0] = vel[0], e->vel[2] = vel[2], e->height = cam.pos[1] - fy > 0.3f ? cam.pos[1] - fy : 0.3f;
+            e->push = 0.6f * push * sp, e->carry = carry;
         }
     }
     if (lv_block && !lv_wait && (vol_val[P_CREATURES] != 0 || vol_val[P_MISSILES] != 0)) {   /* the mobile objects: creatures, and what flies */
@@ -467,14 +524,11 @@ static void vol_frame(float dt)
             } else if (since[i] > 0.3f) vel[i][0] = vel[i][1] = 0;
             float vx = vel[i][0], vz = vel[i][1], sp = sqrtf(vx * vx + vz * vz);
             if (sp < 0.05f || fabsf(x - cam.pos[0]) > half || fabsf(z - cam.pos[2]) > half) continue;
-            RvEmit *e = vol_emit();
-            if (!e) break;
             float fy = level_floor_y(&lv, x, z);
-            memset(e, 0, sizeof *e);
-            e->pr[0] = x, e->pr[2] = z, e->vh[0] = vx, e->vh[2] = vz;
-            if (crit) e->pr[1] = fy, e->pr[3] = 0.3f, e->vh[3] = 0.9f;
-            else e->pr[1] = fy + 0.6f, e->pr[3] = 0.16f, e->vh[3] = 0;   /* (what flies: about chest high) */
-            e->q[3] = 0.6f * push * sp, e->k[0] = wake * (push > 1 ? 1 : push);
+            RvEmit *e = crit ? vol_emit(x, fy, z, 0.3f) : vol_emit(x, fy + 0.6f, z, 0.16f);   /* (what flies: about chest high) */
+            if (!e) break;
+            e->vel[0] = vx, e->vel[2] = vz, e->height = crit ? 0.9f : 0;
+            e->push = 0.6f * push * sp, e->carry = carry;
         }
     }
     if (vol_val[P_DOORS] != 0) {   /* a door on the move: a shove along its swing */
@@ -488,48 +542,20 @@ static void vol_frame(float dt)
             float d = (doors[k].open - last[k]) / dt;
             last[k] = doors[k].open;
             if (fabsf(d) < 0.05f || fabsf(doors[k].tx + 0.5f - cam.pos[0]) > half || fabsf(doors[k].tz + 0.5f - cam.pos[2]) > half) continue;
-            RvEmit *e = vol_emit();
-            if (!e) break;
             float x = doors[k].tx + 0.5f, z = doors[k].tz + 0.5f, a = (float)doors[k].heading * 0.7853982f, s = d * 0.5f * push;
-            memset(e, 0, sizeof *e);
-            e->pr[0] = x, e->pr[1] = level_floor_y(&lv, x, z), e->pr[2] = z, e->pr[3] = 0.5f, e->vh[3] = 0.9f;
-            e->vh[0] = cosf(a) * s, e->vh[2] = -sinf(a) * s, e->k[0] = 0.8f;
+            RvEmit *e = vol_emit(x, level_floor_y(&lv, x, z), z, 0.5f);
+            if (!e) break;
+            e->height = 0.9f, e->vel[0] = cosf(a) * s, e->vel[2] = -sinf(a) * s, e->carry = 0.8f;
         }
     }
-    if (smoke)   /* the fires: campfires (flames 0.4 m and wider) and the small flames */
-        for (int k = 0; k < nlights && k < MAX_LIGHTS; k++) {
-            const Light *L = &lights[k];
-            if (L->kind != LIGHT_WALL_TORCH || L->kelvin <= 0 || L->flame < 0.011f) continue;
-            bool camp = L->flame >= 0.4f;
-            if (camp ? vol_val[S_SRC_CAMP] == 0 : vol_val[S_SRC_TORCH] == 0) continue;
-            if (fabsf(L->pos[0] - cam.pos[0]) > half || fabsf(L->pos[2] - cam.pos[2]) > half) continue;
-            RvEmit *e = vol_emit();
-            if (!e) break;
-            memset(e, 0, sizeof *e);
-            e->pr[0] = L->pos[0], e->pr[1] = L->pos[1] + (camp ? 0.3f : 0.12f), e->pr[2] = L->pos[2], e->pr[3] = camp ? 0.28f : 0.1f;
-            e->q[1] = vol_val[S_EMIT] * lsmoke * (camp ? 5.0f : 0.8f), e->q[2] = camp ? vol_val[S_TEMP_CAMP] : vol_val[S_TEMP_TORCH];
-        }
-    if (own)   /* the level's own fog and smoke spots (DATA\UWRFOG.TXT) */
-        for (int k = 0; k < vol_lv.nspot; k++) {
-            const VolSpot *s = &vol_lv.spot[k];
-            if (s->smoke ? !smoke : !fog) continue;
-            if (fabsf(s->x - cam.pos[0]) > half || fabsf(s->z - cam.pos[2]) > half) continue;
-            RvEmit *e = vol_emit();
-            if (!e) break;
-            memset(e, 0, sizeof *e);
-            e->pr[0] = s->x, e->pr[1] = level_floor_y(&lv, s->x, s->z) + s->h, e->pr[2] = s->z, e->pr[3] = s->r;
-            if (s->smoke) e->q[1] = vol_val[S_EMIT] * s->amount * 2.0f, e->q[2] = s->heat;
-            else e->q[0] = vol_val[F_EMIT] * s->amount * 1.5f, e->q[2] = -vol_val[F_RISE];   /* (cold and damp: it lies low, as over water) */
-        }
-    for (int k = 0; k < 16; k++) {   /* the blasts under way */
-        if (vol_puff[k].t <= 0) continue;
-        vol_puff[k].t -= dt;
-        RvEmit *e = vol_emit();
-        if (!e) break;
-        memset(e, 0, sizeof *e);
-        memcpy(e->pr, vol_puff[k].pos, 12), e->pr[3] = vol_puff[k].r;
-        e->q[1] = smoke ? vol_puff[k].smoke * vol_val[S_EMIT] : 0, e->q[2] = vol_puff[k].heat, e->q[3] = vol_puff[k].push;
+    static VolSource src[VOL_SOURCES];
+    int ns = vol_sources(src, half);
+    for (int k = 0; k < ns; k++) {
+        const VolSource *s = &src[k];
+        RvEmit *e = s->heard_only ? NULL : vol_emit(s->pos[0], s->pos[1], s->pos[2], s->radius);
+        if (e) e->fog = s->fog, e->smoke = s->smoke, e->heat = s->heat, e->push = s->push, e->pace = s->pace;
     }
+    for (int k = 0; k < 16; k++) if (vol_puff[k].t > 0) vol_puff[k].t -= dt;
     render_volume(v);
 }
 
@@ -545,23 +571,15 @@ UWV_API int uwv_heat_spots(float *out, int max)
     int n = 0;
     vol_init();
     if (!out || max <= 0 || !lv_number) return 0;
+    static VolSource src[VOL_SOURCES];
+    int ns = vol_sources(src, 12);
 #define HEAT_PUT(X, Y, Z, R, K) do { if (n < max) { float *o_ = out + 5 * n++; o_[0] = (X), o_[1] = (Y), o_[2] = (Z), o_[3] = (R), o_[4] = (K); } } while (0)
-    for (int k = 0; k < nlights && k < MAX_LIGHTS; k++) {   /* the flames (as vol_frame's smoke: campfires and small flames) */
-        const Light *L = &lights[k];
-        if (L->kind != LIGHT_WALL_TORCH || L->kelvin <= 0 || L->flame < 0.011f) continue;
-        if (fabsf(L->pos[0] - cam.pos[0]) > 12 || fabsf(L->pos[2] - cam.pos[2]) > 12) continue;
-        bool camp = L->flame >= 0.4f;
-        HEAT_PUT(L->pos[0], L->pos[1] + (camp ? 0.3f : 0.12f), L->pos[2], camp ? 0.28f : 0.1f, camp ? vol_val[S_TEMP_CAMP] : vol_val[S_TEMP_TORCH]);
-    }
-    {   /* lava (the floor's terrain 2), the squares near the eye */
-        int cx = (int)cam.pos[0], cz = (int)cam.pos[2];
-        for (int z = cz - 8; z <= cz + 8; z++)
-            for (int x = cx - 8; x <= cx + 8; x++)
-                if (x >= 0 && x < 64 && z >= 0 && z < 64 && m.grid[(z * 64 + x) * 4 + 2] == 2)
-                    HEAT_PUT(x + 0.5f, level_floor_y(&lv, x + 0.5f, z + 0.5f), z + 0.5f, 0.5f, vol_val[F_LAVA_T]);
-    }
-    for (int k = 0; k < 16; k++)   /* the blasts under way */
-        if (vol_puff[k].t > 0) HEAT_PUT(vol_puff[k].pos[0], vol_puff[k].pos[1], vol_puff[k].pos[2], vol_puff[k].r, vol_puff[k].heat);
+    for (int k = 0; k < ns; k++)
+        if (src[k].heat > 0) HEAT_PUT(src[k].pos[0], src[k].pos[1], src[k].pos[2], src[k].radius, src[k].heat);
+    const int cx = (int)cam.pos[0], cz = (int)cam.pos[2];
+    for (int z = cz - 8; z <= cz + 8; z++)   /* the lava's squares near the eye */
+        for (int x = cx - 8; x <= cx + 8; x++)
+            if (lava_square(x, z)) HEAT_PUT(x + 0.5f, level_floor_y(&lv, x + 0.5f, z + 0.5f), z + 0.5f, 0.5f, vol_val[F_LAVA_T]);
 #undef HEAT_PUT
     return n;
 }

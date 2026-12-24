@@ -2,7 +2,7 @@ r"""buildmunt_linux.py: Munt's libmt32emu 2.8.6 (external\mt32emu, LGPL 2.1+; th
 mt32emu.dll of tools\buildmunt.cmd) for the Linux build: build\munt-linux\libmt32emu.so.2 (SONAME libmt32emu.so.2),
 cross-compiled with our clang against the Debian sysroot (tools\linux_sysroot.py; C++: its libstdc++-14-dev). No cmake:
 buildmunt.cmd's own source list and defines. Its headers are build\munt\include's (buildmunt.cmd: <mt32emu/...>).
-tools\portlinux.py answers pkg-config "mt32emu" with these; tools\makelinuxdist.py ships the .so beside uw-new.
+tools\portlinux.py answers pkg-config "mt32emu" with these; tools\release.py ships the .so beside the program.
 
     <python> -I tools\buildmunt_linux.py"""
 import os, subprocess, sys

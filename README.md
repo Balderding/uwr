@@ -47,7 +47,7 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
   also needs your own ROM files.
 - The Linux package is built and started on Ubuntu 24.04, but not yet played on a Linux PC with a real graphics
   card. Reports are welcome.
-- **Building it yourself** needs LLVM clang, the Underworld Exhumed source and its Exhume tools. The build scripts
+- **Building it yourself**: `python uwr.py build` (then `uwr.py try`, `uwr.py test`). It needs LLVM clang, the Underworld Exhumed source and its Exhume tools. The build scripts
   find the compilers and SDKs in one folder you name (UWR_TOOLS, see `tools/uwr_paths.py`). [port/README.md](port/README.md)
   describes the Windows build, [docs/LINUX_BUILD.md](docs/LINUX_BUILD.md) the Linux one.
 - The keys are listed in [docs/KEYBINDS.md](docs/KEYBINDS.md).
@@ -55,9 +55,8 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 
 ## What is in it
 
-- **Renderer.** Vulkan, the default on both systems since 2026-11-16; the older Direct3D 12 renderer is still there
-  on Windows (the Esc menu's Renderer row). Hardware ray tracing (light, shadows, bounced light), DLSS / DLAA and
-  DLSS Ray Reconstruction, HDR output. DLSS 5 exists in the Direct3D 12 renderer only and is not being carried on.
+- **Renderer.** Vulkan, on both systems. Hardware ray tracing (light, shadows, bounced light), DLSS / DLAA and
+  DLSS Ray Reconstruction, HDR output.
 - **Walls and floors.** The game's own textures, or upscaled to 256 / 512 pixels in the same colours; normal maps,
   joint shadows (AO) and relief shadows, with maps made at each texture size.
 - **Effects.** Particles, decals, water, firelight with the eye's adaptation.
@@ -111,7 +110,7 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 
 ## Where it is going
 
-- One Vulkan renderer for Windows and Linux; new renderer work goes there, Direct3D 12 stays as it is.
+- One Vulkan renderer for Windows and Linux.
 - Linux: the target is Linux Mint. The Linux programs are cross-built on Windows
   ([docs/LINUX_BUILD.md](docs/LINUX_BUILD.md)); since 2026-11-30 they have run on a real Linux PC, not only under
   WSL.
@@ -135,7 +134,8 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 | build for Linux, and how the renderer got there | [docs/LINUX_BUILD.md](docs/LINUX_BUILD.md), [docs/LINUX_RENDERER.md](docs/LINUX_RENDERER.md) |
 | understand our additions to the rules core | [underworld-exhumed-additions.md](underworld-exhumed-additions.md) |
 | run or write tests | [tests/README.md](tests/README.md) |
-| use the proof, patch and build scripts | [tools/README-tools-a.md](tools/README-tools-a.md), [tools/README-tools-b.md](tools/README-tools-b.md) |
+| build, try, test, install or pack the game | `python uwr.py --help` |
+| use the proof and build scripts | [tools/README-tools-a.md](tools/README-tools-a.md), [tools/README-tools-b.md](tools/README-tools-b.md) |
 | make normal maps | [tools/laigter-cli/README.md](tools/laigter-cli/README.md) |
 | learn about the AI-driven creatures / models | [LLM_NPC_AI.md](LLM_NPC_AI.md), [docs/MODELS.md](docs/MODELS.md) |
 | train a creature model yourself, and how ours did | [tools/finetune/README.md](tools/finetune/README.md) |
@@ -147,8 +147,8 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 - **Rules core**: underworld-exhumed's C (a byte-matching rebuild of UW.EXE, MIT) plus our own glue files. Our
   additions to it are listed in [underworld-exhumed-additions.md](underworld-exhumed-additions.md); its own files are
   not in this repository.
-- **Our engine** (`src/`): front end, the two renderers (`render_vk*.c` Vulkan, `render.c` Direct3D 12, one set of
-  HLSL shaders in `shaders/` for both), audio, inventory, level and world handling.
+- **Our engine** (`src/`): front end, the renderer (`render_vk*`, Vulkan, with the
+  HLSL shaders in `shaders/`), audio, inventory, level and world handling.
 - **Backends** (`port/`): `win32/` is the Windows platform layer and holds the files both systems share (front
   end, menu, audio, acoustics, input); `sdl3/` is the Linux platform layer over SDL3.
 - **Proof** (`tools/proof_*.py`, `tools/emu.py`): each ported routine is run beside the original under an emulator
@@ -156,16 +156,14 @@ ray tracing, upscaled textures, relief maps and the effects on. Click a picture 
 - **Relief maps** (normal, occlusion and height maps for walls, floors and sprites): not in this repository and
   not in the download. The game makes them on its first start from the player's own game files, with
   `tools/laigter-cli` and its presets (`src/mapsmake.h`); they come out pixel for pixel as the ones we tuned.
-- **The download** is put together by `tools/makepublic.py`, which copies only named files and refuses anything
+- **The download** is put together by `tools/release.py`, which copies only named files and refuses anything
   that looks like a game file, a ROM, a model or a picture.
 
 ## Notes and warnings
 
-- The `tools/*_patch.py` scripts were each run once, in 2026-11, to edit the source. They are history; do not re-run
-  them (their safety asserts do not always refuse a second run).
-- Root `build.cmd`, `run-tests.cmd` and `play.cmd` serve our own C engine (`build/uw.exe`); the exhumed-based port
-  is built by `tools/portwin32.py`.
-- `src/render.c`, `src/render_vk*.c`, `src/render.h` and `src/shaders/` are not described in a guide yet; the Vulkan
+- Root `build.cmd` and `run-tests.cmd` serve our first C engine (`build/uw.exe`) and the proofs against the original;
+  the game is built and tested with `uwr.py`.
+- `src/render_vk*`, `src/render.h` and `src/shaders/` are not described in a guide yet; the Vulkan
   renderer's plan and ledger are in `docs/superpowers/plans/2026-11-15-vulkan-renderer.md`.
 - The per-area guides end with their own lists of points not yet checked against the code ("UNSURE" in
   `src/README-src-a.md`, "Open questions" in `src/README-src-b.md`); entries settled since are marked there.

@@ -7,9 +7,10 @@
 #ifdef RT
 RaytracingAccelerationStructure scene_as : register(t3);
 StructuredBuffer<float4> probes : register(t4);
-// the cards (objects, creatures, doors) in the ray tracing: their vertices, as render.c's Vertex
+// the cards (objects, creatures, doors) in the ray tracing: their vertices, level.h's Vertex
 struct SVtx { float3 pos; float3 prev; float2 uv; float4 rect; float3 nrm; float4 col; };
 StructuredBuffer<SVtx> sverts : register(t10);
+#include "cardshadow.hlsli"
 #include "rthit.hlsli"   // (ray tracing Normal too: lit_by for reach_window_seen)
 #endif
 
@@ -47,7 +48,8 @@ VO vs(VI i) {
 // The light that gets from a to b: 0 behind a wall; through the cards (objects, creatures, doors: not opaque in the
 // ray tracing) only where their pictures are clear; glass (kind 3.3: bottles, potions, flasks) lets it through tinted
 // by the glass's colour; what glows (kind 4) casts no shadow
-float3 shadow(float3 a, float3 b) {
+// own: a is on a picture
+float3 shadow(float3 a, float3 b, bool own) {
 #ifdef RT
     float3 d = b - a;
     float len = length(d);
@@ -55,34 +57,51 @@ float3 shadow(float3 a, float3 b) {
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> q;
     RayDesc r;
     r.Origin = a, r.Direction = d / len, r.TMin = 0.03, r.TMax = len - 0.06;   // (0.03: not the card being lit itself)
-    q.TraceRayInline(scene_as, RAY_FLAG_NONE, 0xFF, r);
+    q.TraceRayInline(scene_as, RAY_FLAG_NONE, shadow_mask(), r);
     float3 T = 1;
     while (q.Proceed()) {
-        if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
+        const bool box = q.CandidateType() == CANDIDATE_PROCEDURAL_PRIMITIVE;
         uint p = q.CandidatePrimitiveIndex();
-        SVtx v0 = sverts[p * 3], v1 = sverts[p * 3 + 1], v2 = sverts[p * 3 + 2];
-        float k = v0.col.a;
+        SVtx v0 = sverts[p * 3];
+        float k = v0.col.a, bt = 0;
         if (k > 3.5 && k < 4.5) continue;                      // a flame, a spark: no shadow
-        float2 bc = q.CandidateTriangleBarycentrics();
-        float2 uv = v0.uv * (1 - bc.x - bc.y) + v1.uv * bc.x + v2.uv * bc.y;
+        float2 uv;
+        if (box) {
+            if (!card_across(p, a, r.Direction, r.TMin, r.TMax, own, bt, uv)) continue;
+        } else {
+            if (turned_card(k)) continue;
+            float2 bc = q.CandidateTriangleBarycentrics();
+            uv = v0.uv * (1 - bc.x - bc.y) + sverts[p * 3 + 1].uv * bc.x + sverts[p * 3 + 2].uv * bc.y;
+        }
         float4 c = v0.rect.z > 0 ? atlas_at(v0.rect, uv) : float4(1, 1, 1, 1);
         if (c.a < 0.5) continue;                               // the picture clear here
         if (k > 3.25 && k < 3.35) {                            // glass: its colour, as thin coloured glass passes it
             float3 g = lin(c.rgb);
             float m = max(max(g.r, g.g), max(g.b, 1e-3));
             T *= lerp(g / m, 1, 0.15) * 0.8;
-            if (max(T.r, max(T.g, T.b)) < 0.02) q.CommitNonOpaqueTriangleHit();
-            continue;
+            if (max(T.r, max(T.g, T.b)) >= 0.02) continue;
         }
-        q.CommitNonOpaqueTriangleHit();                        // opaque: the light stops
+        if (box) q.CommitProceduralPrimitiveHit(bt); else q.CommitNonOpaqueTriangleHit();   // opaque: the light stops
     }
-    return q.CommittedStatus() == COMMITTED_TRIANGLE_HIT ? 0 : T;
+    return q.CommittedStatus() != COMMITTED_NOTHING ? 0 : T;
 #else
     return visible_grid(a, b);
 #endif
 }
 
-// Wet stone (gfx.y): how wet the stone is here, 0..1. Damp in broad patches, wettest in the joints and hollows (the
+// how damp the water near by makes this place, 0..1 (the grid's w, level.c grid_damp), smooth from tile to tile; rock has no say
+float damp_at(float3 p, float3 Ng) {
+    float2 q = p.xz + Ng.xz * 0.25 - 0.5, f = frac(q);   // (a wall: the tile before it)
+    float sum = 0, all = 1e-4;
+    [unroll] for (int k = 0; k < 4; k++) {
+        int2 o = int2(k & 1, k >> 1);
+        uint4 t = tile(int2(floor(q)) + o);
+        float w = t.x == 0 ? 0 : (o.x ? f.x : 1 - f.x) * (o.y ? f.y : 1 - f.y);
+        sum += w * t.w / 255.0, all += w;
+    }
+    return smoothstep(0, 1, sum / all);
+}
+// Wet stone (gfx.y): how wet the stone is here, 0..1: by the water wet nearly all over, elsewhere only a faint polish. Damp in broad patches, wettest in the joints and hollows (the
 // height map's low places) and on what faces up; walls streaked from above.
 float wet_noise(float2 p) {
     float2 i = floor(p), f = p - i;
@@ -96,16 +115,17 @@ float wetness(float3 p, float3 Ng, float height) {
     float up = saturate(Ng.y);
     float2 q = abs(Ng.y) > 0.5 ? p.xz * 1.3 : float2((p.x + p.z) * 3.0, p.y * 0.7);
     float n = 0.65 * wet_noise(q) + 0.35 * wet_noise(q * 2.7 + 11.3);
-    float patchy = smoothstep(0.42, 0.68, n);
+    float damp = damp_at(p, Ng);
+    float patchy = lerp(0.15, 1.5, damp) * smoothstep(lerp(0.42, 0.1, damp), lerp(0.68, 0.5, damp), n);
     return saturate(patchy * (0.45 + 0.55 * up) * (1.25 - 0.8 * height)) * (Ng.y < -0.5 ? 0.3 : 1);
 }
 #ifdef RT
-// Contact shadows (gfx.w): is an object (never the level itself: mask 0xFE) close by along dir
+// Contact shadows (gfx.w): is an object (never the level itself: the pictures' mask) close by along dir
 bool object_near(float3 a, float3 dir, float len) {
     RayQuery<RAY_FLAG_ACCEPT_FIRST_HIT_AND_END_SEARCH | RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> q;
     RayDesc r;
     r.Origin = a, r.Direction = dir, r.TMin = 0.0, r.TMax = len;
-    q.TraceRayInline(scene_as, RAY_FLAG_NONE, 0xFE, r);
+    q.TraceRayInline(scene_as, RAY_FLAG_NONE, SHADOW_CARDS, r);
     while (q.Proceed()) {
         if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE) continue;
         uint p = q.CandidatePrimitiveIndex();
@@ -139,11 +159,49 @@ float relief_shadow(float4 rect, float2 uv, float3 Lt, float depth) {
     return lit;
 }
 
+#ifdef RT
+// What a reflection sees along dir (gfx3.y): the level, and the creatures, objects, doors and flames standing in it, their
+// clear parts let through; glass is not seen. Pictures nearer than near_ are the mirroring thing itself. hit_t: how far
+float3 mirror_light(float3 P, float3 dir, float near_, inout uint seed, out float hit_t) {
+    if (gfx3.y > 0.5) {
+        RayQuery<RAY_FLAG_SKIP_CLOSEST_HIT_SHADER> q;
+        RayDesc r;
+        r.Origin = P, r.Direction = dir, r.TMin = 0.005, r.TMax = rtlim.x;
+        q.TraceRayInline(scene_as, RAY_FLAG_NONE, 0x03, r);
+        while (q.Proceed()) {
+            if (q.CandidateType() != CANDIDATE_NON_OPAQUE_TRIANGLE || q.CandidateTriangleRayT() < near_) continue;
+            uint p = q.CandidatePrimitiveIndex();
+            SVtx v0 = sverts[p * 3], v1 = sverts[p * 3 + 1], v2 = sverts[p * 3 + 2];
+            if (v0.col.a > 3.25 && v0.col.a < 3.35) continue;   // glass
+            float2 bc = q.CandidateTriangleBarycentrics();
+            if (v0.rect.z > 0 && atlas_at(v0.rect, v0.uv * (1 - bc.x - bc.y) + v1.uv * bc.x + v2.uv * bc.y).a < 0.5) continue;
+            q.CommitNonOpaqueTriangleHit();
+        }
+        if (q.CommittedStatus() == COMMITTED_TRIANGLE_HIT && q.CommittedInstanceID() == 1) {
+            uint p = q.CommittedPrimitiveIndex();
+            SVtx v0 = sverts[p * 3], v1 = sverts[p * 3 + 1], v2 = sverts[p * 3 + 2];
+            float2 bc = q.CommittedTriangleBarycentrics();
+            float2 uv = v0.uv * (1 - bc.x - bc.y) + v1.uv * bc.x + v2.uv * bc.y;
+            float3 c = lin((v0.rect.z > 0 ? atlas_at(v0.rect, uv).rgb : float3(1, 1, 1)) * v0.col.rgb);
+            hit_t = q.CommittedRayT();
+            if (v0.col.a > 3.5 && v0.col.a < 4.5) return c * 1.3;   // a flame: as it glows itself (ps)
+            float3 hp = P + dir * hit_t, n = v0.nrm;
+            if (is_card(v0.col.a)) n = eye.xyz - v0.pos, n.y = 0, n += float3(1e-4, 0, 0);   // lit as it is drawn, facing the eye
+            n = normalize(n);
+            if (!is_card(v0.col.a) && dot(n, dir) > 0) n = -n;
+            return c * light_in(hp, n, probes, look.y, false, seed);
+        }
+    }
+    return ray_light(P, dir, probes, look.y, false, seed, hit_t);
+}
+#endif
+
 struct PO {
     float4 color : SV_Target0; float2 motion : SV_Target1;
 #ifdef RTHIGH
     // Ray Reconstruction's guides: diffuse albedo, specular albedo (none: nothing here shines), world normal + roughness
     float4 albedo : SV_Target2; float4 spec : SV_Target3; float4 nrough : SV_Target4;
+    float hitd : SV_Target5;   // how far what the surface mirrors is, tiles (0: it mirrors nothing)
 #endif
 };
 
@@ -179,7 +237,9 @@ PO ps(VO i) {
     // normal map (each its own Esc row)
     bool texrelief = i.rect.z > 0 && !card && (!wquad || wallpic);
     if (wquad && dot(Ng, eye.xyz - i.wpos) < 0) Ng = -Ng, N = -N; // seen from either side
-    float4 c = (i.rect.z > 0 ? atlas_at(i.rect, uv) : float4(1, 1, 1, 1)) * float4(i.col.rgb, 1);
+    const bool soft = gfx3.x > 0 && i.rect.z > 0;   // (outp.w: DLSS shows more pixels than are drawn, so finer)
+    const float2 sdx = du1 * gfx3.x * outp.w, sdy = du2 * gfx3.x * outp.w;
+    float4 c = (soft ? atlas_soft(i.rect, uv, sdx, sdy, !card && (!wquad || wallpic)) : i.rect.z > 0 ? atlas_at(i.rect, uv) : float4(1, 1, 1, 1)) * float4(i.col.rgb, 1);
     if ((card || wquad) && c.a < 0.5) discard;
     // the floors' terrain (level.c: the vertex colour's alpha 1.2 water, 1.3 lava)
     bool water = i.col.a > 1.15 && i.col.a < 1.25, lava = i.col.a > 1.25 && i.col.a < 1.35;
@@ -195,10 +255,23 @@ PO ps(VO i) {
         emit = lin(c.rgb) * 2.0 * pulse;
     } else if (glowcard) emit = lin(c.rgb) * 1.3;
 #ifdef RTHIGH
+    o.hitd = 0;
     o.albedo = float4(lin(c.rgb), 1), o.nrough = float4(Ng, 1);
     o.spec = lava || glowcard ? float4(0, 0, 0, 1) : float4(look.w * 0.5, look.w * 0.5, look.w * 0.5, 1);
 #endif
     float4 nm = natlas_at(i.rect, uv);
+    float tao = sprite.z > 0 && texrelief ? texao_at(i.rect, uv) : 1;
+    if (soft && texrelief) {   // the bumps and the joints' darkness, averaged along the pixel as the colours
+        float2 major;
+        int n = soft_taps(sdx, sdy, major);
+        if (n > 1) {
+            nm = 0, tao = 0;
+            [loop] for (int j = 0; j < n; j++) {
+                float2 q = uv + major * ((j + 0.5) / n - 0.5);
+                nm += natlas_at(i.rect, q) / n, tao += texao_at(i.rect, q) / n;
+            }
+        }
+    }
     float shine = look.w, shine_pow = 24;   // the sheen: the stone's, or the water's (tight, strong)
     // (the user, 2026-11-16: the water is the original texture, flat and still, and only the rings of what touches
     // it move on it: no normal map on it, no swell, no travelling waves bending the bed, no caustics; its sheen and
@@ -359,7 +432,7 @@ PO ps(VO i) {
         float3 j = float3(rnd(seed), rnd(seed), rnd(seed)) * 2 - 1;
         float3 target = src + normalize(j + 1e-4) * look.x * (lights[k].info.x > 0.5 ? 0.3 : 1) * rnd(seed);   // a flame: its puff
         bool flood = k != 0 && lights[k].info.z > 0.5;   // a flooding light (the moonstone): no shadow, no relief shadow
-        float3 vis = (k == 0 && rtlim.w < 0) || flood ? 1 : shadow(pl, target);   // full bright: no shadow from the torch
+        float3 vis = (k == 0 && rtlim.w < 0) || flood ? 1 : shadow(pl, target, card);   // full bright: no shadow from the torch
         // the texture's relief in the light's way (sprite.w: its depth for a 64 texel texture; a floor's 32 half that)
         if (sprite.w > 0 && texrelief && !(k == 0 && rtlim.w < 0) && !flood)
             vis *= relief_shadow(i.rect, uv, float3(dot(L, normalize(T)), dot(L, normalize(B)), dot(L, Ng)), sprite.w * i.rect.z / 64.0);
@@ -373,20 +446,15 @@ PO ps(VO i) {
             sheen += e / max(saturate(dot(N, L)), 0.2) * pow(saturate(dot(N, H)), shine_pow) * shine * vis * edge;
         }
     }
-    {   // the lava round the point (the grid's z: 2): its glow, a warm unshadowed light falling off with distance,
-        // from the middle of each lava tile within two tiles
+    {   // the lava round the point, within two tiles
         int2 c0 = int2(floor(i.wpos.xz));
         float3 lg = 0;
         [loop] for (int dz = -2; dz <= 2; dz++)
             [loop] for (int dx = -2; dx <= 2; dx++) {
-                int2 cc = c0 + int2(dx, dz);
-                uint4 tt = tile(cc);
-                if (tt.z != 2) continue;
-                float3 lp = float3(cc.x + 0.5, floor_at(tt, float2(0.5, 0.5)) + 0.05, cc.y + 0.5);
-                float3 d = lp - i.wpos;
-                float dd = max(dot(d, d), 0.2);
-                float3 Ld = d * rsqrt(dd);
-                lg += float3(1.0, 0.42, 0.10) * saturate(dot(N, Ld) * 0.7 + 0.3) / dd * 0.24;   // (0.3 until 2026-11-15: the user, "less light, say 20%")
+                float3 Ld;
+                float dd;
+                if (lava_near(c0 + int2(dx, dz), i.wpos, Ld, dd))
+                    lg += LAVA_GLOW * saturate(dot(N, Ld) * 0.7 + 0.3) / dd * 0.24;   // (0.3 until 2026-11-15: the user, "less light, say 20%")
             }
         acc += lg;
     }
@@ -396,15 +464,18 @@ PO ps(VO i) {
         float3 Rw = normalize(reflect(-V, N) + (float3(rnd(seed), rnd(seed), rnd(seed)) * 2 - 1) * lerp(0.3, 0.05, wet));
         if (dot(Rw, Ng) < 0.02) Rw = normalize(Rw + Ng * (0.02 - dot(Rw, Ng)));
         float fw = (0.04 + 0.96 * pow(1 - saturate(dot(N, V)), 5)) * wet, hw;
-        refl += ray_light(i.wpos + Ng * 0.02, Rw, probes, look.y, false, seed, hw) * fw;
+        refl += mirror_light(i.wpos + Ng * 0.02, Rw, 0, seed, hw) * fw;
 #ifdef RTHIGH
-        o.spec = float4(fw.xxx, 1);
+        o.spec = float4(fw.xxx, 1), o.hitd = hw;
 #endif
     }
     if (metal) {
         float3 Rm = reflect(-V, N);
         float hm;
-        refl += ray_light(i.wpos + V * 0.05, Rm, probes, look.y, false, seed, hm) * lin(c.rgb) * gfx.y * 1.5;
+        refl += mirror_light(i.wpos + V * 0.05, Rm, 0.25, seed, hm) * lin(c.rgb) * gfx.y * 1.5;
+#ifdef RTHIGH
+        if (gfx3.y > 0.5) o.spec = float4(saturate(lin(c.rgb) * gfx.y * 1.5), 1), o.hitd = hm;
+#endif
     }
     float touch = 1;   // (on the direct light and, below, the bounced)
     if (gfx.w > 0 && !card && !wquad && !water && !lava) {   // contact shadows: objects close over this point
@@ -423,7 +494,10 @@ PO ps(VO i) {
         if (Rd.y < 0.02) Rd = normalize(Rd - float3(0, Rd.y - 0.02, 0));
         float fr = WATER_PLAIN ? 0.02 + 0.98 * pow(1 - saturate(dot(N, V)), 5) : 0.04 + 0.96 * pow(1 - saturate(dot(N, V)), 5);
         float ht;
-        refl += ray_light(i.wpos + Ng * 0.02, Rd, probes, look.y, false, seed, ht) * fr * (WATER_PLAIN ? 1.0 : 0.35);
+        refl += mirror_light(i.wpos + Ng * 0.02, Rd, 0, seed, ht) * fr * (WATER_PLAIN ? 1.0 : 0.35);
+#ifdef RTHIGH
+        if (gfx3.y > 0.5) o.spec = float4(fr.xxx, 1), o.hitd = ht;
+#endif
     }
 #endif
 #if defined(RTHIGH)
@@ -439,7 +513,7 @@ PO ps(VO i) {
                                   : ray_light(i.wpos + Ng * 0.02, dir, probes, look.y, true, seed, ht);
         acc += back * look.y * reach_window_seen(pl);
     }
-    o.nrough = float4(N, lerp(1, 0.25, wet));
+    o.nrough = float4(N, gfx3.y > 0.5 && (water || metal) ? 0.15 : lerp(1, 0.25, wet));
 #elif defined(RT)
     acc += bounce_at(probes, i.wpos + Ng * 0.05, N) * look.y * reach_window_seen(pl);
 #endif
@@ -463,7 +537,7 @@ PO ps(VO i) {
     if (sprite.x > 0 && (card || wquad) && !wallpic && i.rect.z > 0) acc *= lerp(1.0, saoatlas_at(i.rect, uv), sprite.x);
     // a wall's or a floor's occlusion map (NNN_o.png: its joints, at the texture's own place in the pictures' AO atlas):
     // on all the light it takes, as the pictures'; sprite.z its strength
-    if (sprite.z > 0 && texrelief) acc *= lerp(1.0, texao_at(i.rect, uv), sprite.z);
+    if (sprite.z > 0 && texrelief) acc *= lerp(1.0, tao, sprite.z);
     o.color = float4((lin(c.rgb) * acc + sheen + refl + emit) * size.z, 1);
     return o;
 }

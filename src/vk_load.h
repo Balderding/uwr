@@ -18,15 +18,17 @@
 #endif
 #define VKL_INSTANCE(X) X(vkDestroyInstance) X(vkEnumeratePhysicalDevices) X(vkGetPhysicalDeviceProperties) \
     X(vkGetPhysicalDeviceQueueFamilyProperties) X(vkGetPhysicalDeviceMemoryProperties) X(vkCreateDevice) \
-    X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) X(vkGetPhysicalDeviceFeatures2) X(vkDestroySurfaceKHR) \
-    X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
+    X(vkGetDeviceProcAddr) X(vkEnumerateDeviceExtensionProperties) \
+    X(vkGetPhysicalDeviceFeatures2)
+/* a window's (its surface and swap chain): not there when the renderer draws without one */
+#define VKL_SURFACE(X) X(vkDestroySurfaceKHR) X(vkGetPhysicalDeviceSurfaceSupportKHR) X(vkGetPhysicalDeviceSurfaceCapabilitiesKHR) \
     X(vkGetPhysicalDeviceSurfaceFormatsKHR) X(vkGetPhysicalDeviceSurfacePresentModesKHR) VKL_INSTANCE_OS(X)
 #define VKL_DEBUG(X) X(vkCreateDebugUtilsMessengerEXT) X(vkDestroyDebugUtilsMessengerEXT)
 #define VKL_DEVICE(X) X(vkDestroyDevice) X(vkGetDeviceQueue) X(vkDeviceWaitIdle) X(vkQueueSubmit) X(vkQueueWaitIdle) \
     X(vkCreateCommandPool) X(vkDestroyCommandPool) X(vkAllocateCommandBuffers) X(vkResetCommandPool) \
     X(vkBeginCommandBuffer) X(vkEndCommandBuffer) X(vkCreateFence) X(vkDestroyFence) X(vkWaitForFences) \
-    X(vkResetFences) X(vkCreateSemaphore) X(vkDestroySemaphore) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) \
-    X(vkGetSwapchainImagesKHR) X(vkAcquireNextImageKHR) X(vkQueuePresentKHR) X(vkCreateImage) X(vkDestroyImage) \
+    X(vkResetFences) X(vkCreateSemaphore) X(vkDestroySemaphore) \
+    X(vkCreateImage) X(vkDestroyImage) \
     X(vkCreateImageView) X(vkDestroyImageView) X(vkGetImageMemoryRequirements) X(vkAllocateMemory) X(vkFreeMemory) \
     X(vkBindImageMemory) X(vkCreateBuffer) X(vkDestroyBuffer) X(vkGetBufferMemoryRequirements) X(vkBindBufferMemory) \
     X(vkMapMemory) X(vkUnmapMemory) X(vkCreateShaderModule) X(vkDestroyShaderModule) X(vkCreateDescriptorSetLayout) \
@@ -37,6 +39,8 @@
     X(vkCmdCopyImageToBuffer) X(vkCmdClearColorImage) X(vkCmdBlitImage) \
     X(vkCmdBindVertexBuffers) X(vkCmdBindIndexBuffer) X(vkCmdDrawIndexed) X(vkCmdCopyBuffer) \
     X(vkCreateComputePipelines) X(vkCmdDispatch) X(vkGetBufferDeviceAddress) X(vkCmdFillBuffer) X(vkCreateSampler) X(vkDestroySampler)
+#define VKL_SWAPCHAIN(X) X(vkCreateSwapchainKHR) X(vkDestroySwapchainKHR) X(vkGetSwapchainImagesKHR) \
+    X(vkAcquireNextImageKHR) X(vkQueuePresentKHR)
 /* ray tracing (M4): taken when the device has VK_KHR_acceleration_structure; NULL otherwise */
 #define VKL_RT(X) X(vkGetAccelerationStructureBuildSizesKHR) X(vkCreateAccelerationStructureKHR) \
     X(vkDestroyAccelerationStructureKHR) X(vkCmdBuildAccelerationStructuresKHR) X(vkGetAccelerationStructureDeviceAddressKHR)
@@ -45,11 +49,13 @@
 extern PFN_vkGetInstanceProcAddr vkGetInstanceProcAddr;
 VKL_GLOBAL(VKL_DECLARE)
 VKL_INSTANCE(VKL_DECLARE)
+VKL_SURFACE(VKL_DECLARE)
 VKL_DEBUG(VKL_DECLARE)
 VKL_DEVICE(VKL_DECLARE)
+VKL_SWAPCHAIN(VKL_DECLARE)
 VKL_RT(VKL_DECLARE)
 
 bool vkl_open(void);                    /* the loader and its global functions: false when there is no Vulkan */
-bool vkl_instance(VkInstance inst);     /* the instance's (the debug ones may stay NULL) */
-bool vkl_device(VkDevice dev);          /* the device's */
+bool vkl_instance(VkInstance inst, bool window);   /* the instance's; window: its surface's too (the debug ones may stay NULL) */
+bool vkl_device(VkDevice dev, bool window);        /* the device's; window: the swap chain's too */
 const char *vkl_missing(void);          /* the first function not found, for the log */

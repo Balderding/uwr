@@ -336,12 +336,13 @@ bool ngxvk_rr_create(VkDevice dev, VkCommandBuffer cmd, int rw, int rh, int ow, 
 }
 
 bool ngxvk_rr_evaluate(VkCommandBuffer cmd, const NgxImage *color, const NgxImage *depth, const NgxImage *mv,
-                       const NgxImage *diffuse, const NgxImage *specular, const NgxImage *normal_rough,
+                       const NgxImage *diffuse, const NgxImage *specular, const NgxImage *normal_rough, const NgxImage *hit_dist,
                        const NgxImage *output, float jx, float jy, int rw, int rh, float *w2v, float *v2c, bool reset)
 {
     if (!RR.handle) return false;
     NVSDK_NGX_Parameter *p = RR.params;
-    static NVSDK_NGX_Resource_VK rc, ro, rd, rm, ra, rs, rn;
+    static NVSDK_NGX_Resource_VK rc, ro, rd, rm, ra, rs, rn, rh_;
+    if (hit_dist) res_of(&rh_, hit_dist, false);
     res_of(&rc, color, false), res_of(&ro, output, true), res_of(&rd, depth, false), res_of(&rm, mv, false);
     res_of(&ra, diffuse, false), res_of(&rs, specular, false), res_of(&rn, normal_rough, false);
     P_VOID(p, "Color", &rc);
@@ -352,6 +353,7 @@ bool ngxvk_rr_evaluate(VkCommandBuffer cmd, const NgxImage *color, const NgxImag
     P_VOID(p, "DLSS.Input.SpecularAlbedo", &rs);
     P_VOID(p, "GBuffer.Normals", &rn);
     P_VOID(p, "GBuffer.Roughness", &rn);
+    P_VOID(p, "DLSSD.SpecularHitDistance", hit_dist ? &rh_ : NULL);
     P_VOID(p, "WorldToViewMatrix", w2v);
     P_VOID(p, "ViewToClipMatrix", v2c);
     P_F(p, "Jitter.Offset.X", jx);

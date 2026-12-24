@@ -1,6 +1,5 @@
-/* uwview.c: the renderer DLL's C face. It is compiled into uwview.dll (with render.c: Direct3D 12), uwview_vk.dll
- * (with render_vk.c: Vulkan, the default), the Linux libuwview.so (tools\buildview_linux.py; os_posix.h stands in for
- * Windows' names) and tests\uwtour.c's uwtour.exe. The program's backend (port\win32\uwfront.c) finds the uwv_*
+/* uwview.c: the renderer DLL's C face. It is compiled into uwview.dll, the Linux libuwview.so
+ * (tools\buildview_linux.py; os_posix.h stands in for Windows' names) and tests\uwtour.c's uwtour.exe. The program's backend (port\win32\uwfront.c) finds the uwv_*
  * entry points by name, so the port's build needs nothing of ours.
  *
  * What it does: reads our settings (data\settings.txt), starts the renderer on the program's window, builds each
@@ -32,6 +31,7 @@
 #include "extract.h"
 #include "mapsmake.h"
 #include "../port/win32/setfile.h"
+#include "../port/win32/settings_kinds.h"
 #include "lights.h"
 #include "world.h"
 #include "models.h"
@@ -49,16 +49,13 @@
 #define UWV_API __attribute__((visibility("default")))
 #endif
 
-/* the effects' passes this DLL has (render.c runs each only while its setting is on) */
-static const RenderFxPasses fx_passes = {rfx_particles_init, rfx_particles_frame, rfx_particles_draw, rfx_decals_init, rfx_decals_draw};
-
 /* Saved values 0 and 1 retain their original meanings. */
 static void item_style_set(int style) {
     world_items_3d = style == 1 || style == 2 ? style : 0;
     level_items_hd = ui_items_hd = style == 3;
 }
 /* 2026-12-23: the graphics effects, each its own Esc row */
-static struct { float glow, wet, contact, shimmer; int paths, raised; } GX = {0.5f, 0.5f, 0.6f, 1.0f, 0, 1};
+static struct { float glow, wet, contact, shimmer; int paths, raised; float texsoft; bool dither, mirror, steady; } GX = {0.5f, 0.5f, 0.6f, 1.0f, 0, 1, 1.0f, true, true, true};
 static int item_style_get(void) { return level_items_hd ? 3 : world_items_3d; }
 
 static bool started;
@@ -75,10 +72,9 @@ static int out_w, out_h;               /* the output's size */
 /* --- our engine's settings (data\settings.txt, as uw.exe reads it: main.c's read_settings, the same keys and
  * defaults): the renderer's options --- */
 static struct {
-    int vsync, dlss, dlss_quality, dlss5, dlss5_style, raytracing, rt_high, normal_maps, hand, moving_light, port_quality, bounces, invert_mouse;
-    float dlss5_intensity, dlss5_structure, dlss5_tone, dlss5_saturation, exposure, gamma, normal_strength, bounce, sheen, ray_length, sprite_strength, mouse, fov, sprite_ao, sprite_height, texture_ao, texture_shadow;
-} S = {1, 1, DLSS_Q_QUALITY, 1, 1, 1, 1, 1, 1, 0, DLSS_Q_DLAA, 1, 0, 1, 1, 1, 1.15f, 2, 1, 0.75f, 1, 0, 8, 0.5f, 1, 85, 0.5f, 0, 1, 8}; /* normal strength 1, no sheen: no shiny
-                                                                            * walls unless asked ("sheen" turns it on) */
+    int vsync, dlss, dlss_quality, raytracing, rt_high, normal_maps, hand, moving_light, port_quality, bounces, invert_mouse;
+    float exposure, gamma, normal_strength, bounce, sheen, ray_length, sprite_strength, mouse, fov, sprite_ao, sprite_height, texture_ao, texture_shadow;
+} S = {.dlss = 1, .dlss_quality = DLSS_Q_QUALITY, .raytracing = 1, .rt_high = 1, .port_quality = DLSS_Q_DLAA};   /* (the rest: settings_list.h, views_default) */
 /* The glowing things (each its own Esc row): glow_things, the glowing rocks, orbs and orb rocks
  * glow a foot round them (light_glowing_things); moonstone, the moonstone's deep blue light flooding its room, as a
  * share of a candle (light_moonstone, 0.10); elemental, a fire elemental's smouldering light, the same way
@@ -131,10 +127,12 @@ static int fx_range_set = 6, fx_feet_set = 0, ac_quality_set = 2;   /* fx_hear_r
 static int fx_stepvol_set = 50, fx_stepecho_set = 40;   /* fx_step_volume, fx_step_echo (%): uwaudio.c */
 static int fx_footsteps_set = 1;   /* fx_footsteps: the footsteps by their floor's material (uwaudio.c) */
 static char ui_face_name[64] = "Calibri";   /* (the user's, since 2026-12-01; a system without it: the default face) */   /* settings.txt ui_font_name: the interface's face by name (st_face_find) */
-/* the fires' swells as settings.txt has them (render.c's defaults: 0.35 and 0.15), for their Esc rows */
+/* the fires' swells as settings.txt has them (the renderer's defaults: 0.35 and 0.15), for their Esc rows */
 static float camp_swell = 0.15f, flame_swell = 0.05f;   /* (2026-12-04: the user: 0.15 and 0.05, were 0.35 and 0.15) */
 /* settings.txt (or a check's UWVIEW_SETTINGS file): each "key value" line into the settings above; unknown keys skipped */
 static u8 spr_3d_set[512];   /* (2026-12-06) settings.txt sprite_3d_NNN: object NNN shows its 3D-made picture */
+static void views_default(void);
+static int view_read(const char *key, const char *val);
 static void read_settings(const char *path)
 {
     FILE *f = fopen(path, "r");
@@ -145,27 +143,14 @@ static void read_settings(const char *path)
         char key[64], val[64];
         if (sscanf(line, "%63s %63s", key, val) != 2 || key[0] == '#') continue;
         float v = (float)atof(val);
-        if (!strcmp(key, "vsync")) S.vsync = (int)v;
-        else if (!strcmp(key, "smooth_motion")) smooth_on = (int)v != 0;   /* the camera eased between the game's steps */
-        else if (!strcmp(key, "conv_font")) uwv_conv_font_original = !_stricmp(val, "original");   /* uwconv_draw.c */
-        else if (!strcmp(key, "char_sheet")) uwv_sheet_full = _stricmp(val, "original") != 0;      /* uwinv_draw.c */
-        else if (!strcmp(key, "log_font")) log_font_original = !_stricmp(val, "original");          /* uwv_log */
-        else if (!strcmp(key, "ui_font")) ui_set_font((int)v != 0);     /* the interface's font: 0 the game's, 1 smooth */
+        if (view_read(key, val)) continue;   /* (a row of settings_list.h) */
+        if (!strcmp(key, "ui_font")) ui_set_font((int)v != 0);     /* the interface's font: 0 the game's, 1 smooth */
         else if (!strcmp(key, "ui_font_name")) {                       /* which face (spaces kept as _), applied after */
             snprintf(ui_face_name, sizeof ui_face_name, "%s", val);
             for (char *c = ui_face_name; *c; c++) if (*c == '_') *c = ' ';
         }
         else if (!strcmp(key, "ui_font_size")) st_set_size_pct((int)v); /* its size, % of the resolution's (st_game_em) */
-        else if (!strcmp(key, "menu_font")) menu_font_original = !_stricmp(val, "original");
-        else if (!strcmp(key, "menu_background")) menu_leather = !_stricmp(val, "leather"), md_set_solid(!menu_leather);
-        else if (!strcmp(key, "menu_quick")) md_set_fast(atoi(val) != 0);
         else if (!strcmp(key, "first_start_progress")) first_progress = atoi(val) != 0;   /* (mapsmake.h) */
-        else if (!strcmp(key, "sys_pointer")) ui_sys_pointer_set(atoi(val) != 0);
-        else if (!strcmp(key, "inv_gpu")) inv_gpu = atoi(val) != 0;
-        else if (!strcmp(key, "conv_fast")) uwv_conv_fast(atoi(val) != 0);
-        else if (!strcmp(key, "frame_overlap")) render_set_overlap(atoi(val) != 0);
-        else if (!strcmp(key, "fx_hrtf")) fx_hrtf_set = (int)v < 0 ? 0 : (int)v > 2 ? 2 : (int)v;
-        else if (!strcmp(key, "fx_pan_fix")) fx_panfix_set = (int)v != 0;
         else if (!strcmp(key, "dlss")) S.dlss = (int)v;
         else if (!strcmp(key, "dlss_quality"))
             S.dlss_quality = !_stricmp(val, "dlaa") ? DLSS_Q_DLAA : !_stricmp(val, "balanced") ? DLSS_Q_BALANCED
@@ -173,90 +158,22 @@ static void read_settings(const char *path)
         else if (!strcmp(key, "port_dlss_quality")) /* the port: DLSS's quality (dlaa: no upscaling, the default) */
             S.port_quality = !_stricmp(val, "quality") ? DLSS_Q_QUALITY : !_stricmp(val, "balanced") ? DLSS_Q_BALANCED
                            : !_stricmp(val, "performance") ? DLSS_Q_PERF : !_stricmp(val, "ultra") ? DLSS_Q_ULTRA : DLSS_Q_DLAA;
-        else if (!strcmp(key, "dlss5")) S.dlss5 = (int)v;
-        else if (!strcmp(key, "dlss5_style")) S.dlss5_style = (int)v < 0 ? 0 : (int)v > 2 ? 2 : (int)v;   /* (2026-12-15 review) 0..2 only: it indexes the row's names and goes to NGX */
-        else if (!strcmp(key, "dlss5_intensity")) S.dlss5_intensity = v;
-        else if (!strcmp(key, "dlss5_structure")) S.dlss5_structure = v;
-        else if (!strcmp(key, "dlss5_tone")) S.dlss5_tone = v;
-        else if (!strcmp(key, "dlss5_saturation")) S.dlss5_saturation = v;
-        else if (!strcmp(key, "exposure")) S.exposure = v;
         else if (!strcmp(key, "raytracing")) S.raytracing = (int)v;
         else if (!strcmp(key, "rt_quality")) S.rt_high = !_stricmp(val, "high");
-        else if (!strcmp(key, "normal_maps")) S.normal_maps = (int)v;
-        else if (!strcmp(key, "gamma")) S.gamma = v;
-        else if (!strcmp(key, "bounce")) S.bounce = v;
-        else if (!strcmp(key, "sprite_normal_strength")) S.sprite_strength = v; /* the pictures' maps (0.5) */
-        else if (!strcmp(key, "sprite_ao_strength")) S.sprite_ao = v;   /* the pictures' occlusion maps (0.5; 0 none) */
-        else if (!strcmp(key, "sprite_height")) S.sprite_height = v;    /* their height maps' parallax, texels (0 none) */
-        else if (!strcmp(key, "texture_ao_strength")) S.texture_ao = v; /* the walls' and floors' occlusion maps (1; 0 none) */
-        else if (!strcmp(key, "texture_shadow")) S.texture_shadow = v;  /* their relief's shadows: its depth, texels (3; 0 none) */
-        else if (!strcmp(key, "texture_res")) tex_res = (int)v == 512 ? 512 : (int)v == 256 ? 256 : 0;
         else if (!strncmp(key, "sprite_new_", 11)) {   /* the Sprites tab: object NNN's picture ours (spr_option) */
             int k = atoi(key + 11);
             if (k >= 0 && k < 512) level_new_sprite[k] = ui_new_sprite[k] = (int)v != 0;
         }
-        else if (!strcmp(key, "world_items_3d")) item_style_set((int)v);   /* (2026-12-06) items lying as 3D meshes */
-        else if (!strcmp(key, "world_items_3d_size")) world_items_3d_size = v < 1.0f ? 1.0f : v > 2.5f ? 2.5f : v;   /* and their size */
-        else if (!strcmp(key, "world_items_3d_phys")) world_items_3d_phys = (int)v != 0;   /* and their physics */
-        else if (!strcmp(key, "world_items_tex")) world_items_tex = (int)v != 0;   /* (2026-12-09) the plate set textured */
-        else if (!strcmp(key, "world_items_ptex")) world_items_ptex = (int)v != 0;   /* (2026-12-13) 3D item textures */
-        else if (!strcmp(key, "newart")) level_newart = ui_newart = (int)v >= 2 && (int)v <= 4 ? (int)v : 0;   /* (2026-12-15) New sprites */
-        else if (!strcmp(key, "doll_new")) uwv_doll_new = (int)v != 0;   /* (2026-12-09) the doll's armour redrawn */
-        else if (!strcmp(key, "doll_body")) uwv_doll_body = (int)v != 0;   /* (2026-12-09) the doll's body and face redrawn */
         else if (!strncmp(key, "sprite_3d_", 10)) {   /* (2026-12-06) and its 3D-made one (data\newsprites3d): see spr_3d_apply */
             int k = atoi(key + 10);
             if (k >= 0 && k < 512) spr_3d_set[k] = (int)v != 0;
         }
-        else if (!strcmp(key, "normal_map_res")) map_res[0] = map_res_of(v);   /* -1 as the textures, 0, 256, 512 */
-        else if (!strcmp(key, "ao_map_res")) map_res[1] = map_res_of(v);
-        else if (!strcmp(key, "height_map_res")) map_res[2] = map_res_of(v);
-        else if (!strcmp(key, "rt_ray_length")) S.ray_length = v;
-        else if (!strcmp(key, "mouse_sensitivity")) S.mouse = v;
-        else if (!strcmp(key, "fov")) S.fov = v;
         else if (!strcmp(key, "light_adaptation")) render_set_adaptation(!_stricmp(val, "auto") ? -1.0f : v);   /* auto, or 0 raw firelight .. 1 neutral */
-        else if (!strcmp(key, "light_colour")) render_set_light_cat(!_stricmp(val, "bradford"));   /* cat16 / bradford (render.c) */
         else if (!strcmp(key, "hdr")) render_set_hdr((int)v != 0);   /* HDR output on an HDR monitor (1, the default) */
         else if (!strcmp(key, "hdr_peak")) render_set_hdr_levels(v, render_hdr_paper());   /* nits; 0 the monitor's own */
         else if (!strcmp(key, "hdr_paper_white")) render_set_hdr_levels(render_hdr_peak_setting(), v);   /* nits (200) */
-        else if (!strcmp(key, "object_shadows")) render_set_object_shadows(v != 0);
-        else if (!strcmp(key, "light_fade")) render_set_light_fade(v != 0);   /* the lights' fade by distance (1) */
-        else if (!strcmp(key, "flame_breath")) render_set_breath_depth(v);   /* the fires' slow breath, 0-0.4 (0.20) */
-        else if (!strcmp(key, "campfire_swell")) render_set_campfire_depth(camp_swell = v);   /* the campfires' own swell, 0-0.6 (0.15) */
-        else if (!strcmp(key, "flame_swell")) render_set_puff_depth(flame_swell = v);   /* the fires' coherent swell, 0-0.5 */   /* objects, creatures, doors */                 /* uw.exe's: the vertical field of view, degrees */   /* uw.exe's: how fast the mouse turns the view */
-        else if (!strcmp(key, "invert_mouse")) S.invert_mouse = (int)v;   /* tiles a bounce ray goes (8) */
-        else if (!strcmp(key, "rt_bounces")) S.bounces = (int)v;     /* 1 one bounce; 2+ the probes' feedback */
-        else if (!strcmp(key, "gfx_glow")) GX.glow = v < 0 ? 0 : v > 2 ? 2 : v;
-        else if (!strcmp(key, "gfx_wet")) GX.wet = v < 0 ? 0 : v > 1 ? 1 : v;
-        else if (!strcmp(key, "gfx_contact")) GX.contact = v < 0 ? 0 : v > 1 ? 1 : v;
-        else if (!strcmp(key, "gfx_shimmer")) GX.shimmer = v < 0 ? 0 : v > 2 ? 2 : v;
-        else if (!strcmp(key, "gfx_paths")) GX.paths = (int)v < 0 ? 0 : (int)v > 8 ? 8 : (int)v;
-        else if (!strcmp(key, "gfx_raised")) GX.raised = v != 0;
-        else if (!strcmp(key, "sheen")) S.sheen = v;   /* the port: the stone's sheen, 0 none */
-        else if (!strcmp(key, "port_normal_strength")) S.normal_strength = v;
-        else if (!strcmp(key, "torch_in_hand")) S.hand = (int)v;   /* the port: the light held up over the head (1), or at the eye (0) */
         else if (!strcmp(key, "moving_light")) S.moving_light = (int)v; /* a light going up and down the starting hall */
-        else if (!strcmp(key, "fx_audio")) FX.audio = (int)v != 0;        /* positional samples (the backend's uwaudio.c) */
-        else if (!strcmp(key, "fx_acoustics")) FX.acoustics = (int)v < 0 ? 0 : (int)v > 2 ? 2 : (int)v; /* the walls' muffling and the rooms' reverb (uwaudio.c): 1 On, 2 High (Steam Audio's echoes) */
-        else if (!strcmp(key, "acoustics_wet")) ac_wet_set = (int)v < 0 ? 0 : (int)v > 200 ? 200 : (int)v;
-        else if (!strcmp(key, "acoustics_occlusion")) ac_occl_set = (int)v < 0 ? 0 : (int)v > 100 ? 100 : (int)v;
-        else if (!strcmp(key, "acoustics_tile_m")) ac_tile_set = v < 1.5f ? 1.5f : v > 4.0f ? 4.0f : v;
-        else if (!strcmp(key, "acoustics_detour")) ac_detour_set = (int)v != 0;
-        else if (!strcmp(key, "fx_footsteps")) fx_footsteps_set = (int)v != 0;
-        else if (!strcmp(key, "fx_step_volume")) fx_stepvol_set = (int)v < 0 ? 0 : (int)v > 200 ? 200 : (int)v;
-        else if (!strcmp(key, "fx_step_echo")) fx_stepecho_set = (int)v < 0 ? 0 : (int)v > 200 ? 200 : (int)v;
-        else if (!strcmp(key, "fx_hear_range")) fx_range_set = (int)v < 6 ? 6 : (int)v > 32 ? 32 : (int)v;
-        else if (!strcmp(key, "fx_feet_spread")) fx_feet_set = (int)v < 0 ? 0 : (int)v > 800 ? 800 : (int)v;
-        else if (!strcmp(key, "acoustics_quality")) ac_quality_set = (int)v < 0 ? 0 : (int)v > 3 ? 3 : (int)v;
         else if (vol_setting(key, v)) { /* a row of the Fog and smoke page (volfog.inc) */ }
-        else if (!strcmp(key, "fx_fog")) FX.fog = (int)v < 0 ? 0 : (int)v > 3 ? 3 : (int)v;   /* fog and light shafts, quality 1-3 */
-        else if (!strcmp(key, "fx_particles")) FX.particles = (int)v != 0;
-        else if (!strcmp(key, "light_glowing_things")) GL.glow_things = (int)v != 0, world_glow_things = GL.glow_things;
-        else if (!strcmp(key, "light_moonstone")) GL.moonstone = v < 0 ? 0 : v > 1 ? 1 : v;
-        else if (!strcmp(key, "light_fire_elemental")) GL.elemental = v < 0 ? 0 : v > 1 ? 1 : v;
-        else if (!strcmp(key, "fx_campfire_smoke")) GL.camp_smoke = (int)v != 0;
-        else if (!strcmp(key, "fx_water_mist")) GL.water_mist = (int)v != 0;
-        else if (!strcmp(key, "fx_decals")) FX.decals = (int)v != 0;
-        else if (!strcmp(key, "fx_water")) FX.water = (int)v != 0;
     }
     fclose(f);
 }
@@ -299,8 +216,6 @@ static void settings_env(void)
     if (e && *e) log_font_original = !_stricmp(e, "original");
     e = getenv("UWVIEW_MENUFONT");       /* smooth / original: the Esc menu's text (the checks) */
     if (e && *e) menu_font_original = !_stricmp(e, "original");
-    e = getenv("UWVIEW_DLSS5");          /* 0 / 1: DLSS 5 (the checks) */
-    if (e && *e) S.dlss5 = atoi(e) != 0;
     e = getenv("UWVIEW_PUFF");           /* the flame's coherent swell (the checks) */
     if (e && *e) render_set_puff_depth((float)atof(e));
     e = getenv("UWVIEW_BREATH");         /* the fires' slow breath (the checks) */
@@ -309,10 +224,6 @@ static void settings_env(void)
     if (e && *e) render_set_campfire_depth((float)atof(e));
     e = getenv("UWVIEW_ADAPT");          /* the eye's adaptation to firelight, 0..1 (the checks) */
     if (e && *e) render_set_adaptation((float)atof(e));
-    e = getenv("UWVIEW_D5TONE");         /* DLSS 5's local tone strength (the checks) */
-    if (e && *e) S.dlss5_tone = (float)atof(e);
-    e = getenv("UWVIEW_D5INT");          /* DLSS 5's intensity (the checks) */
-    if (e && *e) S.dlss5_intensity = (float)atof(e);
     if (getenv("UWVIEW_FULLBRIGHT")) render_set_fullbright(true);   /* (the checks: everything lit, as Shift+L) */
     e = getenv("UWVIEW_DEBUG");          /* normals: the shading normals as colours (the checks) */
     if (e && !strcmp(e, "normals")) render_set_debug(1);
@@ -327,29 +238,19 @@ static void settings_env(void)
 static void data_dirs(char *data, char *game);
 /* UWPORT_SETTINGS_LOG=1 (the checks: PLAN-defaults-and-soft-steps.md A1): the renderer's settings in effect once
    read, each "settings: view KEY VALUE" on stderr, written as settings_save would write it */
+static void views_log(void);
 static void settings_log(void)
 {
     const char *e = getenv("UWPORT_SETTINGS_LOG");
     static const char *const PQ[] = {"performance", "balanced", "quality", "dlaa", "ultra"};
     if (!e || *e != '1') return;
     #define SL(k, f, v) fprintf(stderr, "settings: view %s " f "\n", k, v)
-    SL("fov", "%d", (int)S.fov); SL("raytracing", "%d", S.raytracing); SL("rt_quality", "%s", S.rt_high ? "high" : "normal");
-    SL("dlss", "%d", S.dlss); SL("dlss5", "%d", S.dlss5); SL("normal_maps", "%d", S.normal_maps);
+    views_log();
+    SL("raytracing", "%d", S.raytracing); SL("rt_quality", "%s", S.rt_high ? "high" : "normal"); SL("dlss", "%d", S.dlss);
     SL("port_dlss_quality", "%s", S.port_quality == DLSS_Q_PERF ? PQ[0] : S.port_quality == DLSS_Q_BALANCED ? PQ[1] : S.port_quality == DLSS_Q_QUALITY ? PQ[2] : S.port_quality == DLSS_Q_DLAA ? PQ[3] : PQ[4]);
-    SL("port_normal_strength", "%.2f", S.normal_strength); SL("texture_shadow", "%d", (int)S.texture_shadow); SL("texture_res", "%d", tex_res);
-    SL("object_shadows", "%d", render_object_shadows() ? 1 : 0); SL("hdr", "%d", render_hdr_wanted() ? 1 : 0);
-    SL("hdr_peak", "%d", (int)render_hdr_peak_setting());
+    SL("hdr", "%d", render_hdr_wanted() ? 1 : 0); SL("hdr_peak", "%d", (int)render_hdr_peak_setting());
     if (render_adaptation() < 0) SL("light_adaptation", "%s", "auto"); else SL("light_adaptation", "%.2f", render_adaptation());
-    SL("light_colour", "%s", render_light_cat() ? "bradford" : "cat16"); SL("smooth_motion", "%d", smooth_on);
-    SL("conv_font", "%s", uwv_conv_font_original ? "original" : "smooth"); SL("log_font", "%s", log_font_original ? "original" : "smooth");
-    SL("menu_font", "%s", menu_font_original ? "original" : "smooth"); SL("char_sheet", "%s", uwv_sheet_full ? "full" : "original");
     SL("ui_font", "%d", ui_font() ? 1 : 0); SL("ui_font_name", "%s", ui_face_name); SL("ui_font_size", "%d", st_size_pct());
-    SL("fx_audio", "%d", FX.audio); SL("fx_acoustics", "%d", FX.acoustics); SL("fx_fog", "%d", FX.fog);
-    SL("fx_particles", "%d", FX.particles); SL("fx_decals", "%d", FX.decals); SL("fx_water", "%d", FX.water);
-    SL("fx_hrtf", "%d", fx_hrtf_set); SL("fx_pan_fix", "%d", fx_panfix_set); SL("acoustics_wet", "%d", ac_wet_set);
-    SL("acoustics_occlusion", "%d", ac_occl_set); SL("acoustics_detour", "%d", ac_detour_set); SL("acoustics_tile_m", "%.1f", ac_tile_set);
-    SL("acoustics_quality", "%d", ac_quality_set); SL("fx_footsteps", "%d", fx_footsteps_set); SL("fx_step_volume", "%d", fx_stepvol_set);
-    SL("fx_step_echo", "%d", fx_stepecho_set); SL("fx_hear_range", "%d", fx_range_set); SL("fx_feet_spread", "%d", fx_feet_set);
     for (int k = 0; k < 512; k++) fprintf(stderr, "settings: view sprite_new_%03d %d\n", k, level_new_sprite[k] ? 1 : 0);
     #undef SL
 }
@@ -437,6 +338,7 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
         /* (2026-12-01, the user: everything on at the start) every redrawn item picture New unless settings.txt
            says sprite_new_NNN 0; an item without a picture of ours keeps the original's (level.c, ui.c ui_pic) */
         memset(level_new_sprite, 1, sizeof level_new_sprite), memset(ui_new_sprite, 1, sizeof ui_new_sprite);
+        views_default();
         read_settings(p);
         {   /* UWVIEW_SETTINGS=FILE (the checks): the options a check changed, read over the folder's */
             const char *e = getenv("UWVIEW_SETTINGS");
@@ -461,20 +363,16 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
     }
     RenderConfig rc = {hwnd, w, h, S.vsync != 0};
     RLOG_I("view", "starting the graphics card's renderer (%dx%d)", w, h);
-    /* DLSS, DLSS 5, ray tracing and ray tracing High (DLSS Ray Reconstruction) as our settings have them; each
-     * falls back by itself where the card or its driver lacks it (render.c: without DLSS the scene is drawn at the
-     * window's size, without DXR the shadows go through the tile grid) */
+    /* DLSS, ray tracing and ray tracing High (DLSS Ray Reconstruction) as our settings have them; each
+     * falls back by itself where the card or its driver lacks it (without DLSS the scene is drawn at the
+     * window's size, without ray queries the shadows go through the tile grid) */
     /* DLSS at the window's own resolution (DLAA: no upscaling), unless port_dlss_quality says otherwise;
-     * Ray Reconstruction and DLSS 5 work on it as on an upscaled picture */
+     * Ray Reconstruction works on it as on an upscaled picture */
     rc.dlss = dlss_dir[0] != 0 && S.dlss, rc.dlss_quality = S.port_quality;
-    rc.dlss5 = S.dlss5 != 0, rc.nr_style = S.dlss5_style;
     rc.exposure = S.exposure;
-    rc.nr_intensity = S.dlss5_intensity, rc.nr_structure = S.dlss5_structure, rc.nr_tone = S.dlss5_tone;
-    rc.nr_saturation = S.dlss5_saturation;
     rc.dlss_dir = dlss_dir[0] ? dlss_dir : NULL, rc.log_dir = log_dir[0] ? log_dir : NULL;
     rc.raytracing = S.raytracing != 0, rc.rt_high = S.rt_high != 0;
     rc.ui_scale = 1; /* the game's screen at the window's own pixels */
-    render_fx_attach(&fx_passes);   /* the effects' passes (render_particles.c, render_decals.c), each used only while it is on */
     started = render_init(&rc);
     md_set_gpu(started && render_has_panel() ? render_set_panel : NULL), md_set_gpu_keep(render_keep_panel, render_panel_gen);   /* (the Esc menu laid over the picture by the GPU where the renderer can: the fast-UI plan B) */
     render_set_fx(FX.particles, FX.decals, FX.water, FX.fog);
@@ -556,6 +454,10 @@ static bool lv_wait;   /* (uwv_level_wait, below) */
 static void vol_blast(const float p[3], float size);
 static bool vol_covers(float x, float z, int smoke);
 static void vol_frame(float dt);
+/* a light that is a burning flame (torch, lantern, candle, campfire), and a campfire's by its size (tiles) */
+#define CAMP_FLAME 0.4f
+static bool light_burns(const Light *L) { return L->kind == LIGHT_WALL_TORCH && L->kelvin > 0 && L->flame >= 0.011f; }
+static bool lava_square(int x, int z) { return x >= 0 && z >= 0 && x < 64 && z < 64 && level_lava[z * 64 + x]; }
 static void vol_shot(float dt);
 static void fx_decal(float x, float z, int kind, float size, const float rgb[3], int who);
 static void fx_decal_screen(float x, float y, float z);
@@ -702,7 +604,7 @@ static int cam_frames_still;           /* (the checks: frames the eye has not mo
  * game. Presentation only: the game's own eye is untouched. A jump of more than 2 tiles (a teleport, a load, a level)
  * is shown at once. */
 #define SMOOTH_STEP_MS 31.25
-/* UWVIEW_STEADY=1 (the checks: tools/vkcompare.py): everything of ours that goes by the clock or the frame count is
+/* UWVIEW_STEADY=1 (the checks): everything of ours that goes by the clock or the frame count is
    held, so that two runs of one renderer give the same picture: the carried light (uwv_frame), the renderer's frame
    count and flames' time (render_hold_time from the first frame: the shadow rays' and the water's seed), the panel's
    liquids, the swing light's pulse and the ankhs' halos */
@@ -2240,23 +2142,18 @@ picture:;
 /* uw.exe's mouse settings for the port's mouse-look: how fast (1 = as uw.exe) and whether inverted */
 UWV_API void uwv_mouse(float *sensitivity, int *invert) { *sensitivity = S.mouse, *invert = S.invert_mouse; }
 
-/* uw.exe's renderer keys: 0 DLSS 5 on / off (DLSS itself without it), 1 ray tracing High / Normal / Off, 2 the DLSS 5
- * style, 3 the normal maps on / off */
+/* uw.exe's renderer keys: 0 DLSS on / off, 1 ray tracing High / Normal / Off, 3 the normal maps on / off */
 static void settings_save(const char *key, const char *value);
 UWV_API void uwv_toggle(int what)
 {
     if (!started) return;
     if (what == 0) {
-        if (render_dlss5_available()) render_set_dlss5(!render_dlss5_on());
-        else render_set_dlss(!render_dlss_on());
+        render_set_dlss(!render_dlss_on());
     } else if (what == 1) {
         bool high = render_rt_high_wanted(), on = render_raytracing();
         if (on && high) render_set_rt_high(false);                      /* High -> Normal */
         else if (on) render_set_raytracing(false);                       /* Normal -> Off */
         else render_set_raytracing(true), render_set_rt_high(true);      /* Off -> High */
-    } else if (what == 2) {
-        S.dlss5_style = (S.dlss5_style + 1) % 3;
-        render_set_dlss5_style(S.dlss5_style);
     } else if (what == 3)
         S.normal_maps = !S.normal_maps;
     else if (what == 5) {   /* the objects' shadows ('.') */
@@ -2271,22 +2168,6 @@ UWV_API void uwv_toggle(int what)
     RLOG_I("view", "%s", render_dlss_text());
 }
 
-/* a piece of the source picture (sx, sy, w x h) into dst at dx, dy, scale times; key: keycol left out */
-static void hud_put(unsigned *dst, int uw, int uh, const unsigned *src, int sw, int sh, int sx, int sy, int w, int h,
-                    int dx, int dy, int scale, bool key, unsigned keycol)
-{
-    for (int y = 0; y < h * scale; y++) {
-        int ty = dy + y, ry = sy + y / scale;
-        if (ty < 0 || ty >= uh || ry < 0 || ry >= sh) continue;
-        for (int x = 0; x < w * scale; x++) {
-            int tx = dx + x, rx = sx + x / scale;
-            if (tx < 0 || tx >= uw || rx < 0 || rx >= sw) continue;
-            unsigned c = src[(size_t)ry * sw + rx] & 0xFFFFFF;
-            if (key && c == keycol) continue;
-            dst[(size_t)ty * uw + tx] = 0xFF000000u | (c >> 16 & 0xFF) | (c & 0xFF00) | (c & 0xFF) << 16;
-        }
-    }
-}
 /* the name of what the crosshair is on (the window's uwl_info, from the game's own pick and strings) and what can be
  * done with it, set each frame; drawn as the old version did: at the bottom right, out of the way, the name in its
  * gold and the hint line under it small and grey */
@@ -3333,49 +3214,96 @@ static int spr_all_option(int step, char *value, int n)
 }
 /* the field of view (radians, vertical), the one our full-screen view uses */
 UWV_API float uwv_fov(void) { return S.fov * 3.14159265f / 180.0f; }
-/* a number's row: one step up or down, kept to lo..hi on the step's grid, written to
- * settings.txt as key; restart: it takes hold at the next start (run: its value this run, shown when they differ) */
-static int opt_num(float *v, int step, float lo, float hi, float st, const char *key, const char *unit, int restart, float run,
-                   char *value, int n)
+/* The renderer's rows of settings_list.h: for each its description (SetSpec), and how its value is read, set and put in
+ * force. A row's value lives where the renderer uses it; the list says where. */
+static bool item_style_changed(void)   /* (Item style: the pictures' atlas made again only when the 128px ones come or go) */
 {
-    if (step) {
-        char t[32];
-        float x = lo + roundf((*v + (step > 0 ? st : -st) - lo) / st) * st;
-        *v = x < lo ? lo : x > hi ? hi : x;
-        snprintf(t, sizeof t, "%.2f", *v), settings_save(key, t);
-    }
-    snprintf(value, (size_t)n, "%.2f%s%s", *v, unit, restart && fabsf(*v - run) > 1e-4f ? " (from the next start)" : "");
-    return 1;
+    static int hd = -1;
+    if (hd != level_items_hd) lv_number = 0;
+    hd = level_items_hd;
+    world_items_reset();
+    return true;
 }
-/* uwv_option's rows for DLSS, DLSS 5, ray tracing and Ray Reconstruction, the DLSS mode and the resolution (ids 0-3, 21-25): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_rendering(int id, int step, char *value, int n)
+#define SL_VIEW(id, key, kind, lo, hi, step, dflt, shown, times, names, kept, preset, get, set, then, when, label, help) \
+    static float get_##id(void) { return (float)(get); }                                                                  \
+    static void set_##id(float v) { set; }                                                                                \
+    static void then_##id(void) { then; }                                                                                 \
+    static bool when_##id(void) { return when; }
+#include "../port/win32/settings_list.h"
+static const struct { int id; SetSpec s; float (*get)(void); void (*set)(float); void (*then)(void); bool (*when)(void); } VIEWS[] = {
+#define SL_VIEW(id, key, kind, lo, hi, step, dflt, shown, times, names, kept, preset, get, set, then, when, label, help) \
+    {id, {key, kind, lo, hi, step, dflt, shown, times, names, kept}, get_##id, set_##id, then_##id, when_##id},
+#include "../port/win32/settings_list.h"
+};
+enum { NVIEWS = sizeof VIEWS / sizeof VIEWS[0] };
+static float views_run[NVIEWS];   /* the values this run started with (SK_RESTART's rows say when they differ) */
+/* every one at its default (before settings.txt is read) */
+static void views_default(void) { for (int i = 0; i < NVIEWS; i++) VIEWS[i].set(views_run[i] = VIEWS[i].s.dflt); }
+/* a line of settings.txt: 1 when it is one of these */
+static int view_read(const char *key, const char *val)
 {
-    static const char *const STYLE[3] = {"A - Default", "B - Natural", "C - Cinematic"};
+    for (int i = 0; i < NVIEWS; i++)
+        if (!strcmp(key, VIEWS[i].s.key)) { VIEWS[i].set(views_run[i] = set_read(&VIEWS[i].s, val)); return 1; }
+    return 0;
+}
+static void views_log(void)
+{
+    char t[72];
+    for (int i = 0; i < NVIEWS; i++) set_write(&VIEWS[i].s, VIEWS[i].get(), t, sizeof t), fprintf(stderr, "settings: view %s %s\n", VIEWS[i].s.key, t);
+}
+/* one of them for the menu: its value as text, stepped and kept when step is not 0; 0 when it is not shown, -1 when id
+   is none of them */
+static int view_option(int id, int step, char *value, int n)
+{
+    char t[72];
+    for (int i = 0; i < NVIEWS; i++) {
+        const SetSpec *s = &VIEWS[i].s;
+        if (VIEWS[i].id != id) continue;
+        if (!VIEWS[i].when()) return 0;
+        if (step) {
+            VIEWS[i].set(set_stepped(s, VIEWS[i].get(), step));
+            set_write(s, VIEWS[i].get(), t, sizeof t), settings_save(s->key, t);
+            VIEWS[i].then();
+        }
+        set_text(s, VIEWS[i].get(), value, (size_t)n);
+        size_t l = strlen(value);
+        if ((s->kind & SK_RESTART) && fabsf(VIEWS[i].get() - views_run[i]) > 1e-4f) snprintf(value + l, (size_t)n - l, " (from the next start)");
+        if (id == MO_GXPATHS && GX.paths && !render_rt_high_active()) snprintf(value + l, (size_t)n - l, " (needs Ray Reconstruction)");
+        return 1;
+    }
+    return -1;
+}
+/* the monitor's HDR as the HDR output row shows it, asked again at most once a second (or when the row is changed;
+   every time with Quick menu drawing Off):
+   the asking makes a DXGI factory and walks every output, 0.3 ms, and the Esc menu builds its rows every frame
+   (2026-11-22, the menu's slow frames) */
+static int hdr_available_kept(int step)
+{
+    static int kept = -1;
+    static unsigned long long at;
+    unsigned long long now = GetTickCount64();
+    if (kept < 0 || step || !md_get_fast() || now - at >= 1000) kept = render_hdr_available(), at = now;
+    return kept;
+}
+/* the rows with code of their own (what they offer depends on the card, the monitor or the fonts): 1 or 0 as uwv_option
+   returns */
+static int opt_own(int id, int step, char *value, int n)
+{
     char t[72];   /* a row's new value as text, for settings_save */
     switch (id) {
-    case 0:
+    case MO_SPRALL: return spr_all_option(step, value, n);   /* every redrawn picture at once */
+    case MO_DLSS:
         if (!render_dlss_available()) { snprintf(value, (size_t)n, "Not on this card"); return 1; }
         if (step) render_set_dlss(!render_dlss_on()), S.dlss = render_dlss_on(), settings_save("dlss", S.dlss ? "1" : "0");
         snprintf(value, (size_t)n, "%s", render_dlss_on() ? "On" : "Off");
         return 1;
-    case 1:
-        if (!render_dlss5_available()) return 0;
-        if (step) render_set_dlss5(!render_dlss5_on()), S.dlss5 = render_dlss5_on(), settings_save("dlss5", S.dlss5 ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", render_dlss5_on() ? "On" : "Off");
-        return 1;
-    case 2:
-        if (!render_dlss5_available()) return 0;
-        if (step) S.dlss5_style = (S.dlss5_style + (step > 0 ? 1 : 2)) % 3, render_set_dlss5_style(S.dlss5_style),
-                  snprintf(t, sizeof t, "%d", S.dlss5_style), settings_save("dlss5_style", t);
-        snprintf(value, (size_t)n, "%s", STYLE[S.dlss5_style % 3]);
-        return 1;
-    case 3: {   /* Ray tracing: On / Off (Ray Reconstruction has its own row: 22) */
+    case MO_RT: {   /* Ray tracing: On / Off (Ray Reconstruction has its own row: 22) */
         if (!render_raytracing_available()) { snprintf(value, (size_t)n, "Not on this card"); return 1; }
         if (step) render_set_raytracing(!render_raytracing()), settings_save("raytracing", render_raytracing() ? "1" : "0");
         snprintf(value, (size_t)n, "%s", render_raytracing() ? "On" : "Off");
         return 1;
     }
-    case 21: {  /* DLSS mode: the size the scene is drawn at; changed at once (render_set_dlss_quality) */
+    case MO_DLSSMODE: {  /* DLSS mode: the size the scene is drawn at; changed at once (render_set_dlss_quality) */
         static const int ORDER[5] = {DLSS_Q_DLAA, DLSS_Q_QUALITY, DLSS_Q_BALANCED, DLSS_Q_PERF, DLSS_Q_ULTRA};
         static const char *const NAME[5] = {"DLAA", "Quality", "Balanced", "Performance", "Ultra Performance"};
         static const char *const KEY[5] = {"dlaa", "quality", "balanced", "performance", "ultra"};
@@ -3390,7 +3318,7 @@ static int opt_rendering(int id, int step, char *value, int n)
         snprintf(value, (size_t)n, "%s (%d x %d)", NAME[at], rw, rh);
         return 1;
     }
-    case 22: {  /* DLSS Ray Reconstruction: the ray-traced light denoised and enlarged in one go, in Super Resolution's place */
+    case MO_RR: {  /* DLSS Ray Reconstruction: the ray-traced light denoised and enlarged in one go, in Super Resolution's place */
         if (!render_raytracing_available()) return 0;
         if (!render_dlss_available() || !render_dlss_on()) { snprintf(value, (size_t)n, "Needs DLSS"); return 1; }
         if (!render_raytracing()) { snprintf(value, (size_t)n, "Needs ray tracing"); return 1; }
@@ -3399,128 +3327,13 @@ static int opt_rendering(int id, int step, char *value, int n)
         snprintf(value, (size_t)n, "%s", render_rt_high_wanted() ? "On" : "Off");
         return 1;
     }
-    case 23: {  /* Resolution (information): the size drawn now -> the size shown */
+    case MO_RES: {  /* Resolution (information): the size drawn now -> the size shown */
         int rw, rh, ow, oh;
         render_sizes(&rw, &rh, &ow, &oh);
         snprintf(value, (size_t)n, "%d x %d -> %d x %d", rw, rh, ow, oh);
         return 1;
     }
-    case 24: case 25: {  /* DLSS 5's intensity and structure, in fives of a hundred */
-        float *v = id == 24 ? &S.dlss5_intensity : &S.dlss5_structure;
-        if (!render_dlss5_available()) return 0;
-        if (step) {
-            int pc = (int)(*v * 100.0f + 0.5f) + (step > 0 ? 5 : -5);
-            pc = pc < 0 ? 0 : pc > 100 ? 100 : pc;
-            *v = (float)pc / 100.0f;
-            render_set_dlss5_params(S.dlss5_intensity, S.dlss5_structure);
-            snprintf(t, sizeof t, "%.2f", *v), settings_save(id == 24 ? "dlss5_intensity" : "dlss5_structure", t);
-        }
-        snprintf(value, (size_t)n, "%d%%", (int)(*v * 100.0f + 0.5f));
-        return 1;
-    }
-    }
-    return -1;
-}
-/* uwv_option's rows for bounced light, stone relief and its strength, field of view, mouse sensitivity (ids 4-8): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_light_view(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 4:
-        if (step) S.bounce = S.bounce > 0 ? 0 : 1, settings_save("bounce", S.bounce > 0 ? "1.0" : "0");
-        snprintf(value, (size_t)n, "%s", S.bounce > 0 ? "On" : "Off");
-        return 1;
-    case 5:
-        if (step) S.normal_maps = !S.normal_maps, settings_save("normal_maps", S.normal_maps ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", S.normal_maps ? "On" : "Off");
-        return 1;
-    case 6:
-        if (step) {
-            S.fov += step > 0 ? 5 : -5;
-            if (S.fov < 50) S.fov = 50;
-            if (S.fov > 120) S.fov = 120;
-            snprintf(t, sizeof t, "%d", (int)S.fov), settings_save("fov", t);
-        }
-        snprintf(value, (size_t)n, "%d", (int)(S.fov + 0.5f));
-        return 1;
-    case 7:
-        if (step) {
-            S.mouse += step > 0 ? 0.1f : -0.1f;
-            if (S.mouse < 0.1f) S.mouse = 0.1f;
-            if (S.mouse > 4.0f) S.mouse = 4.0f;
-            snprintf(t, sizeof t, "%.1f", S.mouse), settings_save("mouse_sensitivity", t);
-        }
-        snprintf(value, (size_t)n, "%.1f", S.mouse);
-        return 1;
-    case 8:
-        if (step) {
-            S.normal_strength += step > 0 ? 0.25f : -0.25f;
-            if (S.normal_strength < 0.25f) S.normal_strength = 0.25f;
-            if (S.normal_strength > 4.0f) S.normal_strength = 4.0f;
-            snprintf(t, sizeof t, "%.2f", S.normal_strength), settings_save("port_normal_strength", t);
-        }
-        snprintf(value, (size_t)n, "%.2f", S.normal_strength);
-        return 1;
-    }
-    return -1;
-}
-/* uwv_option's rows for the particles and decals, the glowing things, campfire smoke and water fog (ids 10, 11, 80-84): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_effects_glow(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 10:  /* the effects' particles (render_particles.c) */
-        if (step) FX.particles = !FX.particles, settings_save("fx_particles", FX.particles ? "1" : "0"),
-                  render_set_fx(FX.particles, FX.decals, FX.water, FX.fog);
-        if (!FX.particles) render_particles_clear();
-        snprintf(value, (size_t)n, "%s", FX.particles ? "On" : "Off");
-        return 1;
-    case 80:  /* Glowing stones: the glowing rocks, orbs and orb rocks glow a foot round them */
-        if (step) GL.glow_things = !GL.glow_things, world_glow_things = GL.glow_things, settings_save("light_glowing_things", GL.glow_things ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", GL.glow_things ? "On" : "Off");
-        return 1;
-    case 81:    /* Moonstone light: Off, then 5 to 50 % of a candle (10) */
-    case 82: {  /* Fire elemental light: Off, then 10 to 100 % of a candle (30) */
-        float *f = id == 81 ? &GL.moonstone : &GL.elemental;
-        int by = id == 81 ? 5 : 10, top = id == 81 ? 50 : 100, pc = (int)(*f * 100.0f + 0.5f);
-        if (step) {
-            pc += step > 0 ? by : -by;
-            pc = pc < 0 ? 0 : pc > top ? top : pc;
-            *f = (float)pc / 100.0f;
-            snprintf(t, sizeof t, "%.2f", *f), settings_save(id == 81 ? "light_moonstone" : "light_fire_elemental", t);
-        }
-        if (pc <= 0) snprintf(value, (size_t)n, "Off");
-        else snprintf(value, (size_t)n, "%d%% of a candle", pc);
-        return 1;
-    }
-    case 83:  /* Campfire smoke (particles) */
-        if (step) GL.camp_smoke = !GL.camp_smoke, settings_save("fx_campfire_smoke", GL.camp_smoke ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", GL.camp_smoke ? "On" : "Off");
-        return 1;
-    case 84:  /* Water fog (particles) */
-        if (step) GL.water_mist = !GL.water_mist, settings_save("fx_water_mist", GL.water_mist ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", GL.water_mist ? "On" : "Off");
-        return 1;
-    case 11:  /* the effects' decals (render_decals.c) */
-        if (step) FX.decals = !FX.decals, settings_save("fx_decals", FX.decals ? "1" : "0"),
-                  render_set_fx(FX.particles, FX.decals, FX.water, FX.fog);
-        if (!FX.decals) render_decals_clear();
-        snprintf(value, (size_t)n, "%s", FX.decals ? "On" : "Off");
-        return 1;
-    }
-    return -1;
-}
-/* uwv_option's rows for the light's colour and adaptation, HDR output, peak brightness and paper white (ids 31-35): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int hdr_available_kept(int step);   /* (below, by opt_motion_fire) */
-static int opt_colour_hdr(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 31:  /* Light colour: the flames' adaptation transform, CAT16 (the default) or Bradford */
-        if (step) render_set_light_cat(!render_light_cat()), settings_save("light_colour", render_light_cat() ? "bradford" : "cat16");
-        snprintf(value, (size_t)n, "%s", render_light_cat() ? "Bradford" : "CAT16");
-        return 1;
-    case 32: {  /* Light adaptation: Automatic (CAM16's degree, the default), then 0 to 100 % in tens (0 the raw fire, 100 white) */
+    case MO_ADAPT: {  /* Light adaptation: Automatic (CAM16's degree, the default), then 0 to 100 % in tens (0 the raw fire, 100 white) */
         int pc = render_adaptation() < 0 ? -10 : (int)(render_adaptation() * 100.0f + 0.5f);   /* -10: Automatic */
         if (step) {
             pc += step > 0 ? 10 : -10, pc = pc < -10 ? 100 : pc > 100 ? -10 : pc;
@@ -3532,13 +3345,13 @@ static int opt_colour_hdr(int id, int step, char *value, int n)
         else snprintf(value, (size_t)n, "%d%%", pc);
         return 1;
     }
-    case 33:  /* HDR output: on an HDR monitor (Windows' HDR on), the highlights past white */
+    case MO_HDR:  /* HDR output: on an HDR monitor (Windows' HDR on), the highlights past white */
         if (step) render_set_hdr(!render_hdr_wanted()), settings_save("hdr", render_hdr_wanted() ? "1" : "0");
         if (!render_hdr_wanted()) snprintf(value, (size_t)n, "Off");
         else if (hdr_available_kept(step)) snprintf(value, (size_t)n, "On");
         else snprintf(value, (size_t)n, "On (this monitor: SDR)");
         return 1;
-    case 34: {  /* HDR peak brightness: the monitor's own (0, the default), then 400 to 4000 nits in hundreds */
+    case MO_HDRPEAK: {  /* HDR peak brightness: the monitor's own (0, the default), then 400 to 4000 nits in hundreds */
         int nits = (int)(render_hdr_peak_setting() + 0.5f);
         if (step) {
             nits = nits == 0 ? (step > 0 ? 400 : 4000) : nits + (step > 0 ? 100 : -100);
@@ -3550,7 +3363,7 @@ static int opt_colour_hdr(int id, int step, char *value, int n)
         else snprintf(value, (size_t)n, "%d nits", nits);
         return 1;
     }
-    case 35: {  /* HDR paper white: the SDR picture's and the interface's white, 80 to 500 nits in tens (200) */
+    case MO_HDRPAPER: {  /* HDR paper white: the SDR picture's and the interface's white, 80 to 500 nits in tens (200) */
         int nits = (int)(render_hdr_paper() + 0.5f);
         if (step) {
             nits += step > 0 ? 10 : -10, nits = nits < 80 ? 80 : nits > 500 ? 500 : nits;
@@ -3560,126 +3373,7 @@ static int opt_colour_hdr(int id, int step, char *value, int n)
         snprintf(value, (size_t)n, "%d nits", nits);
         return 1;
     }
-    }
-    return -1;
-}
-/* uwv_option's rows for water, positional sound, the conversation and menu text (ids 12, 14, 17, 18): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_water_sound_text(int id, int step, char *value, int n)
-{
-    switch (id) {
-    case 12:  /* the effects' water (the scene's shader) */
-        if (step) FX.water = !FX.water, settings_save("fx_water", FX.water ? "1" : "0"), render_set_fx(FX.particles, FX.decals, FX.water, FX.fog);
-        snprintf(value, (size_t)n, "%s", FX.water ? "On" : "Off");
-        return 1;
-    case 14:  /* the effects' positional sound (fx_audio: the backend's uwaudio.c reads it again after a change) */
-        if (step) FX.audio = !FX.audio, settings_save("fx_audio", FX.audio ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", FX.audio ? "On" : "Off");
-        return 1;
-    case 17:  /* Conversation text (uwconv_draw.c): a smooth font, the default, or the original's */
-        if (step) uwv_conv_font_original = !uwv_conv_font_original,
-                  settings_save("conv_font", uwv_conv_font_original ? "original" : "smooth");
-        snprintf(value, (size_t)n, "%s", uwv_conv_font_original ? "Original" : "Smooth");
-        return 1;
-    case 18:  /* Menu text: a smooth font, the default, or the game's small letters */
-        if (step) menu_font_original = !menu_font_original, settings_save("menu_font", menu_font_original ? "original" : "smooth");
-        snprintf(value, (size_t)n, "%s", menu_font_original ? "The original's" : "Smooth");
-        return 1;
-    }
-    return -1;
-}
-/* uwv_option's rows for acoustics and the sound rows that go with it (ids 15, 19, 20, 26-30, 56-60): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_acoustics(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 15:  /* Acoustics (fx_acoustics: the backend's uwaudio.c reads it again after a change, the audio started again) */
-        if (step) FX.acoustics = (FX.acoustics + (step > 0 ? 1 : 2)) % 3, snprintf(t, sizeof t, "%d", FX.acoustics), settings_save("fx_acoustics", t);
-        snprintf(value, (size_t)n, "%s", FX.acoustics == 2 ? "High" : FX.acoustics ? "On" : "Off");   /* High: Steam Audio's echoes for each sound */
-        return 1;
-    case 26:  /* Reverb level (acoustics_wet): 0 to 200 % in tens; 0 is no reverb at all. Shown while Acoustics is on. */
-        if (!FX.acoustics) return 0;
-        if (step) ac_wet_set = ac_wet_set + (step > 0 ? 10 : -10), ac_wet_set = ac_wet_set < 0 ? 0 : ac_wet_set > 200 ? 200 : ac_wet_set,
-                  snprintf(t, sizeof t, "%d", ac_wet_set), settings_save("acoustics_wet", t);
-        if (ac_wet_set) snprintf(value, (size_t)n, "%d%%", ac_wet_set); else snprintf(value, (size_t)n, "Off");
-        return 1;
-    case 27: {  /* Room size (acoustics_tile_m): the metres a tile, 1.5 to 4.0 in tenths: how long every room rings */
-        if (!FX.acoustics) return 0;
-        int tenths = (int)(ac_tile_set * 10.0f + 0.5f);
-        if (step) tenths += step > 0 ? 1 : -1, tenths = tenths < 15 ? 15 : tenths > 40 ? 40 : tenths, ac_tile_set = (float)tenths / 10.0f,
-                  snprintf(t, sizeof t, "%d.%d", tenths / 10, tenths % 10), settings_save("acoustics_tile_m", t);
-        snprintf(value, (size_t)n, "%d.%d m a tile", tenths / 10, tenths % 10);
-        return 1;
-    }
-    case 28:  /* Muffling by walls (acoustics_occlusion): 0 to 100 % in tens; 0 is no filter at all */
-        if (!FX.acoustics) return 0;
-        if (step) ac_occl_set = ac_occl_set + (step > 0 ? 10 : -10), ac_occl_set = ac_occl_set < 0 ? 0 : ac_occl_set > 100 ? 100 : ac_occl_set,
-                  snprintf(t, sizeof t, "%d", ac_occl_set), settings_save("acoustics_occlusion", t);
-        if (ac_occl_set) snprintf(value, (size_t)n, "%d%%", ac_occl_set); else snprintf(value, (size_t)n, "Off");
-        return 1;
-    case 29:  /* Sound round corners (acoustics_detour): a sound round a corner comes along the way a person would walk */
-        if (!FX.acoustics) return 0;
-        if (step) ac_detour_set = !ac_detour_set, settings_save("acoustics_detour", ac_detour_set ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", ac_detour_set ? "On" : "Off");
-        return 1;
-    case 30:  /* Footsteps by floor (fx_footsteps): shown while Positional sound is on (it is that module's) */
-        if (!FX.audio) return 0;
-        if (step) fx_footsteps_set = !fx_footsteps_set, settings_save("fx_footsteps", fx_footsteps_set ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", fx_footsteps_set ? "On" : "Off");
-        return 1;
-    case 56: {  /* Hearing range (fx_hear_range): the original's 6 tiles, or further */
-        static const int R[5] = {6, 9, 12, 16, 24};
-        int k = 0;
-        if (!FX.audio) return 0;
-        for (int i = 0; i < 5; i++) if (fx_range_set >= R[i]) k = i;
-        if (step) k += step > 0 ? 1 : -1, k = k < 0 ? 0 : k > 4 ? 4 : k, fx_range_set = R[k],
-                  snprintf(t, sizeof t, "%d", fx_range_set), settings_save("fx_hear_range", t);
-        if (k) snprintf(value, (size_t)n, "%d tiles", R[k]); else snprintf(value, (size_t)n, "Original (6 tiles)");
-        return 1;
-    }
-    case 57:  /* Footstep width (fx_feet_spread): the two feet's share of the way to a side, a percentage of the game's own */
-        if (!FX.audio) return 0;
-        if (step) fx_feet_set += step > 0 ? 50 : -50, fx_feet_set = fx_feet_set < 0 ? 0 : fx_feet_set > 800 ? 800 : fx_feet_set,
-                  snprintf(t, sizeof t, "%d", fx_feet_set), settings_save("fx_feet_spread", t);
-        if (fx_feet_set == 100) snprintf(value, (size_t)n, "Original");
-        else if (fx_feet_set) snprintf(value, (size_t)n, "%d%%", fx_feet_set);
-        else snprintf(value, (size_t)n, "Middle");
-        return 1;
-    case 59: case 60: {  /* Footstep volume (fx_step_volume), Footstep echo (fx_step_echo; Acoustics High's): 0 to 200 % in tens */
-        int *v = id == 59 ? &fx_stepvol_set : &fx_stepecho_set;
-        if (!FX.audio || (id == 60 && FX.acoustics != 2)) return 0;
-        if (step) *v += step > 0 ? 10 : -10, *v = *v < 0 ? 0 : *v > 200 ? 200 : *v,
-                  snprintf(t, sizeof t, "%d", *v), settings_save(id == 59 ? "fx_step_volume" : "fx_step_echo", t);
-        if (*v) snprintf(value, (size_t)n, "%d%%", *v); else snprintf(value, (size_t)n, "Off");
-        return 1;
-    }
-    case 58:  /* Echo detail (acoustics_quality): Acoustics High's rays and bounces a run */
-        if (FX.acoustics != 2) return 0;
-        if (step) ac_quality_set += step > 0 ? 1 : -1, ac_quality_set = ac_quality_set < 0 ? 0 : ac_quality_set > 3 ? 3 : ac_quality_set,
-                  snprintf(t, sizeof t, "%d", ac_quality_set), settings_save("acoustics_quality", t);
-        snprintf(value, (size_t)n, "%s", ac_quality_set == 0 ? "Low (1,024 rays)" : ac_quality_set == 1 ? "Medium (2,048 rays)" : ac_quality_set == 2 ? "High (4,096 rays)" : "Very high (8,192 rays)");
-        return 1;
-    case 19:  /* Headphone 3D sound (fx_hrtf: the backend's uwaudio.c reads it again after a change): On, Off, Automatic */
-        if (step) fx_hrtf_set = fx_hrtf_set == 1 ? (step > 0 ? 0 : 2) : fx_hrtf_set == 0 ? (step > 0 ? 2 : 1) : (step > 0 ? 1 : 0),
-                  snprintf(t, sizeof t, "%d", fx_hrtf_set), settings_save("fx_hrtf", t);
-        snprintf(value, (size_t)n, "%s", fx_hrtf_set == 1 ? "On" : fx_hrtf_set == 0 ? "Off" : "Automatic");
-        return 1;
-    case 20:  /* Effects' sides (fx_pan_fix): the Roland effects' pan as the game meant it, or as the MT-32 reads it */
-        if (step) fx_panfix_set = !fx_panfix_set, settings_save("fx_pan_fix", fx_panfix_set ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", fx_panfix_set ? "Corrected" : "As the MT-32 plays them");
-        return 1;
-    }
-    return -1;
-}
-/* uwv_option's rows for the character sheet, the font, its size, the message text (ids 40-43): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_text(int id, int step, char *value, int n)
-{
-    char t[72];   /* (a face's name: up to 63) */
-    switch (id) {
-    case 40:  /* Character sheet (uwinv_draw.c): the full sheet, the default, or the game's page */
-        if (step) uwv_sheet_full = !uwv_sheet_full, settings_save("char_sheet", uwv_sheet_full ? "full" : "original");
-        snprintf(value, (size_t)n, "%s", uwv_sheet_full ? "Full" : "The game's page");
-        return 1;
-    case 42: {  /* Font (ui.c: one easy-to-read font for everything): the game's letters or a face */
+    case MO_FONT: {  /* Font (ui.c: one easy-to-read font for everything): the game's letters or a face */
         int nf = st_face_count() + 1, f = ui_font();
         if (step) {
             f = (f + (step > 0 ? 1 : nf - 1)) % nf, ui_set_font(f), settings_save("ui_font", f ? "1" : "0");
@@ -3692,7 +3386,7 @@ static int opt_text(int id, int step, char *value, int n)
         snprintf(value, (size_t)n, "%s", f ? st_face_label(f - 1) : "The game's own");
         return 1;
     }
-    case 43: {  /* Font size (down as far as the chosen face allows): in 5 %
+    case MO_FONTSIZE: {  /* Font size (down as far as the chosen face allows): in 5 %
                    steps of the size for the game's resolution (19 pixels at 1080 rows), from the face's smallest (6
                    pixels) to 60 */
         int h = ui_h > 0 ? ui_h : 1080, pct = st_size_pct();
@@ -3704,225 +3398,7 @@ static int opt_text(int id, int step, char *value, int n)
         snprintf(value, (size_t)n, "%d px (%d%%)", st_game_em(h), st_size_pct());
         return 1;
     }
-    case 41:  /* Message text (uwv_log): a smooth smaller font, the default, or the game's letters */
-        if (step) log_font_original = !log_font_original, settings_save("log_font", log_font_original ? "original" : "smooth");
-        snprintf(value, (size_t)n, "%s", log_font_original ? "The original's" : "Smooth");
-        return 1;
-    }
-    return -1;
-}
-/* uwv_option's rows for smooth motion, object shadows, the menu background, light fade, fire breathing (ids 9, 16, 61-63): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-/* the monitor's HDR as the HDR output row shows it, asked again at most once a second (or when the row is changed;
-   every time with Quick menu drawing Off):
-   the asking makes a DXGI factory and walks every output, 0.3 ms, and the Esc menu builds its rows every frame
-   (2026-11-22, the menu's slow frames) */
-static int hdr_available_kept(int step)
-{
-    static int kept = -1;
-    static unsigned long long at;
-    unsigned long long now = GetTickCount64();
-    if (kept < 0 || step || !md_get_fast() || now - at >= 1000) kept = render_hdr_available(), at = now;
-    return kept;
-}
-static int opt_motion_fire(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 16:  /* Smooth motion: the camera eased between the game's steps (smooth_pose) */
-        if (step) smooth_on = !smooth_on, settings_save("smooth_motion", smooth_on ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", smooth_on ? "On" : "Off");
-        return 1;
-    case 9:   /* the objects' shadows (ray tracing) */
-        if (step) render_set_object_shadows(!render_object_shadows()), settings_save("object_shadows", render_object_shadows() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", render_object_shadows() ? "On" : "Off");
-        return 1;
-    case 63:  /* Menu background: one dark colour, the default, or the leather */
-        if (step) menu_leather = !menu_leather, md_set_solid(!menu_leather), settings_save("menu_background", menu_leather ? "leather" : "solid");
-        snprintf(value, (size_t)n, "%s", menu_leather ? "Leather" : "Solid colour");
-        return 1;
-    case 64:  /* Quick menu drawing: the menu's finished picture kept while nothing in it changes (menu_draw.c) */
-        if (step) md_set_fast(!md_get_fast()), settings_save("menu_quick", md_get_fast() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", md_get_fast() ? "On" : "Off");
-        return 1;
-    case 69:  /* Quick conversation drawing: the conversation screen's pieces laid down without the slow loops (uwconv_draw.c) */
-        if (step) uwv_conv_fast(!uwv_conv_fast_on()), settings_save("conv_fast", uwv_conv_fast_on() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", uwv_conv_fast_on() ? "On" : "Off");
-        return 1;
-    case 68:  /* Frame overlap: one frame in flight (render_vk.c gpu_idle), Off every frame waited for */
-        if (!render_has_panel()) {   /* (D3D12: no overlap there; nothing saved, so Vulkan's setting stays: the review's P2-1) */
-            snprintf(value, (size_t)n, "%s", "Needs Vulkan");
-            return 1;
-        }
-        if (step) render_set_overlap(!render_overlap()), settings_save("frame_overlap", render_overlap() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", render_overlap() ? "On" : "Off");
-        return 1;
-    case 67:  /* Quick inventory drawing: the inventory's panel laid over the picture by the graphics card */
-        if (step) inv_gpu = !inv_gpu, settings_save("inv_gpu", inv_gpu ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", inv_gpu ? "On" : "Off");
-        return 1;
-    case 65:  /* Pointer in menus: the system's cursor shows our panels' pointer (ui.c ui_pointer_take) */
-        if (step) ui_sys_pointer_set(!ui_sys_pointer_on()), settings_save("sys_pointer", ui_sys_pointer_on() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", ui_sys_pointer_on() ? "System" : "Drawn");
-        return 1;
-    case 62:  /* Light fade: 50% at 2 tiles, 30% at 3, gone at 4, every light; or as before */
-        if (step) render_set_light_fade(!render_light_fade()), settings_save("light_fade", render_light_fade() ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", render_light_fade() ? "2 / 3 / 4 tiles" : "Original");
-        return 1;
-    case 61: {  /* Fire breathing: the fires' slow breath now and then, Off then 10 to 40 % */
-        int pc = (int)(render_breath_depth() * 100.0f + 0.5f);
-        if (step) {
-            pc += step > 0 ? 10 : -10;
-            pc = pc < 0 ? 0 : pc > 40 ? 40 : pc;
-            render_set_breath_depth((float)pc / 100.0f);
-            snprintf(t, sizeof t, "%.2f", render_breath_depth()), settings_save("flame_breath", t);
-        }
-        if (pc <= 0) snprintf(value, (size_t)n, "Off");
-        else snprintf(value, (size_t)n, "%d%%", pc);
-        return 1;
-    }
-    }
-    return -1;
-}
-/* uwv_option's rows for joint and relief shadows, the textures and the three relief maps' detail (ids 50-55): 1 or 0 as uwv_option returns, -1 when id is not one of them */
-static int opt_textures(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    case 50: {  /* Joint shadows (AO): the walls' and floors' occlusion maps, Off then 25 to 200 % */
-        int pc = (int)(S.texture_ao * 100.0f + 0.5f);
-        if (step) {
-            pc += step > 0 ? 25 : -25;
-            pc = pc < 0 ? 0 : pc > 200 ? 200 : pc;
-            S.texture_ao = (float)pc / 100.0f;
-            snprintf(t, sizeof t, "%.2f", S.texture_ao), settings_save("texture_ao_strength", t);
-        }
-        if (pc <= 0) snprintf(value, (size_t)n, "Off");
-        else snprintf(value, (size_t)n, "%d%%", pc);
-        return 1;
-    }
-    case 51: {  /* Relief shadows: the relief's depth its shadows are cast from, Off then 1 to 8 */
-        int d = (int)(S.texture_shadow + 0.5f);
-        if (step) {
-            d += step > 0 ? 1 : -1;
-            d = d < 0 ? 0 : d > 8 ? 8 : d;
-            S.texture_shadow = (float)d;
-            snprintf(t, sizeof t, "%d", d), settings_save("texture_shadow", t);
-        }
-        if (d <= 0) snprintf(value, (size_t)n, "Off");
-        else snprintf(value, (size_t)n, "Depth %d", d);
-        return 1;
-    }
-    case 52: {  /* Textures: the walls' and floors' own, or upscaled 256 / 512; at once (hires_apply) */
-        static const int RES[3] = {0, 256, 512};
-        int k = tex_res == 512 ? 2 : tex_res == 256 ? 1 : 0;
-        if (step) {
-            k = (k + (step > 0 ? 1 : 2)) % 3;
-            tex_res = RES[k];
-            snprintf(t, sizeof t, "%d", tex_res), settings_save("texture_res", t);
-            hires_apply();
-        }
-        snprintf(value, (size_t)n, "%s", k == 0 ? "Original" : k == 1 ? "Upscaled 256" : "Upscaled 512");
-        return 1;
-    }
-    case 53: case 54: case 55: {  /* Normal / Joint shadow / Relief height map detail (a row for
-                                   * each kind of map, with the textures' choices); at once (hires_apply) */
-        static const int RES[4] = {-1, 0, 256, 512};
-        static const char *const KEY[3] = {"normal_map_res", "ao_map_res", "height_map_res"};
-        int c = id - 53, k = map_res[c] == 512 ? 3 : map_res[c] == 256 ? 2 : map_res[c] == 0 ? 1 : 0;
-        if (step) {
-            k = (k + (step > 0 ? 1 : 3)) % 4;
-            map_res[c] = RES[k];
-            snprintf(t, sizeof t, "%d", map_res[c]), settings_save(KEY[c], t);
-            hires_apply();
-        }
-        snprintf(value, (size_t)n, "%s", k == 0 ? "As the textures" : k == 1 ? "Original" : k == 2 ? "256" : "512");
-        return 1;
-    }
-    }
-    return -1;
-}
-/* uwv_option's rows for fog, vertical sync, exposure, gamma and the other rows for settings.txt keys (ids 13, 90-104),
-   and the level of this DLL's log (id 105, the front end's Log detail row): 1 or 0 as uwv_option returns, -1 when id
-   is not one of them */
-static int opt_more(int id, int step, char *value, int n)
-{
-    char t[72];   /* a row's new value as text, for settings_save */
-    switch (id) {
-    /* (rows for settings.txt keys the menu had no row for) */
-    case 13: {  /* Fog and light shafts: off, or its quality 1-3 (fx_fog) */
-        static const char *const Q[4] = {"Off", "Low", "Medium", "High"};
-        if (step) FX.fog = (FX.fog + (step > 0 ? 1 : 3)) % 4, snprintf(t, sizeof t, "%d", FX.fog), settings_save("fx_fog", t),
-                  render_set_fx(FX.particles, FX.decals, FX.water, FX.fog);
-        snprintf(value, (size_t)n, "%s", Q[FX.fog & 3]);
-        return 1;
-    }
-    case 90: {  /* Vertical sync (vsync): the swap chain is made with it, at the start */
-        static int run = -1;
-        if (run < 0) run = S.vsync != 0;
-        if (step) S.vsync = !S.vsync, settings_save("vsync", S.vsync ? "1" : "0");
-        snprintf(value, (size_t)n, "%s%s", S.vsync ? "On" : "Off", (S.vsync != 0) != run ? " (from the next start)" : "");
-        return 1;
-    }
-    case 91: {  /* Exposure (the renderer's, at the start) */
-        static float run = -1;
-        if (run < 0) run = S.exposure;
-        return opt_num(&S.exposure, step, 0.5f, 4.0f, 0.25f, "exposure", "", 1, run, value, n);
-    }
-    case 92: return opt_num(&S.gamma, step, 0.5f, 2.0f, 0.05f, "gamma", "", 0, 0, value, n);   /* the lights' gamma (Look, every frame) */
-    case 93:    /* Invert mouse (our view's up and down: uwv_mouse) */
-        if (step) S.invert_mouse = !S.invert_mouse, settings_save("invert_mouse", S.invert_mouse ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", S.invert_mouse ? "On" : "Off");
-        return 1;
-    case 94:    /* Your light: held up over the head (1) or at the eye */
-        if (step) S.hand = !S.hand, settings_save("torch_in_hand", S.hand ? "1" : "0");
-        snprintf(value, (size_t)n, "%s", S.hand ? "Over the head" : "At the eye");
-        return 1;
-    case 95: return opt_num(&S.sheen, step, 0, 1.0f, 0.05f, "sheen", "", 0, 0, value, n);                     /* the stone's sheen */
-    case 96: {  /* Light bounces: 1 one; 2 and more the probes' light fed back; 0 as many as build up */
-        if (step) S.bounces = (S.bounces + (step > 0 ? 1 : 4)) % 5, snprintf(t, sizeof t, "%d", S.bounces), settings_save("rt_bounces", t);
-        if (S.bounces) snprintf(value, (size_t)n, "%d", S.bounces);
-        else snprintf(value, (size_t)n, "As many as build up");
-        return 1;
-    }
-    case 97: return opt_num(&S.ray_length, step, 2, 32, 1, "rt_ray_length", " tiles", 0, 0, value, n);   /* a bounce ray's reach */
-    case 98: return opt_num(&S.sprite_strength, step, 0, 1.0f, 0.05f, "sprite_normal_strength", "", 0, 0, value, n);
-    case 99: return opt_num(&S.sprite_ao, step, 0, 1.0f, 0.05f, "sprite_ao_strength", "", 0, 0, value, n);
-    case 100: return opt_num(&S.sprite_height, step, 0, 4.0f, 0.25f, "sprite_height", " texels", 0, 0, value, n);
-    case 101: case 102: {  /* DLSS 5's tone and saturation (the renderer's, at the start) */
-        static float run[2] = {-1, -1};
-        float *v = id == 101 ? &S.dlss5_tone : &S.dlss5_saturation;
-        if (!render_dlss5_available()) return 0;
-        if (run[id - 101] < 0) run[id - 101] = *v;
-        return opt_num(v, step, 0, 2.0f, 0.05f, id == 101 ? "dlss5_tone" : "dlss5_saturation", "", 1, run[id - 101], value, n);
-    }
-    case 103: {  /* the campfires' swell */
-        int r = opt_num(&camp_swell, step, 0, 0.6f, 0.05f, "campfire_swell", "", 0, 0, value, n);
-        render_set_campfire_depth(camp_swell);
-        return r;
-    }
-    case 104: {  /* the other fires' swell */
-        int r = opt_num(&flame_swell, step, 0, 0.5f, 0.05f, "flame_swell", "", 0, 0, value, n);
-        render_set_puff_depth(flame_swell);
-        return r;
-    }
-    /* (2026-12-23) the graphics effects */
-    case 106: return opt_num(&GX.glow, step, 0, 2.0f, 0.1f, "gfx_glow", "", 0, 0, value, n);
-    case 107: return opt_num(&GX.wet, step, 0, 1.0f, 0.1f, "gfx_wet", "", 0, 0, value, n);
-    case 108: return opt_num(&GX.contact, step, 0, 1.0f, 0.1f, "gfx_contact", "", 0, 0, value, n);
-    case 109: return opt_num(&GX.shimmer, step, 0, 2.0f, 0.1f, "gfx_shimmer", "", 0, 0, value, n);
-    case 110: {  /* Path tracing: off, or the bounces followed */
-        static const int B[4] = {0, 2, 4, 8};
-        int k = GX.paths >= 8 ? 3 : GX.paths >= 4 ? 2 : GX.paths >= 1 ? 1 : 0;
-        if (step) GX.paths = B[k = (k + (step > 0 ? 1 : 3)) % 4], snprintf(t, sizeof t, "%d", GX.paths), settings_save("gfx_paths", t);
-        if (!k) snprintf(value, (size_t)n, "Off");
-        else snprintf(value, (size_t)n, "%d bounces%s", B[k], render_rt_high_active() ? "" : " (needs Ray Reconstruction)");
-        return 1;
-    }
-    case 111:    /* Raised stone: the level built again with it or without */
-        if (step) GX.raised = !GX.raised, settings_save("gfx_raised", GX.raised ? "1" : "0"), lv_number = 0;
-        snprintf(value, (size_t)n, "%s", GX.raised ? "On" : "Off");
-        return 1;
-    case 105: {  /* Log detail (the front end's own row, kept in its uw1port.cfg): this DLL's logger has its own level,
+    case MO_VIEW_LOGLEVEL: {  /* Log detail (the front end's own row, kept in its uw1port.cfg): this DLL's logger has its own level,
                     set here. step = the level + 1 (1 Errors only to 4 Everything); 0 reads it */
         static const char *const L[4] = {"Errors only", "Warnings", "Normal", "Everything"};
         if (step >= 1 && step <= 4) rlog_set_level(step - 1);
@@ -3930,7 +3406,7 @@ static int opt_more(int id, int step, char *value, int n)
         return 1;
     }
     }
-    return -1;
+    return 0;
 }
 /* one of our renderer's Esc rows by id: its value as text, step != 0 changes it (and keeps it in settings.txt); 0 when
    the row is not offered. The Sprites tab's ids first, then each group of rows in turn */
@@ -3938,123 +3414,16 @@ UWV_API int uwv_option(int id, int step, char *value, int n)
 {
     int r;
     if (!started) return 0;
-    if (id == 1999) return spr_all_option(step, value, n);                       /* the Sprites tab: every picture at once */
     if (id == 1990) {   /* (2026-12-23) not a row: 1 when the 128px style has pictures (the Sprites tab is shown for its Item style) */
         spr_fill();
         for (int k = 0; k < 512; k++)
             if (spr_have8[k] > 0) { snprintf(value, (size_t)n, "On"); return 1; }
         return 0;
     }
-    if (id == 1998) {
-        static const char *const names[] = {"Sprites", "3D mesh", "Voxels", "128px sprites"};
-        static const int next[] = {3, 2, 0, 1}, prev[] = {2, 3, 1, 0};
-        int style = item_style_get();
-        if (step) {
-            int old_hd = level_items_hd;
-            char t[8];
-            style = step < 0 ? prev[style] : next[style];
-            item_style_set(style);
-            if (old_hd != level_items_hd) lv_number = 0;
-            world_items_reset();
-            snprintf(t, sizeof t, "%d", style);
-            settings_save("world_items_3d", t);
-            RLOG_I("view", "world item style %s", names[style]);
-        }
-        snprintf(value, (size_t)n, "%s", names[style]);
-        return 1;
-    }
-    if (id == 1996) {   /* (2026-12-06) the Sprites tab: World items 3D physics (falling, tumbling, settling) */
-        if (!world_item_mesh_any()) return 0;
-        if (step) {
-            world_items_3d_phys = !world_items_3d_phys;
-            world_items_reset();   /* (the bodies placed anew: what is in view settles at once, as at a level's load) */
-            settings_save("world_items_3d_phys", world_items_3d_phys ? "1" : "0");
-            RLOG_I("view", "world items 3D physics %s", world_items_3d_phys ? "on" : "off");
-        }
-        snprintf(value, (size_t)n, "%s", world_items_3d_phys ? "On" : "Off");
-        return 1;
-    }
-    if (id == 1997) {   /* (2026-12-06) the Sprites tab: World items 3D size, 1.0 to 2.5 in steps of 0.1 */
-        if (!world_item_mesh_any()) return 0;
-        if (step) {
-            char t[16];
-            int k = (int)(world_items_3d_size * 10.0f + 0.5f) + (step < 0 ? -1 : 1);
-            world_items_3d_size = (float)(k < 10 ? 10 : k > 25 ? 25 : k) / 10.0f;
-            snprintf(t, sizeof t, "%.1f", world_items_3d_size);
-            settings_save("world_items_3d_size", t);
-        }
-        snprintf(value, (size_t)n, "%.1fx", world_items_3d_size);
-        return 1;
-    }
-    if (id == 1994) {   /* (2026-12-09) the Sprites tab: Textured plate set, there when one of them has its NNN_tex.obj */
-        if (!world_item_tex_any()) return 0;
-        if (step) {
-            world_items_tex = !world_items_tex;
-            world_items_reset();   /* (their bodies take the other mesh's shape: placed anew, settled at once) */
-            settings_save("world_items_tex", world_items_tex ? "1" : "0");
-            RLOG_I("view", "textured plate set %s", world_items_tex ? "on" : "off");
-        }
-        snprintf(value, (size_t)n, "%s", world_items_tex ? "On" : "Off");
-        return 1;
-    }
-    if (id == 1991) {   /* (2026-12-15, the user through comfyui) the Sprites tab: New sprites, Off / 2x / 3x / 4x */
-        if (step) {
-            static const int order[4] = {0, 2, 3, 4};
-            int i = 0;
-            while (i < 3 && order[i] != level_newart) i++;
-            level_newart = ui_newart = order[(i + (step < 0 ? 3 : 1)) % 4];
-            char t[4];
-            snprintf(t, sizeof t, "%d", level_newart);
-            settings_save("newart", t);
-            lv_number = 0;   /* the scene is built again with the other pictures (as spr_option) */
-            RLOG_I("view", "new sprites %s%s", level_newart ? "" : "off", level_newart ? (level_newart == 2 ? "2x" : level_newart == 3 ? "3x" : "4x") : "");
-        }
-        if (level_newart) snprintf(value, (size_t)n, "%dx", level_newart);
-        else snprintf(value, (size_t)n, "Off");
-        return 1;
-    }
-    if (id == 1992) {   /* (2026-12-13, MCP prototype) the Sprites tab: 3D item textures, there when any item has a mesh */
-        if (!world_item_mesh_any()) return 0;
-        if (step) {
-            world_items_ptex = !world_items_ptex;
-            lv_number = 0;   /* (2026-12-15 review) the scene is built again: the items' own textures packed, or left out */
-            settings_save("world_items_ptex", world_items_ptex ? "1" : "0");
-            RLOG_I("view", "3D item textures %s", world_items_ptex ? "on" : "off");
-        }
-        snprintf(value, (size_t)n, "%s", world_items_ptex ? "On" : "Off");
-        return 1;
-    }
-    if (id == 1993) {   /* (2026-12-09) the Sprites tab: the doll's body and the face redrawn (uwinv_draw.c) */
-        if (step) {
-            uwv_doll_body = !uwv_doll_body;
-            settings_save("doll_body", uwv_doll_body ? "1" : "0");
-            RLOG_I("view", "doll bodies and faces redrawn %s", uwv_doll_body ? "on" : "off");
-        }
-        snprintf(value, (size_t)n, "%s", uwv_doll_body ? "New" : "Original");
-        return 1;
-    }
-    if (id == 1995) {   /* (2026-12-09) the Sprites tab: the doll's armour redrawn (uwinv_draw.c doll_draw) */
-        if (step) {
-            uwv_doll_new = !uwv_doll_new;
-            settings_save("doll_new", uwv_doll_new ? "1" : "0");
-            RLOG_I("view", "doll armour redrawn %s", uwv_doll_new ? "on" : "off");
-        }
-        snprintf(value, (size_t)n, "%s", uwv_doll_new ? "New" : "Original");
-        return 1;
-    }
     if (id >= 1000 && id < 1512) return spr_option(id - 1000, step, value, n);   /* the Sprites tab: a picture's row */
     if (id >= 3000 && id < 3512) return spr_label(id - 3000, value, n);          /* and the row's name */
-    if ((r = opt_rendering(id, step, value, n)) >= 0) return r;
-    if ((r = opt_light_view(id, step, value, n)) >= 0) return r;
-    if ((r = opt_effects_glow(id, step, value, n)) >= 0) return r;
-    if ((r = opt_colour_hdr(id, step, value, n)) >= 0) return r;
-    if ((r = opt_water_sound_text(id, step, value, n)) >= 0) return r;
-    if ((r = opt_acoustics(id, step, value, n)) >= 0) return r;
-    if ((r = opt_text(id, step, value, n)) >= 0) return r;
-    if ((r = opt_motion_fire(id, step, value, n)) >= 0) return r;
-    if ((r = opt_textures(id, step, value, n)) >= 0) return r;
-    if ((r = opt_more(id, step, value, n)) >= 0) return r;
-    return 0;
+    if ((r = view_option(id, step, value, n)) >= 0) return r;
+    return opt_own(id, step, value, n);
 }
 
 /* the menu's drawing: src\menu_draw.c (there so the backends without this renderer have it too) */
@@ -4208,6 +3577,11 @@ static void frame_compare_fx(Look *look)
     if (cmp_phase == 2 && !(cf && *cf)) look->normal_maps = false;
     /* "texture": the walls' and floors' AO and relief shadows on, then off (menucheck textures) */
     if (cmp_phase == 2 && cf && !strcmp(cf, "texture")) look->texture_ao = 0, look->texture_shadow = 0;
+    if (cmp_phase == 2 && cf) {   /* the Esc menu's Graphics rows: smooth, mirror, steady */
+        if (!strcmp(cf, "smooth")) look->texsoft = 0;
+        if (!strcmp(cf, "mirror")) look->mirror = false;
+        if (!strcmp(cf, "steady")) look->steady = false;
+    }
     if (cf && *cf && (cmp_phase == 1 || cmp_phase == 2)) {
         int on = cmp_phase == 1;
         render_set_fx(!strcmp(cf, "particles") ? on : FX.particles, !strcmp(cf, "decals") ? on : FX.decals,
@@ -4233,9 +3607,9 @@ static void frame_torch(void)
     float tp[3] = {cam.pos[0], cam.pos[1], cam.pos[2]};
     /* no light carried (level 0): the light is the player's own eyes: steady, at the eye, white, a fifth
        shorter (common.hlsli's original_light for level 0); a torch, lantern, candle or spell keeps its flame */
-    /* UWVIEW_STEADY=1 (the checks: tools\vkcompare.py): a carried light steady too, at the eye and white as with none
+    /* UWVIEW_STEADY=1 (the checks): a carried light steady too, at the eye and white as with none
        (its flame's puffs go by the clock, so no two runs' pictures were the same: 815 235 pixels of a 1920 x 1080
-       corridor apart between two D3D12 runs) */
+       corridor apart between two runs) */
     const bool eyes = light_level == 0 || steady_check();
     render_set_torch_steady(eyes);
     if (S.hand && !eyes) {
@@ -4266,7 +3640,7 @@ static void frame_torch(void)
             float dx = cam.pos[0] - last[0], dz = cam.pos[2] - last[2], v = sqrtf(dx * dx + dz * dz) / dt;
             if (v > 8) v = 8;   /* a teleport */
             speed += (v - speed) * (dt * 6 > 1 ? 1 : dt * 6);
-            {   /* the torch's velocity, smoothed (tiles a second), for the flame's lean (render.c's render_flame) */
+            {   /* the torch's velocity, smoothed (tiles a second), for the flame's lean (render_vk_cpu.h's render_flame) */
                 static float vx, vz;
                 float a = dt * 6 > 1 ? 1 : dt * 6, nx = v < 8 ? dx / dt : 0, nz = v < 8 ? dz / dt : 0;
                 vx += (nx - vx) * a, vz += (nz - vz) * a;
@@ -4278,7 +3652,7 @@ static void frame_torch(void)
         float depth = 0.04f + 0.10f * (speed > 2 ? 1 : speed / 2);
         float flick = 1.0f + depth * (0.55f * sinf(s * w) + 0.25f * sinf(s * w * 1.73f + 1.3f) + 0.12f * sinf(s * w * 3.17f + 2.9f) +
                                       0.08f * sinf(s * w * 5.9f + 0.7f));
-        flick = 1;   /* the flicker, the sway and the lean are the flame model's now (render.c's render_flame) */
+        flick = 1;   /* the flicker, the sway and the lean are the flame model's now (render_vk_cpu.h's render_flame) */
         (void)depth;
         {   /* its colour: a pitch torch, 1700 K, hotter as it flares, cooler as it ebbs (white in full bright) */
             float rgb[3] = {1, 1, 1};
@@ -4350,11 +3724,11 @@ static void frame_heat(void)
             for (int k = 0; k < (pass ? nlights : 17 * 17); k++) {
                 float p[4];
                 if (pass) {
-                    if (lights[k].kind != LIGHT_WALL_TORCH || lights[k].flame < 0.011f) continue;
+                    if (!light_burns(&lights[k])) continue;
                     memcpy(p, lights[k].pos, 12), p[3] = lights[k].flame * 0.8f, p[3] = p[3] < 0.06f ? 0.06f : p[3] > 0.2f ? 0.2f : p[3];   /* (wider, it bent the walls beside the fire) */
                 } else {
                     int x = cx + k % 17 - 8, z = cz + k / 17 - 8;
-                    if (x < 0 || z < 0 || x > 63 || z > 63 || !level_lava[z * 64 + x]) continue;
+                    if (!lava_square(x, z)) continue;
                     p[0] = (float)x + 0.5f, p[2] = (float)z + 0.5f, p[1] = level_floor_y(&lv, p[0], p[2]), p[3] = 0.5f;
                 }
                 float ex = p[0] - cam.pos[0], ey = p[1] - cam.pos[1], ez = p[2] - cam.pos[2], d = ex * ex + ey * ey + ez * ez;
@@ -4381,7 +3755,7 @@ UWV_API int uwv_frame(const unsigned char *ui_rgba)
         else RLOG_E("view", "the comparison's interface layer: out of memory (the live one used)");
     }
     render_set_ui(cmp_phase && cmp_phase < 3 && cmp_ui ? cmp_ui : ui_rgba);
-    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow, GX.glow, GX.wet, GX.contact, GX.shimmer, GX.paths};
+    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow, GX.glow, GX.wet, GX.contact, GX.shimmer, GX.texsoft, GX.dither, GX.mirror, GX.steady, GX.paths};
     frame_heat();
     frame_compare_fx(&look);
     fx_frame();
@@ -4412,8 +3786,7 @@ UWV_API int uwv_frame(const unsigned char *ui_rgba)
     cam_reset = false;
     bool shot_clip = clip_wanted;
     if (uwrec_active() || shot_clip) render_want_screenshot();   /* P / Shift+P: this frame's picture */
-    {   /* UWVIEW_NOSCENE=1 (the checks: tools\vkcompare.py): the scene tinted black, the interface alone compared
-           between the renderers while the Vulkan one has no scene yet */
+    {   /* UWVIEW_NOSCENE=1 (the checks): the scene tinted black, the interface alone compared */
         static int noscene = -1;
         if (noscene < 0) { const char *e = getenv("UWVIEW_NOSCENE"); noscene = e && *e && *e != '0'; }
         if (noscene) render_set_tint(0, 0, 0, true);
@@ -4486,13 +3859,11 @@ static void fx_frame(void)
     }
     if (log < 0) log = getenv("UWVIEW_FX_LOG") != NULL;
     {
-        static int tested;
         const char *t = getenv("UWVIEW_FX_TEST");
         if (t && !strcmp(t, "splash") && lv_number && cam_frames_still == 40) {   /* a splash's ring 1.5 tiles ahead */
             float x = cam.pos[0] + sinf(cam.yaw) * 1.5f, z = cam.pos[2] + cosf(cam.yaw) * 1.5f;
             render_water_ripple(x, z, 1.5f);
             fx_decal_screen(x, level_floor_y(&lv, x, z), z);
-            tested = 1;
         }
         if (t && !strcmp(t, "decal") && lv_number && cam_frames_still == 40) {   /* (each time the eye has settled) */
             float dd = 1.5f, x, z;   /* (on open floor: nearer while the place is in a wall) */
@@ -4502,7 +3873,6 @@ static void fx_frame(void)
             if (steady_check()) srand(1);   /* (a check's: the mark's turn, frand, the same in every run) */
             fx_decal(x, z, RD_BLOOD, 0.3f, rgb, 0);
             fx_decal_screen(x, level_floor_y(&lv, x, z), z);
-            tested = 1;
         }
     }
     if (!FX.particles || !lv_number || cmp_phase == 2) return;
@@ -4510,7 +3880,7 @@ static void fx_frame(void)
     float best = 1e9f, fwd[3] = {sinf(cam.yaw) * cosf(cam.pitch), sinf(cam.pitch), cosf(cam.yaw) * cosf(cam.pitch)};
     for (int k = 0; k < nlights && k < MAX_LIGHTS; k++) {
         const Light *L = &lights[k];
-        if (L->kind != LIGHT_WALL_TORCH || L->kelvin <= 0 || L->flame < 0.011f) continue;
+        if (!light_burns(L)) continue;
         float d[3] = {L->pos[0] - cam.pos[0], L->pos[1] - cam.pos[1], L->pos[2] - cam.pos[2]}, dd = d[0] * d[0] + d[1] * d[1] + d[2] * d[2];
         if (dd > 196) continue;
         fx_emitters++;
@@ -4535,7 +3905,7 @@ static void fx_frame(void)
         /* a campfire's smoke (smoke that thins out over time): grey puffs
            rising from above the flames, slowing, widening and thinning out over 5 to 8 seconds, lit from below by the
            fire while young (particles.hlsl's kind 5); under the ceiling they spread */
-        if (GL.camp_smoke && L->flame >= 0.4f && !vol_covers(L->pos[0], L->pos[2], 1)) {   /* (inside the box of air: the real smoke) */
+        if (GL.camp_smoke && L->flame >= CAMP_FLAME && !vol_covers(L->pos[0], L->pos[2], 1)) {   /* (inside the box of air: the real smoke) */
             static float sacc[MAX_LIGHTS];
             sacc[k] += dt * 5.0f;
             while (sacc[k] >= 1.0f) {

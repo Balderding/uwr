@@ -1,5 +1,5 @@
 /* ngx_vk.h: NVIDIA NGX (DLSS upscaling and DLSS Ray Reconstruction) through NGX's Vulkan interface, for the Vulkan
- * renderer (render_vk.c) as ngx.h is for the D3D12 one. DLSS 5 is not here (dropped for the Vulkan renderer).
+ * renderer (render_vk.c).
  *
  * The order of use:
  *   ngxvk_load()                 before the Vulkan instance exists: finds NGX; false = no DLSS on this machine
@@ -46,11 +46,12 @@ bool ngxvk_dlss_evaluate(VkCommandBuffer cmd, const NgxImage *color, const NgxIm
 void ngxvk_dlss_release(void);
 
 /* DLSS Ray Reconstruction, in DLSS upscaling's place while on. Guides at render size: diffuse and specular albedo,
- * world-space normals with the linear roughness in w. w2v / v2c: 16 floats each, row-major for row vectors. */
+ * world-space normals with the linear roughness in w, how far the
+ * mirrored thing is (world units; NULL: not told). w2v / v2c: 16 floats each, row-major for row vectors. */
 bool ngxvk_rr_create(VkDevice dev, VkCommandBuffer cmd, int render_w, int render_h, int out_w, int out_h, int quality);
 bool ngxvk_rr_ready(void);
 bool ngxvk_rr_evaluate(VkCommandBuffer cmd, const NgxImage *color, const NgxImage *depth, const NgxImage *mv,
-                       const NgxImage *diffuse, const NgxImage *specular, const NgxImage *normal_rough,
+                       const NgxImage *diffuse, const NgxImage *specular, const NgxImage *normal_rough, const NgxImage *hit_dist,
                        const NgxImage *output, float jitter_x, float jitter_y, int render_w, int render_h, float *w2v,
                        float *v2c, bool reset);
 void ngxvk_rr_release(void);

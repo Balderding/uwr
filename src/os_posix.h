@@ -2,7 +2,7 @@
  * Force-included (-include os_posix.h) by the Linux build only; the Windows builds never see it.
  *
  * The paths: the sources build them as Windows writes them ("%s\\data", "DATA\\PALS.DAT"), and the folder's names are
- * lower case on Linux (makedist.py: every name lower-cased) while the game's own files may be in either case. fopen
+ * lower case on Linux (every name of ours is) while the game's own files may be in either case. fopen
  * goes through uwos_fopen, which turns '\' into '/' and finds each name of the path whatever its case (the name as
  * given when nothing matches, so a new file is made by that name). */
 #ifndef OS_POSIX_H

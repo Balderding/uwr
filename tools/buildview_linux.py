@@ -1,10 +1,10 @@
-r"""buildview_linux.py: the Vulkan renderer (buildview.cmd's uwview_vk.dll) for Linux, as build\linux\libuwview.so,
+r"""buildview_linux.py: the renderer (buildview.cmd's uwview.dll) for Linux, as build\linux\libuwview.so,
 cross-built on this Windows machine with our LLVM clang and lld against the Debian sysroot (tools\linux_sysroot.py), as
 tools\portlinux.py builds the program (docs\superpowers\plans\2026-11-15-vulkan-renderer.md, M7).
 
     <python> -I tools\buildview_linux.py        (after tools\buildview.cmd: the shaders' build\gen headers are its)
 
-The same sources as uwview_vk.dll but the standalone engine's sound (sound.c, sfx.c, xmidi.c, songs.c: the renderer
+The same sources as uwview.dll but the standalone engine's sound (sound.c, sfx.c, xmidi.c, songs.c: the renderer
 calls none of them), plus os_posix.c; every file is given os_posix.h first (-include: Windows' names, the paths' '\' and
 their case). NGX for Linux is linked in (the DLSS SDK's libnvsdk_ngx.a, with libstdc++); DLSS's own libraries
 (libnvidia-ngx-dlss.so.*) are looked for in dlss\ at run time. SDL3 (the window's surface) and the C library are the

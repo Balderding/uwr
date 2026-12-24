@@ -1,11 +1,10 @@
 laigter-cli: the program that makes uwr's relief maps (normal, shadow and depth maps for walls, floors and sprites).
 
-The game runs it by itself, once, on its first start. It reads the pictures from YOUR OWN copy of the game in game\
-and writes the maps to data\laigter\. That takes about ten seconds. To have the maps made again, delete the
-data\laigter folder and start the game.
+The game runs it by itself, once, on its first start. It reads the pictures from YOUR OWN copy of the game (the folder @PROGRAM@ is in)
+and writes the maps to uwr/laigter/. That takes about ten seconds. To have the maps made again, delete the
+uwr/laigter folder and start the game.
 
-    laigter-cli.exe     for Windows
-    laigter-cli         for Linux
+    @MAKER@             the program
     *.preset            the settings the maps are made with (Laigter's own preset format)
 
 It is a port of Laigter 1.14.0 by Pablo Ivan Fonovich (https://github.com/azagaya/laigter), without Qt, and is free

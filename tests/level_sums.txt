@@ -1,0 +1,8 @@
+1 textures ab26d5c8, 509 objects a3c8cc5c, 1161 creature frames d2f1164b, 20 item textures 1fe65be3
+2 textures ab26d5c8, 509 objects a3c8cc5c, 959 creature frames a54e7248, 20 item textures 1fe65be3
+3 textures ab26d5c8, 509 objects a3c8cc5c, 1518 creature frames e7cfb9df, 20 item textures 1fe65be3
+4 textures ab26d5c8, 509 objects a3c8cc5c, 1557 creature frames f89ed8b4, 20 item textures 1fe65be3
+5 textures ab26d5c8, 509 objects a3c8cc5c, 922 creature frames 91d3f4cf, 20 item textures 1fe65be3
+6 textures ab26d5c8, 509 objects a3c8cc5c, 1387 creature frames e0a5d8a3, 20 item textures 1fe65be3
+7 textures ab26d5c8, 509 objects a3c8cc5c, 1380 creature frames 3bc21a0a, 20 item textures 1fe65be3
+8 textures ab26d5c8, 509 objects a3c8cc5c, 979 creature frames 7e431609, 20 item textures 1fe65be3

@@ -128,8 +128,7 @@ static const struct { const char *label, *id; int action, code, key, shift, ctx,
     { "Screenshot",                "shot",      UWI_OURS, UWI_A_SHOT, 0x19, SH_ANY },        /* P: to the clipboard */
     { "Record 15 s of video",      "record",    UWI_OURS, UWI_A_RECORD, 0x19, SH_SHIFT },    /* Shift+P */
     { "Ray tracing on / off",      "rt",        UWI_OURS, UWI_A_RT, 0x27, SH_ANY },          /* ; */
-    { "DLSS 5 on / off",           "dlss5",     UWI_OURS, UWI_A_DLSS5, 0x28, SH_ANY },       /* ' */
-    { "DLSS 5 style",              "style",     UWI_OURS, UWI_A_STYLE, 0x1B, SH_ANY },       /* ] */
+    { "DLSS on / off",             "dlss",      UWI_OURS, UWI_A_DLSS, 0x28, SH_ANY },       /* ' */
     { "Normal maps on / off",      "normals",   UWI_OURS, UWI_A_NORMALS, 0x40, SH_ANY },     /* F6 */
     { "Object shadows on / off",   "shadows",   UWI_OURS, UWI_A_SHADOWS, 0x34, SH_ANY },     /* . */
     { "Object shadows (second key)", "shadows2", UWI_OURS, UWI_A_SHADOWS, 0x18, SH_SHIFT },  /* Shift+O (O alone the game's) */

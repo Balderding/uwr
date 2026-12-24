@@ -42,27 +42,8 @@ float reach_window_seen(float3 p) {
     return r;
 }
 
-// A ray from P along dir: the light it brings back (the surface's colour x the light reaching that surface:
-// the lights through shadow rays, and bounce x the probes' bounced light there). one_light: only the torch
-// and one of the tile's lights picked at random (counted as all of them), for a ray per pixel.
-float3 ray_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounce, bool one_light, inout uint seed, out float hit_t) {
-    RayQuery<RAY_FLAG_FORCE_OPAQUE> rq;
-    RayDesc rd;
-    rd.Origin = P, rd.Direction = dir, rd.TMin = 0.005, rd.TMax = rtlim.x; // the bounce rays' reach (rt_ray_length)
-    rq.TraceRayInline(scene_as, RAY_FLAG_NONE, 0x01, rd);
-    rq.Proceed();
-    hit_t = 48;
-    if (rq.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return 0;
-    hit_t = rq.CommittedRayT();
-    uint prim = rq.CommittedPrimitiveIndex();
-    float2 b = rq.CommittedTriangleBarycentrics();
-    Vtx v0 = verts[tri_index[prim * 3]], v1 = verts[tri_index[prim * 3 + 1]], v2 = verts[tri_index[prim * 3 + 2]];
-    float3 w = float3(1 - b.x - b.y, b.x, b.y);
-    float3 n = normalize(v0.nrm);
-    if (dot(n, dir) >= 0) return 0; // the back of a surface: the ray left the open space
-    float3 hp = P + dir * hit_t;
-    float2 uv = v0.uv * w.x + v1.uv * w.y + v2.uv * w.z;
-    float3 alb = lin((v0.rect.z > 0 ? atlas_at(v0.rect, uv).rgb : float3(1, 1, 1)) * v0.col.rgb);
+// the light reaching the surface at hp (facing n): the lights through shadow rays, and what has bounced there already
+float3 light_in(float3 hp, float3 n, StructuredBuffer<float4> pr, float bounce, bool one_light, inout uint seed) {
     float3 inc = 0;
     float3 hl = hp + n * 0.01;
     if (one_light) {
@@ -98,7 +79,31 @@ float3 ray_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounce
     }
     // the light that had already bounced there (the probes): a second bounce and on, unless one is the limit
     if (rtlim.y > 1.5) inc += bounce_at(pr, hp + n * 0.05, n) * bounce * reach_window_seen(hl);
-    return alb * inc;
+    return inc;
+}
+
+// A ray from P along dir: the light it brings back (the surface's colour x the light reaching that surface:
+// the lights through shadow rays, and bounce x the probes' bounced light there). one_light: only the torch
+// and one of the tile's lights picked at random (counted as all of them), for a ray per pixel.
+float3 ray_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounce, bool one_light, inout uint seed, out float hit_t) {
+    RayQuery<RAY_FLAG_FORCE_OPAQUE> rq;
+    RayDesc rd;
+    rd.Origin = P, rd.Direction = dir, rd.TMin = 0.005, rd.TMax = rtlim.x; // the bounce rays' reach (rt_ray_length)
+    rq.TraceRayInline(scene_as, RAY_FLAG_NONE, 0x01, rd);
+    rq.Proceed();
+    hit_t = 48;
+    if (rq.CommittedStatus() != COMMITTED_TRIANGLE_HIT) return 0;
+    hit_t = rq.CommittedRayT();
+    uint prim = rq.CommittedPrimitiveIndex();
+    float2 b = rq.CommittedTriangleBarycentrics();
+    Vtx v0 = verts[tri_index[prim * 3]], v1 = verts[tri_index[prim * 3 + 1]], v2 = verts[tri_index[prim * 3 + 2]];
+    float3 w = float3(1 - b.x - b.y, b.x, b.y);
+    float3 n = normalize(v0.nrm);
+    if (dot(n, dir) >= 0) return 0; // the back of a surface: the ray left the open space
+    float3 hp = P + dir * hit_t;
+    float2 uv = v0.uv * w.x + v1.uv * w.y + v2.uv * w.z;
+    float3 alb = lin((v0.rect.z > 0 ? atlas_at(v0.rect, uv).rgb : float3(1, 1, 1)) * v0.col.rgb);
+    return alb * light_in(hp, n, pr, bounce, one_light, seed);
 }
 
 // Path tracing (the Esc menu's row, gfx.z bounces): the light followed on from a first ray through that many bounces, each

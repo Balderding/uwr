@@ -41,12 +41,21 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+Each has its own row in the Esc menu, and all are on:
+- Door art and Wall art (Sprites): redrawn doors, buttons, levers, pull rings, writings and gravestones.
+- Things in reflections (Graphics): creatures, objects, doors and fires show in water and wet stone.
+- Steady shadows (Graphics): the shadow of a creature or object no longer changes as you walk round it.
+- Texture smoothing and Smooth gradients (Graphics): slightly calmer stone, and fewer rings where light fades to black.
+- Particle style (Effects): smoke, mist and sparks drawn with real pictures of smoke and sparks.
+- Wet stone and metal: stone is now wet near water, and only faintly polished elsewhere.
+There is one renderer now, on Vulkan. The DirectX 12 one is gone, so Windows needs a graphics card with Vulkan.
+New in the second preview of 2026-12-23:
 Six new graphics effects, each with its own row in the Esc menu:
 - Glow (Effects): a soft glow round lava, fires and other bright things.
 - Heat shimmer (Effects): the hot air over lava and fires bends what you see through it.
 - Raised stone (Graphics): the stones of walls and floors stand out as real shapes. Levels take a second or two
   longer to load with it; Off gives the flat walls back.
-- Wet stone and metal (Graphics): damp patches and metal things shine and mirror the light round them.
+- Wet stone and metal (Graphics): stone near water, and metal things, shine and mirror the light round them.
 - Contact shadows (Graphics): the floor darkens under and beside objects. Needs ray tracing.
 - Path tracing (Graphics): every pixel's light followed through 2, 4 or 8 bounces. Off unless you turn it on; the
   slowest. Needs ray tracing and DLSS Ray Reconstruction.
@@ -133,14 +142,12 @@ What this preview leaves out
 - The upscaled wall and floor textures (the Esc menu's Textures row stays on the game's own).
 - The small language model for the creatures (the Esc menu's creature levels Original, Devious and Monstrous work
   without it, by rules).
-- DLSS 5.
 
 In this package
 ---------------
   uwr.exe                 the game
   readme.txt, esc-menu.md, keybindings.txt    the directions
-  uwview_vk.dll           the Vulkan renderer (the default); uwview.dll the Direct3D 12 one (Esc, Renderer)
-  uwr-vulkan.exe, uw_nvngx.dll    helpers of the renderer
+  uwview.dll              the Vulkan renderer
   mt32emu.dll             Munt, the Roland emulator (LGPL)
   bin\                    OpenAL Soft and Steam Audio, for the 3D sound, with their licences
   dlss\                   NVIDIA DLSS, under nvidia-dlss-sdk-license.txt

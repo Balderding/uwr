@@ -24,8 +24,8 @@
 #include "volume_vs_spv.h"
 
 typedef struct {
-    float org[4], dims[4], prev[4], tm[4], cam[4], camr[4], camu[4], camf[4], misc[4];
-    float par[RVP_N][4];
+    float org[4], dims[4], prev[4], tm[4], cam[4], camr[4], camu[4], camf[4], misc[4], scr[4];
+    VolDials dials;
 } VolConst;
 
 enum { VI_UA, VI_UB, VI_UC, VI_DA, VI_DB, VI_DC, VI_PA, VI_PB, VI_LA, VI_RW, VI_GW, VI_WV, VI_N };
@@ -295,8 +295,8 @@ static bool vvol_frame(const Camera *cam, const float view[16], const float proj
     memcpy(c->camf, &view[8], 12), c->camf[3] = (float)g_vol.view_steps;
     int ne = g_vol.nemit < 0 ? 0 : g_vol.nemit > RV_EMIT_MAX ? RV_EMIT_MAX : g_vol.nemit;
     c->misc[0] = step ? (float)ne : 0, c->misc[1] = proj[2] + jx, c->misc[2] = proj[6] + jy, c->misc[3] = g_vol.half ? 1.0f : 0.0f;
-    memcpy(c->par, g_vol.par, sizeof c->par);
-    c->par[RVP_SCREEN][0] = (float)rw, c->par[RVP_SCREEN][1] = (float)rh, c->par[RVP_SCREEN][2] = (float)VL.low_w, c->par[RVP_SCREEN][3] = (float)VL.low_h;
+    c->dials = g_vol.dials;
+    c->scr[0] = (float)rw, c->scr[1] = (float)rh, c->scr[2] = (float)VL.low_w, c->scr[3] = (float)VL.low_h;
     memcpy(VL.emit.ptr, g_vol.emit, sizeof(RvEmit) * (size_t)ne);
     if (VL.fresh) {
         for (int i = 0; i < VI_N; i++) barrier(VL.img[i].img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_GENERAL);

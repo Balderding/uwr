@@ -12,18 +12,17 @@ The files fall into four groups:
 
 | Group | Files |
 |---|---|
-| Programs and front ends | `main.c` (our own engine's uw.exe), `uwview.c` + `uwrec.c` + `uwinv_draw.c` + `uwconv_draw.c` (uwview.dll, the renderer under the port), `uwmind.c` (uwmind.dll, LLM creature AI), `nrbridge.c` (uw_nvngx.dll) |
+| Programs and front ends | `main.c` (our own engine's uw.exe), `uwview.c` + `uwrec.c` + `uwinv_draw.c` + `uwconv_draw.c` (uwview.dll, the renderer under the port), `uwmind.c` (uwmind.dll, LLM creature AI) |
 | Rules ported from UW.EXE | `orig.c`, `sfx.c`, `songs.c`, `xmidi.c` |
 | Data and geometry | `objdata.c`, `world.c`, `models.c`, `normals.c`, `png.c` |
-| Presentation and back ends | `ui.c`, `sound.c`, `ngx.c`, `render_decals.c`, `render_particles.c` |
+| Presentation and back ends | `ui.c`, `sound.c`, `ngx_vk.c` |
 
 How the builds use these files:
 
-- **`build.cmd`** builds `uw.exe` (our own engine, entry `main.c`), plus `build\uw_nvngx.dll` from `nrbridge.c`.
+- **`build.cmd`** builds `uw.exe` (our own engine, entry `main.c`).
 - **`tools\buildview.cmd`**:
-  - builds `build\uwview.dll` from `uwview.c`, `uwrec.c`, `uwinv_draw.c`, `uwconv_draw.c` and the FX sources (`FXSRC=src\render_particles.c src\render_decals.c`), together with the COMMON sources (`world.c`, `objdata.c`, `models.c`, `ui.c`, `png.c`, ...);
+  - builds `build\uwview.dll` from `uwview.c`, `uwrec.c`, `uwinv_draw.c`, `uwconv_draw.c` and the renderer (`render_vk.c`, `vk_load.c`, `ngx_vk.c`), together with the COMMON sources (`world.c`, `objdata.c`, `models.c`, `ui.c`, `png.c`, ...);
   - builds `build\uwtour.exe`, which has the FX sources and `uwinv_draw.c` but not `uwconv_draw.c`;
-  - builds `build\uw_nvngx_port.dll`, which `tools\portwin32.py` deploys as `uw_nvngx.dll`.
 - **`tools\buildmind.cmd`** builds `uwmind.dll`.
 - **The port**: `port\win32\plat_win32.c` loads uwview.dll with `LoadLibrary` and finds every `uwv_*` export with `GetProcAddress`.
 
@@ -35,7 +34,7 @@ How the builds use these files:
 
 - reads `data\settings.txt` and `data\keys.txt`;
 - extracts missing loose data from `game\`;
-- creates the window and the D3D12 renderer;
+- creates the window and the renderer;
 - runs the frame loop.
 
 It has two modes besides normal play:
@@ -53,7 +52,7 @@ It also holds our own player movement (used when `original_movement` is 0 or the
 - `read_settings()` (119):
   1. Fills in the defaults, and creates the file with a header line if it is missing.
   2. Parses each line, and appends the default line from `SETTING[]` for any key the file lacks.
-  3. Clamps the values: width 320..7680, height 200..4320, fov 40..120, start_level 1..9, dlss5_style 0..2; an exposure of 0 or less becomes 2.
+  3. Clamps the values: width 320..7680, height 200..4320, fov 40..120, start_level 1..9; an exposure of 0 or less becomes 2.
 - `key_code()` (212): turns a key name into a VK code. It accepts named keys, Mouse1-5, punctuation, F1-F12, a single letter or digit, or a plain number taken as a raw VK code.
 - `read_keys()` (237): fills `g_bind[ACTIONS][4]` (up to 4 keys per action, `#` starts a comment). It writes `DEFAULT_KEYS` if the file is missing, and appends `ACTION_DEFAULT` for any action the file lacks.
 - `down()` (292) and `pressed()` (299): an action's key is held (`GetAsyncKeyState & 0x8000`, focus only), or was pressed since the last time the action was asked about (an edge, detected with a static `was[]`).
@@ -103,8 +102,7 @@ It also holds our own player movement (used when `original_movement` is 0 or the
 
 - `settings_save()` (726), with `save_int()` (758) and `save_float()` (763): rewrite one key in settings.txt, keeping that line's comment at its column, or append the key.
 - The Esc options menu: `opt_shown()` (769), `opt_text()` (775), `opt_change()` (805), `opt_rows()` (850), `menu_rect()` (858), `menu_update()` (862), `menu_draw()` (877).
-  - Rows: Resume, Save slot, Save, Load, New game, DLSS, DLSS 5, DLSS 5 style, Ray tracing, Bounced light, Stone relief, Music, Music volume, Sound volume, Mouse sensitivity, Field of view, Quit.
-  - The DLSS 5 rows appear only if `render_dlss5_available()`.
+  - Rows: Resume, Save slot, Save, Load, New game, DLSS, Ray tracing, Bounced light, Stone relief, Music, Music volume, Sound volume, Mouse sensitivity, Field of view, Quit.
   - The menu is 250 px wide on `ui_parchment`, over the game dimmed with alpha 110.
 
 **`main()` (896).** Order at start-up:
@@ -125,11 +123,10 @@ It also holds our own player movement (used when `original_movement` is 0 or the
 | `--level=N`, `--pos=X,Z` | start level and position |
 | `--yaw=DEG`, `--pitch=DEG` | view direction in degrees |
 | `--size=WxH` | shot size (default 1280x720) |
-| `--dlss=0\|1\|2` | off, DLSS, or DLSS + DLSS 5; also used in window mode, and in shot mode DLSS is off unless this is given |
+| `--dlss=0\|1` | off or DLSS; also used in window mode, and in shot mode DLSS is off unless this is given |
 | `--frames=N` | render N frames of the same view (for DLSS history) |
 | `--walk=N` | N frames walking forward on the rules core, then face the nearest visible creature |
 | `--toggle-every=N`, `--rt-every=N` | flip DLSS, or cycle ray tracing, every N frames |
-| `--style-at=F,S` | set the DLSS 5 style at frame F |
 | `--fight=F` | press fight at frame F |
 | `--talk=F`, `--picks=a,b,..` | talk to the creature faced on the core at frame F, giving those answers |
 | `--sheet=F`, `--sleep-at=F`, `--plant-at=F`, `--fish-at=F`, `--runes=F` | press those keys at frame F |
@@ -177,7 +174,7 @@ The torch does not flicker in shot mode (t = 0).
 
 1. Pump messages; dt is clamped to 0.05.
 2. Esc closes the menu, or calls `game_escape()`, or opens the menu.
-3. Hotkeys: F6 relief; `'` DLSS 5, or DLSS when there is no DLSS 5; `]` style; `;` ray tracing; F3/F2 change level.
+3. Hotkeys: F6 relief; `'` DLSS; `;` ray tracing; F3/F2 change level.
 4. `player_step`, skipped while the menu or character creation is up.
 5. Follow a level change made by the core.
 6. Build `GameInput`: keys, clicks, typed text, digits, the pointer in overlay pixels, and a world ray through the pointer.
@@ -208,7 +205,7 @@ On exit it stops the sound and writes the autosave (slot 9), unless character cr
 
 ## uwview.c
 
-**Purpose.** The C face of `uwview.dll`, which puts our D3D12 renderer (render.c: DLSS, DLSS 5, ray tracing) under the port: underworld-exhumed's UW1 on our Win32 backend, `port/win32/plat_win32.c`. The backend loads the DLL when it sits beside the program, and draws with GDI when it does not.
+**Purpose.** The C face of `uwview.dll`, which puts our renderer (render_vk.c: DLSS, ray tracing) under the port: underworld-exhumed's UW1 on our Win32 backend, `port/win32/plat_win32.c`. The backend loads the DLL when it sits beside the program, and draws with GDI when it does not.
 
 Each frame the backend hands over the game's live level block, camera, palette, light level and 320x200 screen. From them the DLL:
 
@@ -219,10 +216,10 @@ The header comment ("Step 1 ... over an empty scene") is older than the code, wh
 
 **Settings and start-up**
 
-- `read_settings()` (46): parses `data\settings.txt` with the same keys and defaults as main.c's `read_settings`. It covers vsync, the dlss* and dlss5_* keys, exposure, raytracing/rt_quality, normal_maps, gamma, bounce, the sprite_* keys, fov, mouse_sensitivity, invert_mouse, object_shadows, flame_swell, sheen, torch_in_hand, moving_light and fx_audio/acoustics/fog/particles/decals/water.
+- `read_settings()` (46): parses `data\settings.txt` with the same keys and defaults as main.c's `read_settings`. It covers vsync, the dlss* keys, exposure, raytracing/rt_quality, normal_maps, gamma, bounce, the sprite_* keys, fov, mouse_sensitivity, invert_mouse, object_shadows, flame_swell, sheen, torch_in_hand, moving_light and fx_audio/acoustics/fog/particles/decals/water.
   - All `FX` effects are off by default.
   - Sheen is 0 by default because the user wants no shiny walls.
-- `settings_env()` (100): environment overrides used by the checks: `UWVIEW_NORMALS`, `UWVIEW_RT`, `UWVIEW_DLSS5`, `UWVIEW_FULLBRIGHT`, `UWVIEW_DEBUG=normals|water`, `UWVIEW_HAND`, `UWVIEW_FX_*`.
+- `settings_env()` (100): environment overrides used by the checks: `UWVIEW_NORMALS`, `UWVIEW_RT`, `UWVIEW_FULLBRIGHT`, `UWVIEW_DEBUG=normals|water`, `UWVIEW_HAND`, `UWVIEW_FX_*`.
 - `find_dirs()` (142): walks up to 8 folders from the DLL looking for `dlss\nvngx_dlss.dll`. That folder is `root`, and it gives `dlss_dir` and `log_dir`.
 - `uwv_init()` (167): reads the settings, fills `RenderConfig`, attaches the FX passes and calls `render_init`.
   - DLSS stays off until a level arrives.
@@ -302,7 +299,7 @@ The header comment ("Step 1 ... over an empty scene") is older than the code, wh
   - cursor 0 as a thin gold-and-black cross with a centre dot;
   - another CURSORS.GR picture (10 is the pointer, 9 the hostile ring).
 - `uwv_mouse()` (1298): mouse sensitivity and invert.
-- `uwv_toggle()` (1303), the renderer hotkeys: 0 DLSS 5 / DLSS, 1 ray tracing High → Normal → Off, 2 DLSS 5 style, 3 normal maps, 4 full bright, 5 object shadows (saved).
+- `uwv_toggle()` (1303), the renderer hotkeys: 0 DLSS, 1 ray tracing High → Normal → Off, 3 normal maps, 4 full bright, 5 object shadows (saved).
 - `hud_put()` (1331): no caller in this file.
 - `uwv_readout2()` (1350), `uwv_readout()` (1356), `hud_readout_draw()` (1357): the name and hint text at the bottom right (gold 255,230,160; the hint in grey, small font).
 - `uwv_screen()` (1386): the last 320x200 screen, used by uwinv_draw.c. Not exported.
@@ -317,7 +314,7 @@ The header comment ("Step 1 ... over an empty scene") is older than the code, wh
 - `uwv_log()` (1497): our message box, 5 rows on parchment, with "^" when there are older lines.
 - `uwv_menu()` (1539): an older 2-row "Options" menu. The port still looks it up (plat_win32.c:990).
 - `settings_save()` (1585) and `uwv_fov()` (1611).
-- `uwv_option()` (1615): menu values with their steps, saved to settings.txt. Ids: 0 DLSS, 1 DLSS 5, 2 style, 3 RT, 4 bounce, 5 normal maps, 6 FOV 50-120, 7 mouse 0.1-4, 8 normal strength 0.25-4, 9 object shadows, 10 particles, 11 decals, 12 water, 14 fx_audio. Id 13 is not handled.
+- `uwv_option()` (1615): menu values with their steps, saved to settings.txt. Ids: 0 DLSS, 3 RT, 4 bounce, 5 normal maps, 6 FOV 50-120, 7 mouse 0.1-4, 8 normal strength 0.25-4, 9 object shadows, 10 particles, 11 decals, 12 water, 14 fx_audio. Id 13 is not handled.
 - `uwv_menu_rows()` (1714): the Esc menu in the original's OPTBTNS art at 3x, over the screen dimmed to alpha 140, with the game's cursor 10.
 - `ui_ready()` (1781), `ui_blend_overlay()` (1792), `uwv_inventory()` (1816), `uwv_inv_hit()` (1826): call `uwi_panel()` in uwinv_draw.c. `uwv_inventory` stamps `inv_frame`, which hides the crosshair.
 
@@ -327,7 +324,7 @@ The header comment ("Step 1 ... over an empty scene") is older than the code, wh
 2. Builds `Look` and runs the `UWVIEW_COMPARE` / `UWVIEW_COMPARE_FX` logic.
 3. `fx_frame()`.
 4. Places the torch in the right hand (eased in with `1-exp(-18dt)`, kept 0.08 off walls and 0.15 above the floor). At light level 0 it becomes a steady white "eyes" light. The colour is 1700 K.
-5. Sets the torch motion. The flicker formula is computed and then overridden (`flick = 1`) because the flame model in render.c now does it.
+5. Sets the torch motion. The flicker formula is computed and then overridden (`flick = 1`) because the flame model in render_vk_cpu.h now does it.
 6. `render_set_torch_original(...)`.
 7. The moving light.
 8. `things_update()`.
@@ -522,133 +519,6 @@ The data comes as a `UwiSnap` from `port\win32\uwinv.c`. The backend handles the
 
 ---
 
-## nrbridge.c
-
-**Purpose.** The source of `uw_nvngx.dll`, the bridge to the user's DLSS 5 neural DLL (`nvngx_dlssnr.dll`).
-
-That DLL's Init_Ext looks up the module it was called from (GetModuleHandleExW FROM_ADDRESS on its return address). It refuses with 0xBAD00002 unless that module's path contains "nvngx.dll". So every call to it is made from here. The calls match the ones OptiScaler's forwarder makes, decoded with REA.
-
-**Main functions.**
-
-- `nrb_load()` (26): LoadLibraryExW with altered search path, then resolves Init_Ext, CreateFeature, EvaluateFeature and ReleaseFeature, plus the optional `NVFP4_GetLastError`.
-- `nrb_init()` (37), `nrb_create()` (42), `nrb_evaluate()` (47), `nrb_release()` (52): each stores its result in a `volatile int` before returning, so the call returns into this module instead of tail-jumping.
-- `nrb_error()` (57).
-
-**Notes.** It must be compiled with `-fno-optimize-sibling-calls` (both build scripts do this). Its only user is `ngx_nr_start` in ngx.c.
-
----
-
-## ngx.c / ngx.h
-
-**Purpose.** Drives NVIDIA NGX from plain C, without NVIDIA's MSVC loader library. It finds the driver's `_nvngx.dll` through the registry and calls its exports the way the loader does (read from nvsdk_ngx_s.lib, SDK 310.9.16; the code came from shock-engine). It provides three features to render.c:
-
-- DLSS Super Resolution;
-- DLSS Ray Reconstruction (feature 13, nvngx_dlssd.dll);
-- DLSS 5 neural rendering (feature 18), through nrbridge.c.
-
-**Main functions.**
-
-*Start-up and DLSS Super Resolution*
-
-- `ngx_start()` (63):
-  - Reads `HKLM\SOFTWARE\NVIDIA Corporation\Global\NGXCore\FullPath`, loads `_nvngx.dll` and resolves 8 exports.
-  - Calls Init_Ext with APP_ID 231313132 (the SDK samples' development id).
-  - Queries `SuperSampling.Available` and allocates the parameter object.
-  - The env var `SHOCK_NGX_LOG` turns on verbose NGX logging.
-- `ngx_dlss_available()` (114).
-- `ngx_dlss_create()` (116): flags MVLowRes | IsHDR | AutoExposure. All `DLSS.Hint.Render.Preset.*` are set to 0, as NVIDIA's loader fills them in when unset (Populate_Unspecified_Defaults).
-- `ngx_dlss_evaluate()` (145): the motion-vector scale comes from env `UW_MV_SCALE` (a test; default 1).
-- `ngx_dlss_release()` (174).
-
-*Ray Reconstruction*
-
-- `ngx_rr_ready()` (186).
-- `ngx_rr_create()` (188): its own parameter object. Denoise.Mode 1, Roughness.Mode 1 (packed in the normals' w), Use.HW.Depth 1. A failure latches `RR.failed`.
-- `ngx_rr_evaluate()` (222): diffuse and specular albedo, and one normal+roughness texture passed as both Normals and Roughness, plus the view and clip matrices. Only the first failure is logged.
-- `ngx_rr_release()` (255).
-
-*DLSS 5*
-
-- `ngx_nr_passes()`, `_set_params()`, `_set_style()`, `_style()`, `_error()` (288-294); `nr_fail()` (296).
-- `ngx_nr_start()` (302):
-  - Loads `uw_nvngx.dll` from beside the exe.
-  - Init with app id 0x24480451 and API version 0x15.
-  - Creates feature 18 once per pass (up to 3, each with its own history). A failure on pass 0 is fatal.
-- `ngx_nr_subrect()` (356): limits DLSS 5 to the original's 3D window, because given the whole frame the model darkened the window's tone.
-- `ngx_nr_evaluate()` (358): colour and output in output pixels; depth and motion vectors scaled to render pixels. The style settings are re-sent every frame.
-- `ngx_nr_stop()` (407).
-
-*Shutdown*
-
-- `ngx_stop()` (417).
-
-**Notes.**
-
-- `NVSDK_NGX_Parameter` is an MSVC C++ object. It is called through a hand-built 17-slot vtable `ParamVtbl` "in MSVC's slot order (overloads reversed)".
-- The function-pointer typedefs use the loader's signatures, which differ from the header in places.
-- ngx.h declares the `DLSS_PERF / BALANCED / QUALITY / DLAA` values, `NrSettings`, and the input formats: colour RGBA16F, motion vectors RG16F in render pixels, depth D32F, output UAV. The styles are 0 A-Default, 1 B-Natural, 2 C-Cinematic.
-
-**Dependencies.**
-
-- Includes `d3d12.h`, `dxgi1_4.h` and `nvsdk_ngx_defs.h` (dlss\include).
-- Called only from render.c. render_decals.c and render_particles.c include ngx.h only to get d3d12.h with COBJMACROS.
-
----
-
-## render_decals.c
-
-**Purpose.** The decal pass (Task 4 of `docs\superpowers\plans\2026-11-12-fx-audio-and-visual.md`; shader `shaders\decal.hlsl`). It puts marks on the floor: blood, scorch, ice, acid.
-
-- The marks are a ring of 512 squares a hair above the floor, turned by yaw.
-- They are drawn after the level, depth-tested with no depth write, and multiply the floor colour.
-- This is presentation only: decals are never saved or read by the game, and walls get none.
-
-**Main functions.**
-
-- `upload()` (34).
-- `rfx_decals_init()` (48): the root signature (one CBV) and the PSO, which uses the 40-byte `DVert` layout and blend DEST_COLOR × src with alpha unchanged. It also creates a persistently mapped vertex buffer (6 × 512) and the constant buffer.
-- `render_decals_add()` (96): overwrites the oldest slot.
-  - The default colours per kind: blood 0.40/0.04/0.03, scorch 0.22/0.19/0.16, ice 0.75/0.88/1.0, acid 0.45/0.75/0.12.
-  - It stamps a seed and the birth time.
-- `render_decals_clear()` (108), `render_decals_count()` (109).
-- `rfx_decals_draw()` (112): each decal grows from 0.6× to full size over 0.25 s, with alpha `0.85*a`, placed at y + 0.006. The constant buffer holds the view-projection and the time.
-
-**Dependencies.**
-
-- `render.h` (`RD_KINDS`) and `ngx.h`, plus the generated shader headers `decal_ps.h` and `decal_vs.h`.
-- Registered by uwview.c through `RenderFxPasses` / `render_fx_attach`. `render_decals_add` and `render_decals_clear` are called from uwview.c.
-- Not in uw.exe.
-
----
-
-## render_particles.c
-
-**Purpose.** The GPU particle pass (Task 3 of the same plan; `shaders\particles.hlsl`). It uses one structured buffer of `RP_MAX` (65536) 64-byte `RParticle`s as a ring. Each frame:
-
-1. A compute update moves every particle: gravity, drag, the floor, the end of life.
-2. A compute spawn copies the frame's new particles into the next slots.
-3. One draw of 6 vertices per particle blends them in, depth-tested, with no depth write and no motion vectors.
-
-The live count is tracked on the CPU from each particle's life, with no readback.
-
-**Main functions.**
-
-- `clock_s()` (45), `buffer()` (47), `root()` (60).
-- `rfx_particles_init()` (70): the compute and graphics roots, and the spawn, update and draw PSOs (premultiplied blend ONE / INV_SRC_ALPHA). It sets `clear = true` because the buffer starts as whatever the memory held.
-- `render_particles_spawn()` (126): up to `RP_SPAWN_MAX` 8192 per frame, recording each slot's death time.
-- `render_particles_clear()` (136), `render_particles_live()` (143).
-- `rfx_particles_frame()` (152), before the scene:
-  1. dt is clamped to 0.05 and `RpConst` is filled.
-  2. Update (RP_MAX/256 groups), then a UAV barrier, then spawn. New particles first move on the next frame.
-  3. The buffer goes to the SRV state.
-- `rfx_particles_draw()` (196): draws `RP_MAX*6` vertices, then goes back to the UAV state. It only runs if the compute ran this frame.
-
-**Notes.** `RParticle.kind`: 1 glowing (bounces), 2 lit (gone on the floor), 3 smoke.
-
-**Dependencies.** `render.h`, `ngx.h`, and the generated `particles_cs_spawn.h`, `particles_cs_update.h`, `particles_ps.h` and `particles_vs.h`. The spawns come from uwview.c's emitters.
-
----
-
 ## models.c / models.h
 
 **Purpose.** Runs the original game's 32 3D models straight from their bytecode inside `game\UW.EXE`: door frame and leaves, the shrine's ankh, benches, boulders, pillars, tables, chests, barrels, chairs, the bridge, the moongate and so on. It turns the result into our `Vertex` triangles.
@@ -753,8 +623,7 @@ The caller fills a `ModelInst` that mirrors what DRAWOBJ.C's do_rect and do_door
 
 - `base.h`.
 - Called from main.c (`normals_missing`).
-- render.c uses `NORMAL_DEPTH_TILES`; level.c reads the maps and meshes.
-- `tools\relief_section.c.txt` holds a copy of `relief_mesh_write`.
+- render_vk.c uses `NORMAL_DEPTH_TILES`; level.c reads the maps and meshes.
 
 ---
 
@@ -1227,7 +1096,6 @@ These came up while reading the code. They are not settled in it.
 - **main.c:432**: F4 flying only works on our own movement path.
 - **uwview.c:1615**: `uwv_option` has no id 13.
 - **uwview.c:1948**: `render_set_torch_original`'s 5th parameter is named `range` in render.h, but uwview.c passes `flick` (always 1).
-- **ngx.c:127**: DLSS is created with the IsHDR flag, while a comment calls the colour display-referred (0..1).
 - **models.c:283, 351**: jnorm reads (x, y, z) order while point triples are (x, z, y); compact tmap uses raw byte indices. Neither is confirmed against TMAPOPS.ASM.
 - **models.c:49**: the source of the four candidate table offsets is not stated.
 - **sfx.c:149**: `sfx_stop` accepts slots up to 7, while there are 4. (2026-11-16: checked, the original tests the bit of an 8-bit mask with no range check: not a mismatch)

@@ -47,9 +47,8 @@ enum {
     UWI_A_RECORD,        /* Shift+P: 15 s of video */
     UWI_A_SHADOWS,       /* . and Shift+O: the objects' shadows (V.toggle(5)) */
     UWI_A_PANEL,         /* I: our inventory panel */
-    UWI_A_DLSS5,         /* ': DLSS 5 (V.toggle(0)) */
+    UWI_A_DLSS,          /* ': DLSS (V.toggle(0)) */
     UWI_A_RT,            /* ;: ray tracing (V.toggle(1)) */
-    UWI_A_STYLE,         /* ]: DLSS 5's style (V.toggle(2)) */
     UWI_A_NORMALS,       /* F6: the normal maps (V.toggle(3)) */
     UWI_A_RUNES,         /* R: our panel on our rune page (2026-11-15; it was the original's interface and its runes) */
     UWI_A_CHARACTER,     /* ,: our panel, its character sheet (2026-11-15; it was the original's interface and its page) */

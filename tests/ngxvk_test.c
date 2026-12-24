@@ -51,7 +51,7 @@ int main(int argc, char **argv)
     VkInstance inst;
     VkResult vr = vkCreateInstance(&ici, NULL, &inst);
     if (vr != VK_SUCCESS) return printf("instance failed %d\n", (int)vr), 2;
-    if (!vkl_instance(inst)) return printf("instance without %s\n", vkl_missing()), 2;
+    if (!vkl_instance(inst, true)) return printf("instance without %s\n", vkl_missing()), 2;
 
     uint32_t np = 0;
     vkEnumeratePhysicalDevices(inst, &np, NULL);
@@ -92,7 +92,7 @@ int main(int argc, char **argv)
     VkDevice dev;
     vr = vkCreateDevice(phys, &dci, NULL, &dev);
     if (vr != VK_SUCCESS) return printf("device failed %d\n", (int)vr), 2;
-    if (!vkl_device(dev)) return printf("device without %s\n", vkl_missing()), 2;
+    if (!vkl_device(dev, true)) return printf("device without %s\n", vkl_missing()), 2;
     VkQueue queue;
     vkGetDeviceQueue(dev, qf, 0, &queue);
     VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = qf};

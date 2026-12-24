@@ -1,3 +1,6 @@
+> **Settled (2026-12-23):** one Vulkan renderer for Windows and Linux (route 2 below); the Direct3D 12 one is gone.
+> This is the study that came before it.
+
 # Our renderer on Linux: the route (study, 2026-11-15)
 
 ## In short

@@ -27,6 +27,34 @@ float4 atlas_at(float4 rect, float2 q) {
     }
     return atlas.Load(int3(int2(rect.xy + min(w, rect.zw - 0.001)), 0));
 }
+// the same, averaged over the screen pixel it is seen through (gfx3.x: how much of it; dx, dy: how q changes to the next
+// pixel right and down, texels): up close a texel stays a hard square, only its edges blended over a pixel; at a slant or
+// far away up to eight places along the pixel's long side. wrap: the texture repeats (a wall); else it ends (a picture).
+// Its alpha is how much of the pixel it covers; clear texels lend no colour. In linear light, near enough (squares)
+int soft_taps(float2 dx, float2 dy, out float2 major) {
+    major = dot(dx, dx) > dot(dy, dy) ? dx : dy;
+    return clamp((int)ceil(length(major)), 1, 8);
+}
+float4 atlas_soft(float4 rect, float2 q, float2 dx, float2 dy, bool wrap) {
+    float s = texres.z > 0 && rect.y < 960 ? texres.x : 1;
+    q *= s, dx *= s, dy *= s;
+    float2 major;
+    int n = soft_taps(dx, dy, major);
+    float2 w = clamp(abs(dot(dx, dx) > dot(dy, dy) ? dy : dx) + abs(major) / n, 1e-3, 1);
+    float4 sum = 0;
+    [loop] for (int j = 0; j < n; j++) {
+        float2 c = q + major * ((j + 0.5) / n - 0.5), a = floor(c - w * 0.5), b = floor(c + w * 0.5);
+        float2 f = float2(a.x == b.x ? 0 : (c.x + w.x * 0.5 - b.x) / w.x, a.y == b.y ? 0 : (c.y + w.y * 0.5 - b.y) / w.y);
+        [loop] for (int k = 0; k < 4; k++) {
+            float g = ((k & 1) ? f.x : 1 - f.x) * ((k & 2) ? f.y : 1 - f.y);
+            if (g <= 0) continue;
+            float2 p = (float2((k & 1) ? b.x : a.x, (k & 2) ? b.y : a.y) + 0.5) / s;
+            float4 t = atlas_at(rect, wrap ? p : clamp(p, 0.01, rect.zw - 0.01));
+            sum += float4(t.rgb * t.rgb * t.a, t.a) * g;
+        }
+    }
+    return float4(sqrt(sum.rgb / max(sum.a, 1e-4)), sum.a / n);
+}
 float4 snatlas_at(float4 rect, float2 q) {
     float2 w = q - rect.zw * floor(q / rect.zw);
     return snatlas.Load(int3(int2(rect.xy + min(w, rect.zw - 0.001)), 0));
@@ -85,6 +113,16 @@ float floor_at(uint4 t, float2 l) {
     return h * STEP;
 }
 uint4 tile(int2 c) { return any(c < 0) || any(c > 63) ? uint4(0, 0, 0, 0) : grid.Load(int3(c, 0)); }
+// the lava's glow (the grid's z: 2): a warm unshadowed light from the middle of each lava tile. Is there one at c: the
+// way to it from p, and the distance squared
+static const float3 LAVA_GLOW = float3(1.0, 0.42, 0.10);
+bool lava_near(int2 c, float3 p, out float3 dir, out float dd) {
+    uint4 t = tile(c);
+    float3 d = float3(c.x + 0.5, floor_at(t, float2(0.5, 0.5)) + 0.05, c.y + 0.5) - p;
+    dd = max(dot(d, d), 0.2);
+    dir = d * rsqrt(dd);
+    return t.z == 2;
+}
 bool blocked(float3 p) {
     int2 c = int2(floor(p.xz));
     uint4 t = tile(c);
@@ -108,7 +146,7 @@ float visible_grid(float3 a, float3 b) {
 // The lights: 0 is the player's torch (col.w = 1 when lit), the rest the placed ones. Each tile has a
 // list of the (up to 8) placed lights that reach it, the ones it can see first.
 // position + range; colour x intensity, w = on; info.x puffs (a flame), y their emission's sum; puff[]: position,
-// w emission; pcol[]: colour (render.c's render_flame)
+// w emission; pcol[]: colour (render_vk_cpu.h's render_flame)
 struct GLight { float4 pr; float4 col; float4 info; float4 puff[4]; float4 pcol[4]; };
 StructuredBuffer<GLight> lights : register(t6);
 StructuredBuffer<uint> tile_lights : register(t7);

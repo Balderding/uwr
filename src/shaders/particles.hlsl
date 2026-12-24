@@ -14,7 +14,7 @@ cbuffer PC : register(b0) {
     float4 sim;      // x dt (s), y spawns this frame, z the first spawn's slot, w 1: all cleared
     float4 torch;    // the player's light: position, w its reach (tiles)
     float4 torchc;   // its colour x strength
-    float4 misc;     // x the buffer's size
+    float4 misc;     // x the buffer's size, y 1: the smoke, mist and sparks have pictures (particle_pics.h)
 };
 struct P {
     float3 pos; float life;
@@ -56,7 +56,9 @@ void cs_update(uint3 id : SV_DispatchThreadID) {
 }
 #else
 StructuredBuffer<P> parts : register(t0);
-struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float4 col : COLOR; };
+Texture2D<float> pics : register(t1);   // 4 x 2 cells: 0-6 smoke, 7 a spark
+SamplerState smp : register(s0);
+struct VO { float4 pos : SV_Position; float2 uv : TEXCOORD0; nointerpolation float4 col : COLOR; nointerpolation float4 pic : TEXCOORD1; };   // pic: the cell (-1 the soft dot), the turn's cos and sin
 
 VO vs(uint id : SV_VertexID) {
     static const float2 C[6] = {float2(-1, -1), float2(1, -1), float2(1, 1), float2(-1, -1), float2(1, 1), float2(-1, 1)};
@@ -64,6 +66,10 @@ VO vs(uint id : SV_VertexID) {
     P p = parts[id / 6];
     float2 c = C[id % 6];
     o.uv = c;
+    uint slot = id / 6;
+    // each its own picture and turn, by its slot; smoke and mist turn slowly as they go
+    float h = frac(slot * 0.61803399), ang = h * 6.2831853 + (slot % 2 ? 1 : -1) * p.age * (p.kind > 3.5 && p.kind < 4.5 ? 0.05 : 0.2);
+    o.pic = float4(misc.y < 0.5 || (p.kind > 1.5 && p.kind < 2.5) ? -1 : p.kind < 1.5 ? 7 : slot * 3 % 7, cos(ang), sin(ang), 0);
     if (p.life <= 0 || p.age >= p.life) { o.pos = float4(2, 2, 2, 1); o.col = 0; return o; }
     float f = p.age / p.life, fade = f < 0.7 ? 1 : (1 - f) / 0.3;
     float s = p.size * (p.kind > 2.5 ? 1 + f * 1.5 : 1);
@@ -90,6 +96,11 @@ float4 ps(VO i) : SV_Target {
     float r = dot(i.uv, i.uv);
     if (r >= 1) discard;
     float k = (1 - r) * (1 - r);
+    if (i.pic.x >= 0) {
+        float2 t = float2(i.uv.x * i.pic.y - i.uv.y * i.pic.z, i.uv.x * i.pic.z + i.uv.y * i.pic.y) * 0.5 + 0.5;
+        t = clamp(t, 0.5 / 128, 1 - 0.5 / 128);   // (never the next cell's)
+        k = pics.SampleLevel(smp, (float2(fmod(i.pic.x, 4), floor(i.pic.x / 4)) + t) / float2(4, 2), 0);
+    }
     return i.col * k;
 }
 #endif

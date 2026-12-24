@@ -10,7 +10,7 @@ is built from (external\llama.cpp, b12131):
 and that build's libraries the game needs are put beside it by the names they are asked for: libllama.so.0,
 libggml.so.0, libggml-base.so.0 (the three libuwmind.so needs, found beside it: RUNPATH $ORIGIN), every
 libggml-cpu-*.so (ggml loads the best one this processor has) and libggml-vulkan.so (the graphics card, through the
-driver's Vulkan). tools\makelinuxdist.py stages the folder as llm\bin.
+driver's Vulkan). The game looks for the folder as llm\bin.
 
 libgomp.so.1 (GCC's OpenMP runtime, which llama.cpp's libraries need and a stock Ubuntu 24.04 / Linux Mint 22 may not
 have) goes beside them too: Ubuntu 24.04's own libgomp1 14.2.0-4ubuntu2~24.04.1 (apt-get download in the WSL distro,

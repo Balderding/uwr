@@ -10,7 +10,7 @@ in the exhumed repo).
 
 ## How it is built
 
-The backend is not built by `build.cmd`. It is built by `tools\portwin32.py` (see its docstring):
+The backend is not built by `build.cmd`. It is built by `python uwr.py build`, which runs `tools\portwin32.py` (see its docstring):
 
 ```
 <python 3.13> -I tools\portwin32.py [--debug|--release ...]
@@ -29,13 +29,12 @@ What `tools\portwin32.py` does, in order:
    `-DUWPORT_PLAIN` with `--original`. Every link gets `-static`, and the program's link gets
    `-Wl,--wrap=cFBtoScreen -Wl,--wrap=get_eye` (used by `uwgame.c`).
 4. Compiles the backend folder with `-O2`, like the port's translated modules.
-5. Runs `tools\buildview.cmd` first. That builds the renderer `build\uwview.dll`, the DLSS 5 bridge
-   `build\uw_nvngx_port.dll` and `build\uwtour.exe`. It also runs `tools\buildmunt.cmd`.
+5. Runs `tools\buildview.cmd` first. That builds the renderer `build\uwview.dll` and `build\uwtour.exe`. It also runs `tools\buildmunt.cmd`.
 6. Runs Exhume's `portbuild.py` on `underworld-exhumed\uw1\exhume.toml`, unchanged.
-7. Copies what the program needs beside it in `underworld-exhumed\uw1\build\port\`: `uwview.dll`, `uw_nvngx.dll`,
+7. Copies what the program needs beside it in `underworld-exhumed\uw1\build\port\`: `uwview.dll`,
    `dlss\*`, `mt32emu.dll`, and the user's two CM-32L ROMs from `roms\` if they are there.
 
-The result is `underworld-exhumed\uw1\build\port\uw1port.exe`. `tools\makedist.py` packs it into `dist\UW1`.
+The result is `underworld-exhumed\uw1\build\port\uw1port.exe`. `uwr.py try` makes a game folder with it.
 
 There are two builds:
 
@@ -73,7 +72,7 @@ it point by point. It is the only file that includes the window and sound parts 
 | 868-943 | The folder picker (`browse_folder`, `start_pick`) |
 | 944 | `veh_where`: the fault reporter when `UWPV_VEH` is set |
 | 968 | `view_start`: loads `uwview.dll` beside the exe and gets its `uwv_*` entry points. It falls back to GDI when the DLL is missing, `UWPORT_GDI` is set, or the build is `UWPORT_PLAIN`. |
-| 1027 | `view_size`: starts the D3D12 renderer at the client size. If it fails, the backend uses GDI from then on. |
+| 1027 | `view_size`: starts the renderer at the client size. If it fails, the backend uses GDI from then on. |
 | 1081-1145 | `display_apply` (our display 0, or the original's display 1), `log_draw`, `full_play` / `full_show` |
 | 1146-1556 | Our inventory panel (Tab / I): pointer handling (`inv_pointer`), carrying and throwing (`carry_begin`, `carry_release`, `throw_point`), bag state (`inv_bags_save` / `_load`), `inv_draw`. Commands go to the game thread through `uwinv.c`'s `uwi_cmd`. |
 | 1557-1858 | Our Esc menu: volumes (`volumes_load`, `volume_step`), save slots (`slots_read`), the menu rows (`menu_rows_build`, `menu_choose_step`), `menu_event` |
@@ -250,7 +249,7 @@ underworld-exhumed\uw1 (the game, game thread)
   |-- screen.c port_screen -------------------> plat_win32.c plat_screen
   |-- hunt.c / hunter.c port_mind_ask/take ---> uwmindhost.c (worker thread, uwmind.dll)
 plat_win32.c (window thread): wnd_proc --> uwinput.c (owners) --> game keys / pointer, our menu, panel, world
-                              present --> uwview.dll (our D3D12 renderer: uwv_frame, uwv_compose, uwv_conv ...) or GDI
+                              present --> uwview.dll (our renderer: uwv_frame, uwv_compose, uwv_conv ...) or GDI
 ```
 
 The files that belong to underworld-exhumed's side of these links are described in `..\underworld-exhumed-additions.md`.

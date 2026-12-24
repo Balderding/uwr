@@ -58,9 +58,8 @@ If a key is not listed, the game itself (the original's keys) gets it, e.g. O al
 
 | Key | Action |
 | --- | --- |
-| ' | DLSS 5 on / off |
+| ' | DLSS on / off |
 | ; | Ray tracing High / Normal / Off |
-| ] | DLSS 5 style: Default / Natural / Cinematic |
 | F6 | Normal maps (stone relief) on / off |
 | . or Shift+O | Objects' shadows on / off |
 | Shift+L | Full bright |
@@ -101,7 +100,6 @@ If a key is not listed, the game itself (the original's keys) gets it, e.g. O al
 | screenshot | P |
 | dlss | ' |
 | raytracing | ; |
-| dlss5_style | ] |
 | normal_maps | F6 |
 | prev_level / next_level | F2 / F3 (exploring aid) |
 | fly | F4 (exploring aid) |
