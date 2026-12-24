@@ -36,9 +36,9 @@ typedef struct {
     float fov, mouse, gamma, normal_strength, bounce, torch_intensity, torch_range, music_volume, sound_volume;
     int music;
     int invert_mouse, start_level, normal_maps, raytracing, rt_high, torch, character_with_pack;
-    int dlss, dlss_quality, dlss5, dlss5_style;
+    int dlss, dlss_quality;
     int original_movement;
-    float dlss5_intensity, dlss5_structure, dlss5_tone, dlss5_saturation, exposure;
+    float exposure;
 } Settings;
 
 /* every setting: its name and the line written for it when the file lacks it */
@@ -69,13 +69,7 @@ static const struct {
     {"original_movement", "original_movement 1   # the player moves by UW.EXE's own physics (the rules core); 0 = ours"},
     {"dlss", "dlss 1                # NVIDIA DLSS on at start (always loaded when the card has it; the options switch it)"},
     {"dlss_quality", "dlss_quality quality  # dlaa (full resolution), quality, balanced or performance"},
-    {"dlss5", "dlss5 1               # DLSS 5 on at start (always loaded when the card has it; the ' key switches it)"},
-    {"dlss5_style", "dlss5_style 1         # 0 A - Default, 1 B - Natural, 2 C - Cinematic"},
-    {"dlss5_intensity", "dlss5_intensity 1.0"},
-    {"dlss5_structure", "dlss5_structure 1.0   # local structure strength"},
-    {"dlss5_tone", "dlss5_tone 1.0        # local tone strength"},
-    {"dlss5_saturation", "dlss5_saturation 1.15 # colour given back after DLSS 5 (1 = none)"},
-    {"exposure", "exposure 2.0          # brightness scale DLSS and DLSS 5 work at (above 2, a torch-lit wall up close looks hazy in DLSS 5)"},
+    {"exposure", "exposure 2.0          # brightness scale DLSS works at"},
 };
 
 /* one "key value" setting into s (unknown keys are left alone) */
@@ -107,20 +101,14 @@ static void apply_setting(Settings *s, const char *key, const char *val) {
     else if (!strcmp(key, "dlss_quality"))
         s->dlss_quality = str_ieq(val, "dlaa") ? DLSS_Q_DLAA : str_ieq(val, "quality") ? DLSS_Q_QUALITY
                         : str_ieq(val, "balanced") ? DLSS_Q_BALANCED : str_ieq(val, "performance") ? DLSS_Q_PERF : DLSS_Q_QUALITY;
-    else if (!strcmp(key, "dlss5")) s->dlss5 = (int)v;
-    else if (!strcmp(key, "dlss5_style")) s->dlss5_style = (int)v;
-    else if (!strcmp(key, "dlss5_intensity")) s->dlss5_intensity = v;
-    else if (!strcmp(key, "dlss5_structure")) s->dlss5_structure = v;
-    else if (!strcmp(key, "dlss5_tone")) s->dlss5_tone = v;
-    else if (!strcmp(key, "dlss5_saturation")) s->dlss5_saturation = v;
     else if (!strcmp(key, "exposure")) s->exposure = v;
 }
 
 static void read_settings(const char *path, Settings *s) {
     *s = (Settings){.width = 1600, .height = 900, .vsync = 1, .fov = 75, .mouse = 1, .gamma = 1, .normal_strength = 1,
                     .start_level = 1, .original_movement = 1, .normal_maps = 1, .raytracing = 1, .bounce = 1, .torch = 1, .torch_intensity = 1.3f,
-                    .torch_range = 6, .music = 1, .music_volume = 0.8f, .sound_volume = 0.8f, .character_with_pack = 1, .dlss = 1, .dlss_quality = DLSS_Q_QUALITY, .dlss5 = 1, .dlss5_style = 1,
-                    .dlss5_intensity = 1, .dlss5_structure = 1, .dlss5_tone = 1, .dlss5_saturation = 1.15f, .exposure = 2};
+                    .torch_range = 6, .music = 1, .music_volume = 0.8f, .sound_volume = 0.8f, .character_with_pack = 1, .dlss = 1, .dlss_quality = DLSS_Q_QUALITY,
+                    .exposure = 2};
     if (!file_exists(path)) {
         static const char head[] = "# uo-new settings. Delete this file to get the defaults back.\r\n";
         make_dirs_for(path);
@@ -155,19 +143,18 @@ static void read_settings(const char *path, Settings *s) {
     s->width = MAX(320, MIN(s->width, 7680)), s->height = MAX(200, MIN(s->height, 4320));
     s->fov = MAX(40, MIN(s->fov, 120));
     s->start_level = MAX(1, MIN(s->start_level, 9));
-    s->dlss5_style = MAX(0, MIN(s->dlss5_style, 2));
     if (s->exposure <= 0) s->exposure = 2;
 }
 
 /* --- keys ---------------------------------------------------------------------------------------- */
 enum { A_FORWARD, A_BACK, A_LEFT, A_RIGHT, A_TURN_LEFT, A_TURN_RIGHT, A_LOOK_UP, A_LOOK_DOWN, A_RUN, A_JUMP,
-       A_RELEASE_MOUSE, A_NEXT_LEVEL, A_PREV_LEVEL, A_FLY, A_DLSS, A_NORMALS, A_TORCH, A_SCREENSHOT, A_USE, A_INVENTORY, A_LOOK, A_RAYTRACING, A_STYLE, A_FIGHT, A_CHARACTER, A_QUICKSAVE, A_QUICKLOAD, A_SLEEP, A_TRACK, A_RUNES, A_CAST, ACTIONS };
+       A_RELEASE_MOUSE, A_NEXT_LEVEL, A_PREV_LEVEL, A_FLY, A_DLSS, A_NORMALS, A_TORCH, A_SCREENSHOT, A_USE, A_INVENTORY, A_LOOK, A_RAYTRACING, A_FIGHT, A_CHARACTER, A_QUICKSAVE, A_QUICKLOAD, A_SLEEP, A_TRACK, A_RUNES, A_CAST, ACTIONS };
 static const char *ACTION_NAME[ACTIONS] = {"forward", "back", "left", "right", "turn_left", "turn_right", "look_up", "look_down",
-                                           "run", "jump", "release_mouse", "next_level", "prev_level", "fly", "dlss", "normal_maps", "torch", "screenshot", "use", "inventory", "look", "raytracing", "dlss5_style", "fight", "character", "quicksave", "quickload", "sleep", "track", "runes", "cast"};
+                                           "run", "jump", "release_mouse", "next_level", "prev_level", "fly", "dlss", "normal_maps", "torch", "screenshot", "use", "inventory", "look", "raytracing", "fight", "character", "quicksave", "quickload", "sleep", "track", "runes", "cast"};
 /* the line added to keys.txt for an action it lacks */
 static const char *ACTION_DEFAULT[ACTIONS] = {"forward W Up", "back S Down", "left A", "right D", "turn_left Left", "turn_right Right",
                                               "look_up PageUp", "look_down PageDown", "run Shift", "jump Space", "release_mouse Escape",
-                                              "next_level F3", "prev_level F2", "fly F4", "dlss '                 # DLSS 5 on / off (DLSS itself when there is no DLSS 5)",
+                                              "next_level F3", "prev_level F2", "fly F4", "dlss '                 # DLSS on / off",
                                               "normal_maps F6         # the stones' relief on / off",
                                               "torch T                # light the torch / put it out",
                                               "screenshot P           # the picture on screen, copied to the clipboard",
@@ -175,7 +162,6 @@ static const char *ACTION_DEFAULT[ACTIONS] = {"forward W Up", "back S Down", "le
                                               "inventory I Tab        # thy pack (the mouse is free while it is open)",
                                               "look L                 # look at what the crosshair is on (left click too)",
                                               "raytracing ;           # ray tracing High / Normal / Off",
-                                              "dlss5_style ]          # DLSS 5 style: Default / Natural / Cinematic",
                                               "fight C                # fight mode on / off (the original's Fight icon: only then a click attacks)",
                                               "character ,            # the character panel: attributes, skills, armour",
                                               "quicksave F5           # save the game (the quick slot)",
@@ -190,9 +176,8 @@ static const char DEFAULT_KEYS[] =
     "# uo-new keys: an action, then up to four keys. Delete this file to get the defaults back.\r\n"
     "# Key names: A-Z 0-9 Space Shift Ctrl Alt Tab Enter Escape Backspace Up Down Left Right PageUp PageDown\r\n"
     "#            Home End Insert Delete F1-F12 Mouse1 Mouse2 Mouse3 Mouse4 Mouse5 ' (or Quote), or a number (a Windows key code)\r\n"
-    "dlss '                 # DLSS 5 on / off (DLSS itself when there is no DLSS 5)\r\n"
+    "dlss '                 # DLSS on / off\r\n"
     "raytracing ;           # ray tracing High / Normal / Off\r\n"
-    "dlss5_style ]          # DLSS 5 style: Default / Natural / Cinematic\r\n"
     "forward W Up\r\n"
     "back S Down\r\n"
     "left A\r\n"
@@ -638,11 +623,10 @@ static bool load_game(int k, const char *data_dir, int *level_n, Player *pl) {
 static wchar_t g_dlss_dir[MAX_PATH], g_log_dir[MAX_PATH];
 static RenderConfig render_config(void *hwnd, int w, int h, const Settings *s) {
     RenderConfig rc = {hwnd, w, h, s->vsync != 0};
-    rc.dlss = s->dlss != 0, rc.dlss_quality = s->dlss_quality, rc.dlss5 = s->dlss5 != 0, rc.nr_style = s->dlss5_style;
-    rc.nr_intensity = s->dlss5_intensity, rc.nr_structure = s->dlss5_structure, rc.nr_tone = s->dlss5_tone;
-    rc.nr_saturation = s->dlss5_saturation, rc.exposure = s->exposure, rc.raytracing = s->raytracing != 0;
+    rc.dlss = s->dlss != 0, rc.dlss_quality = s->dlss_quality,
+    rc.exposure = s->exposure, rc.raytracing = s->raytracing != 0;
     rc.rt_high = s->rt_high != 0;
-    /* uo-new\dlss holds nvngx_dlss.dll and nvngx_dlssnr.dll; NGX's logs (only when UW_NGX_LOG is set) go to uo-new\logs */
+    /* uo-new\dlss holds nvngx_dlss.dll and nvngx_dlssd.dll; NGX's logs (only when UW_NGX_LOG is set) go to uo-new\logs */
     MultiByteToWideChar(CP_UTF8, 0, root_dir(), -1, g_dlss_dir, MAX_PATH);
     wcscpy(g_log_dir, g_dlss_dir);
     wcscat(g_dlss_dir, L"\\dlss");
@@ -715,11 +699,11 @@ static void place_torch(const Player *p, const Settings *s, bool unused, float t
 
 /* --- the options menu: Esc when nothing else is open; Esc again (or Resume) closes it --------------------------
  * Each change takes effect at once where it can and is written back to data\settings.txt (only that value; the
- * comments stay). DLSS 5 is only offered when it started on this card (an RTX 20-series card does not try it). */
+ * comments stay). */
 static bool g_menu;
 static int g_menu_sel, g_menu_hover = -1;
 static char g_settings_path[700];
-enum { OPT_RESUME, OPT_SLOT, OPT_SAVE, OPT_LOAD, OPT_NEW, OPT_DLSS, OPT_DLSS5, OPT_STYLE, OPT_RT, OPT_BOUNCE, OPT_RELIEF, OPT_MUSIC,
+enum { OPT_RESUME, OPT_SLOT, OPT_SAVE, OPT_LOAD, OPT_NEW, OPT_DLSS, OPT_RT, OPT_BOUNCE, OPT_RELIEF, OPT_MUSIC,
        OPT_VOLUME, OPT_SOUND, OPT_MOUSE, OPT_FOV, OPT_QUIT, OPTS };
 
 /* the value of one setting in settings.txt (the rest of the line, a comment, stays) */
@@ -769,11 +753,9 @@ static void save_float(const char *key, float v) {
 static bool opt_shown(int id, const Settings *s) {
     (void)s;
     if (id == OPT_DLSS) return true; /* not started: switched on for the next start */
-    if (id == OPT_DLSS5 || id == OPT_STYLE) return render_dlss5_available();
     return true;
 }
 static void opt_text(int id, const Settings *s, const Look *look, char *label, char *value) {
-    static const char *const STYLE[3] = {"A - Default", "B - Natural", "C - Cinematic"};
     value[0] = 0;
     switch (id) {
     case OPT_RESUME: strcpy(label, "Resume"); break;
@@ -782,12 +764,10 @@ static void opt_text(int id, const Settings *s, const Look *look, char *label, c
     case OPT_LOAD: strcpy(label, "Load game (F9: quick)"); break;
     case OPT_NEW: strcpy(label, "New game"); break;
     case OPT_DLSS: strcpy(label, "DLSS"), strcpy(value, render_dlss_available() ? (render_dlss_on() ? "On" : "Off") : "Not on this card"); break;
-    case OPT_DLSS5: strcpy(label, "DLSS 5"), strcpy(value, render_dlss5_on() ? "On" : "Off"); break;
-    case OPT_STYLE: strcpy(label, "DLSS 5 style"), strcpy(value, STYLE[MAX(0, MIN(2, s->dlss5_style))]); break;
     case OPT_RT: /* Off, Normal (probes), High (a ray per pixel + Ray Reconstruction) */
         strcpy(label, "Ray tracing");
         sprintf(value, "%s%s", !s->raytracing ? "Off" : s->rt_high ? "High" : "Normal",
-                s->raytracing && !render_raytracing_available() ? " (no DXR)"
+                s->raytracing && !render_raytracing_available() ? " (not on this card)"
                 : s->raytracing && s->rt_high && !render_rt_high_active() ? (render_dlss_on() ? " (unavailable)" : " (needs DLSS)")
                                                                            : "");
         break;
@@ -812,8 +792,6 @@ static void opt_change(int id, int dir, Settings *s, Look *look, const char *dat
     case OPT_DLSS:
         if (render_dlss_available()) render_set_dlss(!render_dlss_on()), save_int("dlss", render_dlss_on()), show_title();
         break;
-    case OPT_DLSS5: render_set_dlss5(!render_dlss5_on()), save_int("dlss5", render_dlss5_on()), show_title(); break;
-    case OPT_STYLE: s->dlss5_style = (s->dlss5_style + dir + 3) % 3, render_set_dlss5_style(s->dlss5_style), save_int("dlss5_style", s->dlss5_style); break;
     case OPT_RT: {
         int q = !s->raytracing ? 0 : s->rt_high ? 2 : 1;
         q = (q + dir + 3) % 3;
@@ -905,7 +883,7 @@ int main(int argc, char **argv) {
     int save_at = -1, load_at = -1;
     int cast_at = -1, runes_frame = -1, char_level = 0;
     char cast_runes[32] = "";
-    int level_arg = 0, shot_w = 1280, shot_h = 720, dlss_arg = -1, frames = 1, toggle_every = 0, rt_every = 0, style_at[2] = {-1, 0}, wield_arg = -1, fight_frame = -1, sheet_frame = -1, sleep_at = -1, plant_at = -1, fish_at = -1, give_arg = -1, hurt_at[2] = {-1, 0}, chargen_arg = 0, converse_arg = -1, normals_arg = -1, torch_arg = -1, rt_arg = -1;
+    int level_arg = 0, shot_w = 1280, shot_h = 720, dlss_arg = -1, frames = 1, toggle_every = 0, rt_every = 0, wield_arg = -1, fight_frame = -1, sheet_frame = -1, sleep_at = -1, plant_at = -1, fish_at = -1, give_arg = -1, hurt_at[2] = {-1, 0}, chargen_arg = 0, converse_arg = -1, normals_arg = -1, torch_arg = -1, rt_arg = -1;
     int talk_frame = -1; /* --talk, --picks: the checks of the core's conversations */
     char talk_picks[128] = "";
     const char *talk_picks_at = talk_picks;
@@ -931,12 +909,11 @@ int main(int argc, char **argv) {
         else if (starts(a, "--yaw=")) yaw_deg = (float)atof(a + 6);
         else if (starts(a, "--pitch=")) pitch_deg = (float)atof(a + 8);
         else if (starts(a, "--size=")) sscanf(a + 7, "%dx%d", &shot_w, &shot_h);
-        else if (starts(a, "--dlss=")) dlss_arg = atoi(a + 7); /* 0 off, 1 DLSS, 2 DLSS + DLSS 5 */
+        else if (starts(a, "--dlss=")) dlss_arg = atoi(a + 7); /* 0 off, 1 DLSS */
         else if (starts(a, "--frames=")) frames = MAX(1, atoi(a + 9));
         else if (starts(a, "--walk=")) walk_arg = atoi(a + 7);
         else if (starts(a, "--toggle-every=")) toggle_every = atoi(a + 15); /* the ' key's switch, every N frames */
         else if (starts(a, "--rt-every=")) rt_every = atoi(a + 11); /* the ; key's switch, every N frames */
-        else if (starts(a, "--style-at=")) sscanf(a + 11, "%d,%d", &style_at[0], &style_at[1]); /* frame,style: the options' DLSS 5 style switch */
         else if (starts(a, "--fight=")) fight_frame = atoi(a + 8); /* C pressed on frame N */
         else if (starts(a, "--talk=")) talk_frame = atoi(a + 7); /* the checks: talk to the creature faced on frame N */
         else if (starts(a, "--picks=")) snprintf(talk_picks, sizeof talk_picks, "%s", a + 8); /* its answers: 1,2,1 */
@@ -1047,7 +1024,7 @@ int main(int argc, char **argv) {
     }
 
     if (shot) { /* headless: one picture (after --frames= frames of the same view, for DLSS's history) */
-        if (dlss_arg >= 0) s.dlss = dlss_arg >= 1, s.dlss5 = dlss_arg >= 2;
+        if (dlss_arg >= 0) s.dlss = dlss_arg >= 1;
         else s.dlss = 0; /* the checks' pictures are plain unless asked */
         RenderConfig rc = render_config(NULL, shot_w, shot_h, &s);
         if (!render_init(&rc)) return 1;
@@ -1162,7 +1139,6 @@ int main(int argc, char **argv) {
             }
             place_torch(&pl, &s, torch, 0); /* steady (no flicker) for the checks */
             if (toggle_every > 0 && f > 0 && f % toggle_every == 0) logf_("frame %d: %s\n", f, (render_set_dlss(!render_dlss_on()), render_dlss_text()));
-            if (f == style_at[0]) render_set_dlss5_style(style_at[1]), logf_("frame %d: DLSS 5 style %d\n", f, style_at[1]);
             if (f == 0 && wield_arg >= 0) inv_wield(wield_arg);
             if (f == plant_at) game_plant_seed();
             if (f == 0 && give_arg >= 0) for (int g = 0; g < 5; g++) inv_give(give_arg, 40);
@@ -1238,10 +1214,10 @@ int main(int argc, char **argv) {
     g_hwnd = CreateWindowW(L"uo-new", L"Ultima Underworld - uo-new", style | WS_VISIBLE, wx, wy, ww, wh, NULL, NULL, hi, NULL);
     RAWINPUTDEVICE rid = {0x01, 0x02, 0, g_hwnd};
     RegisterRawInputDevices(&rid, 1, sizeof rid);
-    if (dlss_arg >= 0) s.dlss = dlss_arg >= 1, s.dlss5 = dlss_arg >= 2;
+    if (dlss_arg >= 0) s.dlss = dlss_arg >= 1;
     RenderConfig rc = render_config(g_hwnd, w, h, &s);
     if (!render_init(&rc)) {
-        MessageBoxA(g_hwnd, "Could not start Direct3D 12.", "uo-new", MB_OK);
+        MessageBoxA(g_hwnd, "Could not start Vulkan.", "uo-new", MB_OK);
         return 1;
     }
     ui_start(data_dir, w, h);
@@ -1308,25 +1284,13 @@ int main(int argc, char **argv) {
             look.normal_maps = !look.normal_maps;
             logf_("normal maps %s\n", look.normal_maps ? "on" : "off");
         }
-        if (pressed(A_DLSS)) { /* ': DLSS 5 on / off (DLSS stays on); without DLSS 5 on this card, DLSS itself */
-            if (render_dlss5_available()) {
-                bool on = !(render_dlss_on() && render_dlss5_on());
-                if (on) render_set_dlss(true);
-                render_set_dlss5(on);
-                save_int("dlss5", on);
-            } else render_set_dlss(!render_dlss_on()), save_int("dlss", render_dlss_on());
+        if (pressed(A_DLSS)) { /* ': DLSS on / off */
+            render_set_dlss(!render_dlss_on()), save_int("dlss", render_dlss_on());
             logf_("%s\n", render_dlss_text());
             game_message("%s", render_dlss_text());
             show_title();
         }
-        if (pressed(A_STYLE) && render_dlss5_available()) { /* ]: the DLSS 5 style, A -> B -> C -> A (live) */
-            s.dlss5_style = (s.dlss5_style + 1) % 3;
-            render_set_dlss5_style(s.dlss5_style), save_int("dlss5_style", s.dlss5_style);
-            static const char *const SN[3] = {"A - Default", "B - Natural", "C - Cinematic"};
-            logf_("DLSS 5 style %s\n", SN[s.dlss5_style]);
-            game_message("DLSS 5 style: %s", SN[s.dlss5_style]);
-        }
-        if (pressed(A_RAYTRACING)) { /* ;: ray tracing High -> Normal -> Off -> High (Off / on: only with DXR) */
+        if (pressed(A_RAYTRACING)) { /* ;: ray tracing High -> Normal -> Off -> High (Off / on: only on a card with it) */
             int q = !s.raytracing ? 0 : s.rt_high ? 2 : 1;
             q = (q + 2) % 3;
             if (!render_raytracing_available()) q = 0;

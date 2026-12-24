@@ -85,28 +85,13 @@ dlopen.
 
 The Windows builds (tools\portwin32.py, and its `--backend sdl3`) are separate and are not touched.
 
-## 4. The Linux game in the Windows game's folder
+## 4. The Linux game in the player's folder
 
-The Linux game lives in the same folder as the Windows one (dist\UW1). It shares game\, data\, home\, roms\, bin\,
-llm\ and the rest. Nothing is duplicated.
+    python uwr.py build linux                the program, the renderer and Munt (after uwr.py build)
+    python uwr.py release DATE COMMIT        the zip, with the Windows one
 
-    <python> -I tools\portlinux.py          the ELF
-    <python> -I tools\makelinuxdist.py      stages the Linux files in release\linux\
-    <python> -I tools\makedist.py           places them in dist\UW1 with the Windows files
-
-makelinuxdist.py stages these:
-
-| File | What it is |
-|---|---|
-| uw-new | the ELF |
-| uw-new.sh | the start script: game/, home/ and roms/ beside it, the log in home/logs (shown in the terminal too), the program's "may run" mark set again after a copy from a Windows disk |
-| libSDL3.so.0 | Debian 13's SDL3, which needs GLIBC_2.38, so Mint 22 only |
-| bin\libphonon.so | Steam Audio for Linux, where uwsteam.c looks |
-| readme-linux.txt | for the player: what was added, the one apt line, how to start, what works and what does not yet, what to send back |
-
-makedist.py writes every name in lower case. It also renames what is already in dist\UW1 to lower case, once,
-renaming only. It refuses if two names would become one, and refuses entirely while a program from the folder runs.
-The one name kept as it is: libSDL3.so.0, which the dynamic loader matches exactly.
+The zip's files are copied into the player's own game folder, beside UW.EXE. It shares the game's files, the saves and the
+settings (uwr/) with the Windows game. tools/release.py names every file in it; tools/public/uwr.sh starts the game.
 
 Why lower case works on Linux:
 
@@ -133,7 +118,7 @@ The home\ folder is shared with Windows:
   - all nine mt32emu_* functions uwaudio.c loads are exported.
 - **The music:** portlinux.py answers pkg-config "mt32emu" with it, so the runtime's MT-32 music is compiled in, and
   the ELF NEEDS libmt32emu.so.2, found beside it through the RPATH.
-- **One file, two users:** makelinuxdist.py stages libmt32emu.so.2 beside uw-new. The runtime's music uses it, and so
+- **One file, two users:** libmt32emu.so.2 stands beside the program. The runtime's music uses it, and so
   does uwaudio.c's dlopen of our Roland effects (the data's parent folder + "libmt32emu.so.2").
 - **OpenAL:** our effects need libopenal.so.1, Mint's libopenal1 (apt). Without it they are the music card's, as in
   the original.

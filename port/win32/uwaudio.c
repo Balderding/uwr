@@ -44,6 +44,7 @@
 #include <math.h>
 #include <stdarg.h>
 #include "uwaudio.h"
+#include "settings_kinds.h"
 #include "uwsteam.h"
 #include "uweax.h"   /* (2026-12-02: the classic EAX rooms, Reverb style) */
 #include "uwlog.h"   /* (2026-12-03: the sound lines of Ctrl+L's log, uwlog_line) */
@@ -217,7 +218,6 @@ static const struct { const char *preset, *key, *dir[REC_NSETS], *name[REC_NSETS
     {"carpet", "fx_steps_carpet", {"kenney-grass", "", "kenney-snow"}, {"Kenney (grass)", "Kenney (carpet)", "Kenney (snow)"}},   /* (the user, 11-29: straw on a dirt floor sounds like grass; the default) */
 };
 #define REC_NROWS ((int)(sizeof REC_SETS / sizeof REC_SETS[0]))
-#define REC_DFLT(r) ((r) == 5 ? 2 : 1)   /* a row's set when settings.txt has none (uwfront.c SOUND_DIALS 52-57) */
 /* (2026-12-01) fx_soft_creature_steps, the Esc menu's "Small creatures step softly" (on unless written 0): a small,
    light critter's walking step (fxevent.c's small: the rats, whose step is effect 0xE, the Roland's hard tap) is a
    recorded take for its floor from the softest of that floor's sets (work\steps\step_measure.py: crest and attack
@@ -647,6 +647,7 @@ static int read_game_sound(const char *upper, const char *lower, unsigned char *
    the partial reserve, the reverb) and the rendering started; 0 (with the reason logged) leaves the effects to the
    music driver as before */
 static int setting_get(const char *datadir, const char *key, int dflt);
+static int setting_int(const char *datadir, const char *key);
 static int mt_start(const char *datadir)
 {
     static const unsigned char part_chans[9] = {1, 2, 3, 4, 5, 6, 7, 8, 9}, part_rsv[9] = {3, 4, 3, 4, 3, 4, 3, 4, 4},
@@ -710,8 +711,8 @@ static int mt_start(const char *datadir)
            one, its tail muffled and placed as if it were the sound. fx_roland_reverb (the Esc menu's "Roland's own
            reverb"): 0 never, 1 always, 2 as it comes: none while the acoustics are on, the original's without them. */
         const char *ae = getenv("UWPORT_FX_ACOUSTICS"), *re = getenv("UWPORT_FX_ROLAND_REVERB");
-        int rv = re && *re ? atoi(re) : setting_get(datadir, "fx_roland_reverb", 2);
-        int ac = ae && *ae ? atoi(ae) : setting_get(datadir, "fx_acoustics", 2);
+        int rv = re && *re ? atoi(re) : setting_int(datadir, "fx_roland_reverb");
+        int ac = ae && *ae ? atoi(ae) : setting_int(datadir, "fx_acoustics");
         M.dry = rv == 0 || (rv != 1 && ac != 0);
     }
     mt_sysex(0x10, 0, 0x01, M.dry ? dry_reverb : init_reverb, 3);      /* the reverb */
@@ -800,14 +801,14 @@ static int setting_get(const char *datadir, const char *key, int dflt)
    (the loopback's format; NULL none); into attrs (room for 16), returned for alcCreateContext */
 static int *context_attrs(const char *datadir, const int *more, int *attrs)
 {
-    int h = uwaudio_setting(datadir, "fx_hrtf", 1), n = 0;
+    int h = setting_int(datadir, "fx_hrtf"), n = 0;
     /* OpenAL Soft's output limiter, the Esc menu's "Loudness limiter" (fx_limiter, On by
        default; UWPORT_FX_LIMITER=0/1 for the checks). Left to OpenAL it is off on a device that takes float samples, as
        many speakers do (work\soundprobe\alquery.py: limiter 0): the effects at the makeup's 5.2 that add up past
        full scale are then cut flat by Windows at the device, heard as crackle. The limiter turns the whole down for
        the moment instead, and does nothing below full scale. */
     const char *le = getenv("UWPORT_FX_LIMITER");
-    int lim = le && *le ? atoi(le) != 0 : uwaudio_setting(datadir, "fx_limiter", 1) != 0;
+    int lim = le && *le ? atoi(le) != 0 : setting_int(datadir, "fx_limiter") != 0;
     attrs[n++] = ALC_HRTF_SOFT, attrs[n++] = h == 1 ? 1 : h == 0 ? 0 : ALC_DONT_CARE_SOFT;
     attrs[n++] = 0x199A /* ALC_OUTPUT_LIMITER_SOFT */, attrs[n++] = lim;
     /* (2026-11-30, the user: "it needs to default to headset setup") fx_headphones 1 (as it comes): the output asked
@@ -816,7 +817,7 @@ static int *context_attrs(const char *datadir, const int *more, int *attrs)
        turned the HRTF off ("unsupported by the output format") and Steam Audio's sound went out for speakers, with no
        head. 0: the device's own layout, as before. Not for the checks' loopback (its format is the caller's). */
     if (h == 1 && !more && dev && A.alcIsExtensionPresent && A.alcIsExtensionPresent(dev, "ALC_SOFT_output_mode") &&
-        uwaudio_setting(datadir, "fx_headphones", 1) != 0)
+        setting_int(datadir, "fx_headphones") != 0)
         attrs[n++] = 0x19AC /* ALC_OUTPUT_MODE_SOFT */, attrs[n++] = 0x19B2 /* ALC_STEREO_HRTF_SOFT */;
     for (; more && *more && n < 14; more += 2) attrs[n++] = more[0], attrs[n++] = more[1];
     attrs[n] = 0;
@@ -852,6 +853,8 @@ static void hrtf_read(void)
 
 int uwaudio_hrtf(void) { return hrtf_status; }
 const char *uwaudio_hrtf_name(void) { return hrtf_name; }
+/* the same, its default the list's (settings_list.h) */
+static int setting_int(const char *datadir, const char *key) { return setting_get(datadir, key, (int)set_default(key)); }
 static int setting_on(const char *datadir, const char *key) { return setting_get(datadir, key, 0); }
 int uwaudio_setting(const char *datadir, const char *key, int dflt) { return setting_get(datadir, key, dflt); }
 
@@ -952,8 +955,9 @@ static struct {
 } AC;
 
 /* settings.txt's key as a number (the last line with it wins; UWVIEW_SETTINGS over it: setting_text), dflt without one */
-static float setting_float(const char *datadir, const char *key, float dflt)
+static float setting_float(const char *datadir, const char *key)   /* (its default the list's) */
 {
+    float dflt = set_default(key);
     char v[64];
     float val = dflt;
     int got = setting_text(datadir, key, v);
@@ -1728,90 +1732,90 @@ static void ac_step(float dt)
 /* the dials (TU, above) read from settings.txt; the makeup alone when the acoustics are not on */
 static void tune_read(const char *datadir)
 {
-    TU.makeup_stereo = clampf(setting_float(datadir, "fx_makeup_stereo", 215.0f) / 100.0f, 0.1f, 20.0f);
-    TU.makeup_hrtf = clampf(setting_float(datadir, "fx_makeup_hrtf", 520.0f) / 100.0f, 0.1f, 20.0f);
-    TU.hi_level = clampf(setting_float(datadir, "acoustics_echo_level", 10.0f) / 100.0f, 0, 1.0f);
-    TU.decay = clampf(setting_float(datadir, "acoustics_decay", 100.0f) / 100.0f, 0.05f, 10.0f);
-    TU.decay_hf = clampf(setting_float(datadir, "acoustics_decay_hf", 100.0f) / 100.0f, 0.05f, 10.0f);
-    TU.decay_lf = clampf(setting_float(datadir, "acoustics_decay_lf", 100.0f) / 100.0f, 0.05f, 10.0f);
-    TU.refl_delay = clampf(setting_float(datadir, "acoustics_refl_delay", 100.0f) / 100.0f, 0, 10.0f);
-    TU.late_delay = clampf(setting_float(datadir, "acoustics_late_delay", 100.0f) / 100.0f, 0, 10.0f);
-    TU.reverb_gain = clampf(setting_float(datadir, "acoustics_reverb_gain", 32.0f) / 100.0f, 0, 1.0f);
-    TU.reverb_tc = clampf(setting_float(datadir, "acoustics_ease_ms", 170.0f) / 1000.0f, 0, 5.0f);
-    TU.filter_tc = clampf(setting_float(datadir, "acoustics_filter_ms", 300.0f) / 1000.0f, 0, 5.0f);
-    TU.bounces = (int)clampf(setting_float(datadir, "acoustics_bounces", 0), 0, 64.0f);
-    TU.ahead = (int)clampf(setting_float(datadir, "acoustics_echo_ahead", 4.0f), 2.0f, 6.0f);
-    TU.direct = setting_float(datadir, "acoustics_echo_direct", 1.0f) != 0;
-    TU.sdirect = setting_float(datadir, "acoustics_steam_direct", 1.0f) != 0;
-    TU.socc = setting_float(datadir, "acoustics_steam_occlusion", 1.0f) != 0;
-    TU.dlevel = clampf(setting_float(datadir, "acoustics_direct_level", 80.0f) / 100.0f, 0, 2.0f);
-    TU.src_m = clampf(setting_float(datadir, "acoustics_source_cm", 5.0f) / 100.0f, 0.05f, 3.0f);
+    TU.makeup_stereo = clampf(setting_float(datadir, "fx_makeup_stereo") / 100.0f, 0.1f, 20.0f);
+    TU.makeup_hrtf = clampf(setting_float(datadir, "fx_makeup_hrtf") / 100.0f, 0.1f, 20.0f);
+    TU.hi_level = clampf(setting_float(datadir, "acoustics_echo_level") / 100.0f, 0, 1.0f);
+    TU.decay = clampf(setting_float(datadir, "acoustics_decay") / 100.0f, 0.05f, 10.0f);
+    TU.decay_hf = clampf(setting_float(datadir, "acoustics_decay_hf") / 100.0f, 0.05f, 10.0f);
+    TU.decay_lf = clampf(setting_float(datadir, "acoustics_decay_lf") / 100.0f, 0.05f, 10.0f);
+    TU.refl_delay = clampf(setting_float(datadir, "acoustics_refl_delay") / 100.0f, 0, 10.0f);
+    TU.late_delay = clampf(setting_float(datadir, "acoustics_late_delay") / 100.0f, 0, 10.0f);
+    TU.reverb_gain = clampf(setting_float(datadir, "acoustics_reverb_gain") / 100.0f, 0, 1.0f);
+    TU.reverb_tc = clampf(setting_float(datadir, "acoustics_ease_ms") / 1000.0f, 0, 5.0f);
+    TU.filter_tc = clampf(setting_float(datadir, "acoustics_filter_ms") / 1000.0f, 0, 5.0f);
+    TU.bounces = (int)clampf(setting_float(datadir, "acoustics_bounces"), 0, 64.0f);
+    TU.ahead = (int)clampf(setting_float(datadir, "acoustics_echo_ahead"), 2.0f, 6.0f);
+    TU.direct = setting_float(datadir, "acoustics_echo_direct") != 0;
+    TU.sdirect = setting_float(datadir, "acoustics_steam_direct") != 0;
+    TU.socc = setting_float(datadir, "acoustics_steam_occlusion") != 0;
+    TU.dlevel = clampf(setting_float(datadir, "acoustics_direct_level") / 100.0f, 0, 2.0f);
+    TU.src_m = clampf(setting_float(datadir, "acoustics_source_cm") / 100.0f, 0.05f, 3.0f);
     uwst_direct_level(TU.dlevel);
-    TU.spath = setting_float(datadir, "acoustics_steam_pathing", 1.0f) != 0;
-    TU.plevel = clampf(setting_float(datadir, "acoustics_path_level", 100.0f) / 100.0f, 0, 4.0f);
+    TU.spath = setting_float(datadir, "acoustics_steam_pathing") != 0;
+    TU.plevel = clampf(setting_float(datadir, "acoustics_path_level") / 100.0f, 0, 4.0f);
     uwst_pathing(TU.spath, TU.plevel);
-    uwst_path_walls(setting_float(datadir, "acoustics_path_walls", 1.0f) != 0);   /* (2026-11-29, the user: creatures behind walls heard too clearly) */
+    uwst_path_walls(setting_float(datadir, "acoustics_path_walls") != 0);   /* (2026-11-29, the user: creatures behind walls heard too clearly) */
     {   /* (2026-11-29, the user: every sound muffled the same way, its echo too: work\steps\RESEARCH-occlusion.md) */
-        int solid = setting_float(datadir, "acoustics_solid_walls", 1.0f) != 0;   /* rock with no way round: silent */
+        int solid = setting_float(datadir, "acoustics_solid_walls") != 0;   /* rock with no way round: silent */
         uwac_solid(solid), uwst_solid(solid);
-        uwst_echo_muffled(setting_float(datadir, "acoustics_echo_muffled", 1.0f) != 0);   /* an echo fed its sound as muffled */
-        uwac_door_muffle(clampf(setting_float(datadir, "acoustics_shut_door_db", 46.0f), 0, 80.0f),   /* dB down, a solid door */
-                         clampf(setting_float(datadir, "acoustics_open_door_db", 8.0f), 0, 30.0f));
+        uwst_echo_muffled(setting_float(datadir, "acoustics_echo_muffled") != 0);   /* an echo fed its sound as muffled */
+        uwac_door_muffle(clampf(setting_float(datadir, "acoustics_shut_door_db"), 0, 80.0f),   /* dB down, a solid door */
+                         clampf(setting_float(datadir, "acoustics_open_door_db"), 0, 30.0f));
         {   /* (2026-11-30, the user: "We should be using rays to tell the game how much of the sound is actually getting
                there not a blanket db reduction") How sound gets through: 1 Rays, 0 Set levels (the rows above and below) */
-            int rays = setting_float(datadir, "acoustics_rays", 1.0f) != 0;
+            int rays = setting_float(datadir, "acoustics_rays") != 0;
             uwac_rays(rays), uwst_rays(rays);
             /* (2026-11-30 evening) round a corner: from the opening, its echoes stronger (uwsteam.c uwst_corner) */
-            AC.corner_mode = (int)clampf(setting_float(datadir, "acoustics_corner_opening", 2.0f), 0, 2.0f);
-            uwst_corner(AC.corner_mode != 0, setting_float(datadir, "acoustics_corner_echo", 1.0f) != 0);   /* (On as it comes: the user's 11-30 "too dry"; Off their choice) */
-            uwst_no_way(setting_float(datadir, "acoustics_no_way", 1.0f) != 0);   /* (row "Silent with no way") */
-            uwac_corner_taut(setting_float(datadir, "acoustics_corner_taut", 1.0f) != 0);   /* (the bend by the edge) */
+            AC.corner_mode = (int)clampf(setting_float(datadir, "acoustics_corner_opening"), 0, 2.0f);
+            uwst_corner(AC.corner_mode != 0, setting_float(datadir, "acoustics_corner_echo") != 0);   /* (On as it comes: the user's 11-30 "too dry"; Off their choice) */
+            uwst_no_way(setting_float(datadir, "acoustics_no_way") != 0);   /* (row "Silent with no way") */
+            uwac_corner_taut(setting_float(datadir, "acoustics_corner_taut") != 0);   /* (the bend by the edge) */
             /* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md: ac_path) */
-            AC.door_gap = setting_float(datadir, "acoustics_door_gap", 1.0f) != 0;
-            AC.gap_level = (int)clampf(setting_float(datadir, "acoustics_door_gap_level", 0), 0, 2.0f);
-            AC.door_way = setting_float(datadir, "acoustics_door_way", 1.0f) != 0;
-            AC.bend_each = setting_float(datadir, "acoustics_bend_each", 1) != 0;   /* (On since 2026-12-01: the user, everything on) */
-            AC.soft_edge = setting_float(datadir, "acoustics_soft_edge", 1.0f) != 0;   /* (step 4.D(a)) */
-            AC.reach_fade = setting_float(datadir, "acoustics_reach_fade", 1.0f) != 0;   /* (step 4.D(b)) */
-            AC.path_delay = setting_float(datadir, "acoustics_path_delay", 1.0f) != 0;   /* (step 5) */
-            echo_fit = setting_float(datadir, "acoustics_echo_fit", 1.0f) != 0;   /* (2026-12-01: Echoes fit the machine) */
+            AC.door_gap = setting_float(datadir, "acoustics_door_gap") != 0;
+            AC.gap_level = (int)clampf(setting_float(datadir, "acoustics_door_gap_level"), 0, 2.0f);
+            AC.door_way = setting_float(datadir, "acoustics_door_way") != 0;
+            AC.bend_each = setting_float(datadir, "acoustics_bend_each") != 0;   /* (On since 2026-12-01: the user, everything on) */
+            AC.soft_edge = setting_float(datadir, "acoustics_soft_edge") != 0;   /* (step 4.D(a)) */
+            AC.reach_fade = setting_float(datadir, "acoustics_reach_fade") != 0;   /* (step 4.D(b)) */
+            AC.path_delay = setting_float(datadir, "acoustics_path_delay") != 0;   /* (step 5) */
+            echo_fit = setting_float(datadir, "acoustics_echo_fit") != 0;   /* (2026-12-01: Echoes fit the machine) */
             if (!echo_fit) uwst_echo_cap(0);
-            uwst_echo_delay(setting_float(datadir, "acoustics_echo_delay", 1.0f) != 0);   /* (2026-12-01: Echoes wait for the sound) */
+            uwst_echo_delay(setting_float(datadir, "acoustics_echo_delay") != 0);   /* (2026-12-01: Echoes wait for the sound) */
         }
         {   /* (2026-11-30, the user: plank doors let more through, a portcullis little; 0: as a solid door) */
             static float was_p = -1, was_b = -1;
-            float pd = clampf(setting_float(datadir, "acoustics_plank_door_db", 11.0f), 0, 80.0f);
-            float bd = clampf(setting_float(datadir, "acoustics_bars_db", 3.0f), 0, 40.0f);
+            float pd = clampf(setting_float(datadir, "acoustics_plank_door_db"), 0, 80.0f);
+            float bd = clampf(setting_float(datadir, "acoustics_bars_db"), 0, 40.0f);
             uwac_door_kinds(pd, bd);
             if ((was_p >= 0 && ((pd > 0) != (was_p > 0) || (bd > 0) != (was_b > 0)))) uwst_door_kinds();   /* (the leaves in or out) */
             was_p = pd, was_b = bd;
         }
     }
     {   /* acoustics_door_frames 1: a door's frame stands in both ray codes (its opening half a tile wide, 13/16 high) */
-        int fr = setting_float(datadir, "acoustics_door_frames", 1.0f) != 0;
+        int fr = setting_float(datadir, "acoustics_door_frames") != 0;
         uwac_frames(fr), uwst_frames(fr);
-        fr = setting_float(datadir, "acoustics_things", 1.0f) != 0;   /* the furniture and pillars stand for the sound */
+        fr = setting_float(datadir, "acoustics_things") != 0;   /* the furniture and pillars stand for the sound */
         uwac_things_on(fr), uwst_things_on(fr);
     }
-    uwac_tune((int)setting_float(datadir, "acoustics_room_rays", 112.0f), (int)setting_float(datadir, "acoustics_room_legs", 8.0f),
-              setting_float(datadir, "acoustics_room_reach", 10.0f), setting_float(datadir, "acoustics_way_reach", 10.0f));
-    uwst_ear(setting_float(datadir, "acoustics_echo_first", 1.0f) != 0);
+    uwac_tune((int)setting_float(datadir, "acoustics_room_rays"), (int)setting_float(datadir, "acoustics_room_legs"),
+              setting_float(datadir, "acoustics_room_reach"), setting_float(datadir, "acoustics_way_reach"));
+    uwst_ear(setting_float(datadir, "acoustics_echo_first") != 0);
     {   /* (2026-11-19, the sound review) */
-        echo_user = (int)clampf(setting_float(datadir, "acoustics_echo_voices", 20.0f), 1.0f, (float)UWST_ECHOES);
+        echo_user = (int)clampf(setting_float(datadir, "acoustics_echo_voices"), 1.0f, (float)UWST_ECHOES);
         uwst_echo_voices(echo_user);
-        TU.surround = setting_float(datadir, "acoustics_surround", 1.0f) != 0;
-        uwst_direct_thread(setting_float(datadir, "acoustics_direct_thread", 1.0f) != 0);
-        uwst_speakers(setting_float(datadir, "acoustics_steam_speakers", 1.0f) != 0);
+        TU.surround = setting_float(datadir, "acoustics_surround") != 0;
+        uwst_direct_thread(setting_float(datadir, "acoustics_direct_thread") != 0);
+        uwst_speakers(setting_float(datadir, "acoustics_steam_speakers") != 0);
         uwst_speaker_level(TU.makeup_stereo > 0 ? TU.makeup_hrtf / TU.makeup_stereo : 1.0f);   /* (the same loudness as on headphones) */
-        uwst_scatter_by_mat(setting_float(datadir, "acoustics_scatter_by_mat", 1.0f) != 0);
-        uwst_order((int)setting_float(datadir, "acoustics_echo_order", 2.0f));
-        uwst_echo_threads(setting_float(datadir, "acoustics_echo_threads", 1.0f) != 0);   /* (2026-12-01: Echoes on more cores; at Steam Audio's start) */
+        uwst_scatter_by_mat(setting_float(datadir, "acoustics_scatter_by_mat") != 0);
+        uwst_order((int)setting_float(datadir, "acoustics_echo_order"));
+        uwst_echo_threads(setting_float(datadir, "acoustics_echo_threads") != 0);   /* (2026-12-01: Echoes on more cores; at Steam Audio's start) */
         {
             static char names[32][96];
             char p[800] = "";
             /* (2026-11-29) unless written: the second head, 2 (since 2026-12-01: KU100 head (SADIE II); the first is
                KEMAR, uwaudio_heads' order); fewer files: none (Steam Audio's own) */
-            int h = (int)setting_float(datadir, "acoustics_head", 2), n = uwaudio_heads(datadir, names, 32);
+            int h = (int)setting_float(datadir, "acoustics_head"), n = uwaudio_heads(datadir, names, 32);
             if (h >= 1 && h <= n) snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[h - 1]);
             uwst_head(p);
             p[0] = 0;   /* the feet's head (uwnear.c, Head for your feet): the KEMAR file, whatever its spelling */
@@ -1819,27 +1823,27 @@ static void tune_read(const char *datadir)
                 if ((names[i][0] == 'K' || names[i][0] == 'k') && (names[i][1] == 'E' || names[i][1] == 'e') && (names[i][2] == 'M' || names[i][2] == 'm'))
                     snprintf(p, sizeof p, "%s" UWOS_SEP "hrtf" UWOS_SEP "%s", datadir, names[i]);
             uwnear_feet_path(p);
-            uwnear_set(setting_float(datadir, "fx_close_louder", 0.0f) != 0, (int)clampf(setting_float(datadir, "fx_close_by", 3.0f), 0, 9.0f),
-                       setting_float(datadir, "fx_feet_head", 1.0f) != 0, setting_float(datadir, "fx_feet_lower", 1.0f) != 0);
+            uwnear_set(setting_float(datadir, "fx_close_louder") != 0, (int)clampf(setting_float(datadir, "fx_close_by"), 0, 9.0f),
+                       setting_float(datadir, "fx_feet_head") != 0, setting_float(datadir, "fx_feet_lower") != 0);
         }
     }
-    uwst_scatter(clampf(setting_float(datadir, "acoustics_scatter", 80.0f) / 100.0f, 0, 1.0f));
-    uwst_length(clampf(setting_float(datadir, "acoustics_echo_ms", 1500.0f) / 1000.0f, 0.25f, 6.0f));
+    uwst_scatter(clampf(setting_float(datadir, "acoustics_scatter") / 100.0f, 0, 1.0f));
+    uwst_length(clampf(setting_float(datadir, "acoustics_echo_ms") / 1000.0f, 0.25f, 6.0f));
 }
 /* every acoustics setting read again (the dials, the reverb's level, the muffling, the tile's size, the detour,
    Acoustics High's rays) and handed to uwacoustic.c and uwsteam.c */
 static void ac_settings(const char *datadir)
 {
     tune_read(datadir);
-    AC.wet = clampf(setting_float(datadir, "acoustics_wet", 80.0f) / 100.0f, 0, 2.0f);
-    AC.occl = clampf(setting_float(datadir, "acoustics_occlusion", 100.0f) / 100.0f, 0, 1.0f);
-    AC.tile_m = clampf(setting_float(datadir, "acoustics_tile_m", 2.4f), 0.5f, 10.0f);
-    AC.detour = setting_float(datadir, "acoustics_detour", 1.0f) != 0;
+    AC.wet = clampf(setting_float(datadir, "acoustics_wet") / 100.0f, 0, 2.0f);
+    AC.occl = clampf(setting_float(datadir, "acoustics_occlusion") / 100.0f, 0, 1.0f);
+    AC.tile_m = clampf(setting_float(datadir, "acoustics_tile_m"), 0.5f, 10.0f);
+    AC.detour = setting_float(datadir, "acoustics_detour") != 0;
     {   /* (2026-12-02) EAX reverb on High, Reverb style */
         int was = AC.style;
-        AC.eax_level = (int)clampf(setting_float(datadir, "acoustics_eax_high", 100.0f)   /* (2026-12-04, the user: "make eax default") */, 0, 200.0f);
-        AC.style = setting_float(datadir, "acoustics_reverb_style", 1.0f) != 0;   /* (2026-12-04: Classic EAX rooms by default) */
-        AC.shape = setting_float(datadir, "acoustics_eax_shape", 1.0f) != 0;
+        AC.eax_level = (int)clampf(setting_float(datadir, "acoustics_eax_high")   /* (2026-12-04, the user: "make eax default") */, 0, 200.0f);
+        AC.style = setting_float(datadir, "acoustics_reverb_style") != 0;   /* (2026-12-04: Classic EAX rooms by default) */
+        AC.shape = setting_float(datadir, "acoustics_eax_shape") != 0;
         if (was == 1 && AC.style == 0 && AC.on) ac_reverb_defaults();
         if (AC.style == 0) AC.preset = AC.cand = -1, AC.cand_t = 0;
     }
@@ -1847,16 +1851,16 @@ static void ac_settings(const char *datadir)
     uwst_direct_mode(TU.sdirect, TU.socc && AC.occl > 0, TU.src_m, 16, 8);   /* (Muffling by walls Off: none of Steam Audio's either) */
     {   /* Acoustics High's rays and bounces a run (acoustics_quality 0-3; 1 as it was) */
         static const int RAYS[4] = {1024, 2048, 4096, 8192}, BOUNCES[4] = {8, 16, 32, 64};
-        int q = (int)clampf(setting_float(datadir, "acoustics_quality", 2.0f), 0, 3.0f);
+        int q = (int)clampf(setting_float(datadir, "acoustics_quality"), 0, 3.0f);
         uwst_quality(RAYS[q], TU.bounces > 0 ? TU.bounces : BOUNCES[q]);
-        uwst_fast_rays(setting_float(datadir, "acoustics_embree", 1.0f) != 0);   /* (the Fast echo rays row) */
+        uwst_fast_rays(setting_float(datadir, "acoustics_embree") != 0);   /* (the Fast echo rays row) */
     }
 }
 /* after the sources are made: the slot, the reverb, the filters, the sends; 0 and one log line when it is not to be */
 static int ac_start(const char *datadir)
 {
     const char *e = getenv("UWPORT_FX_ACOUSTICS");   /* 0 / 1 (the checks): whatever the settings say */
-    int want = e && *e ? atoi(e) : (int)setting_float(datadir, "fx_acoustics", 2);   /* 1 On, 2 High (Steam Audio's reflections) */
+    int want = e && *e ? atoi(e) : (int)setting_float(datadir, "fx_acoustics");   /* 1 On, 2 High (Steam Audio's reflections) */
     int err;
     AC.on = AC.have_room = 0, AC.acc = 0;
     AC.preset = AC.cand = -1, AC.cand_t = 0, AC.hflim = AC.hflim_set = 1;   /* (a fresh effect: no classic preset yet) */
@@ -1874,7 +1878,7 @@ static int ac_start(const char *datadir)
         return 0;
     }
 #undef GET
-    uwacmat_earlier(setting_float(datadir, "acoustics_materials", 0) == 1);   /* (2026-11-19: the Material table row) */
+    uwacmat_earlier(setting_float(datadir, "acoustics_materials") == 1);   /* (2026-11-19: the Material table row) */
     uwacmat_write_default(datadir);                  /* data\acoustics.txt: the table we ship, when there is none yet */
     if (!uwacmat_load(datadir) && !uwacmat_load_default()) {
         RLOG_W("audio", "acoustics off (no materials: data\\acoustics.txt)");
@@ -1940,25 +1944,25 @@ void uwaudio_tune(const char *datadir)
 {
     if (on) {   /* (the positional sound's own rows: no acoustics needed) */
         const char *fe = getenv("UWPORT_FX_FEET");
-        footsteps = setting_get(datadir, "fx_footsteps", 1) != 0;
-        if (!fe || !*fe) feet_spread = clampf(setting_float(datadir, "fx_feet_spread", 0.0f) / 100.0f, 0, 8.0f);
-        hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
-        hear_curve = setting_get(datadir, "fx_hear_curve", 2);   /* (0 Original, 1 Real, 2 Physics; Physics the default since
+        footsteps = setting_int(datadir, "fx_footsteps") != 0;
+        if (!fe || !*fe) feet_spread = clampf(setting_float(datadir, "fx_feet_spread") / 100.0f, 0, 8.0f);
+        hear_range = (int)clampf(setting_float(datadir, "fx_hear_range"), 6.0f, 32.0f);
+        hear_curve = setting_int(datadir, "fx_hear_curve");   /* (0 Original, 1 Real, 2 Physics; Physics the default since
                                                                      2026-12-03, the user: "lets use physics") */
         if (hear_curve < 0 || hear_curve > 2) hear_curve = 1;
-        step_vol = clampf(setting_float(datadir, "fx_step_volume", 50.0f) / 100.0f, 0, 2.0f);
-        step_echo = clampf(setting_float(datadir, "fx_step_echo", 40.0f) / 100.0f, 0, 2.0f);
-        step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
-        own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume", 60.0f) / 100.0f, 0, 2.0f);
-        feet_below = setting_get(datadir, "fx_feet_below", 1) != 0;
-        soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
-        rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
-        soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
-        soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
-        heights_on = setting_get(datadir, "fx_sound_heights", 1) != 0;   /* (2026-12-03: Sound heights) */
-        size_on = setting_get(datadir, "fx_creature_size", 1) != 0;   /* (2026-12-03: Creature size loudness) */
-        snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
-        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
+        step_vol = clampf(setting_float(datadir, "fx_step_volume") / 100.0f, 0, 2.0f);
+        step_echo = clampf(setting_float(datadir, "fx_step_echo") / 100.0f, 0, 2.0f);
+        step_plain = setting_int(datadir, "fx_step_plain") != 0;
+        own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume") / 100.0f, 0, 2.0f);
+        feet_below = setting_int(datadir, "fx_feet_below") != 0;
+        soft_echo = setting_int(datadir, "fx_soft_floor_echo") != 0;
+        rec_on = setting_int(datadir, "fx_step_recorded") != 0;
+        soft_on = setting_int(datadir, "fx_soft_creature_steps") != 0;
+        soft_same = setting_int(datadir, "fx_soft_same_set") != 0;
+        heights_on = setting_int(datadir, "fx_sound_heights") != 0;   /* (2026-12-03: Sound heights) */
+        size_on = setting_int(datadir, "fx_creature_size") != 0;   /* (2026-12-03: Creature size loudness) */
+        snd_log_row = setting_int(datadir, "fx_sound_log") != 0;   /* (2026-12-03: Sound lines in the AI log) */
+        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_int(datadir, REC_SETS[r].key);
         for (int i = 0; i < NSRC; i++) A.alSourcef(src[i], AL_MAX_DISTANCE, (float)hear_range);
         if (!AC.on) tune_read(datadir);
     }
@@ -1968,7 +1972,7 @@ void uwaudio_tune(const char *datadir)
     if (HI.on) {
         /* the longest ring is the response's size, taken when Steam Audio starts: started again when the row changed
            (the level's tiles are kept there; the sounds ringing lose their echoes) */
-        float want = clampf(setting_float(datadir, "acoustics_echo_ms", 1500.0f) / 1000.0f, 0.25f, 6.0f);
+        float want = clampf(setting_float(datadir, "acoustics_echo_ms") / 1000.0f, 0.25f, 6.0f);
         int again = uwst_length(want);
         if (again || uwst_restart_wanted()) hi_stop(), hi_start();   /* (2026-11-19: the echoes' order, the head) */
     }
@@ -2092,26 +2096,26 @@ static int start(const char *datadir)
         snprintf(ap, sizeof ap, "%s" UWOS_SEP "acoustics.txt", datadir ? datadir : ".");
         if (GetFileAttributesA(ap) == INVALID_FILE_ATTRIBUTES || !uwacmat_load(datadir)) uwacmat_load_default();
         uwac_materials();
-        footsteps = fe && *fe ? atoi(fe) != 0 : setting_get(datadir, "fx_footsteps", 1) != 0;
+        footsteps = fe && *fe ? atoi(fe) != 0 : setting_int(datadir, "fx_footsteps") != 0;
         fe = getenv("UWPORT_FX_FEET");   /* percent of the game's own pan */
-        feet_spread = clampf((fe && *fe ? (float)atof(fe) : setting_float(datadir, "fx_feet_spread", 0.0f)) / 100.0f, 0, 8.0f);
-        hear_range = (int)clampf(setting_float(datadir, "fx_hear_range", 6.0f), 6.0f, 32.0f);
-        hear_curve = setting_get(datadir, "fx_hear_curve", 2);   /* (0 Original, 1 Real, 2 Physics; Physics the default since
+        feet_spread = clampf((fe && *fe ? (float)atof(fe) : setting_float(datadir, "fx_feet_spread")) / 100.0f, 0, 8.0f);
+        hear_range = (int)clampf(setting_float(datadir, "fx_hear_range"), 6.0f, 32.0f);
+        hear_curve = setting_int(datadir, "fx_hear_curve");   /* (0 Original, 1 Real, 2 Physics; Physics the default since
                                                                      2026-12-03, the user: "lets use physics") */
         if (hear_curve < 0 || hear_curve > 2) hear_curve = 1;
-        step_vol = clampf(setting_float(datadir, "fx_step_volume", 50.0f) / 100.0f, 0, 2.0f);
-        step_echo = clampf(setting_float(datadir, "fx_step_echo", 40.0f) / 100.0f, 0, 2.0f);
-        step_plain = setting_get(datadir, "fx_step_plain", 0) != 0;
-        own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume", 60.0f) / 100.0f, 0, 2.0f);
-        feet_below = setting_get(datadir, "fx_feet_below", 1) != 0;
-        soft_echo = setting_get(datadir, "fx_soft_floor_echo", 1) != 0;
-        rec_on = setting_get(datadir, "fx_step_recorded", 1) != 0;
-        soft_on = setting_get(datadir, "fx_soft_creature_steps", 1) != 0;
-        soft_same = setting_get(datadir, "fx_soft_same_set", 1) != 0;
-        heights_on = setting_get(datadir, "fx_sound_heights", 1) != 0;   /* (2026-12-03: Sound heights) */
-        size_on = setting_get(datadir, "fx_creature_size", 1) != 0;   /* (2026-12-03: Creature size loudness) */
-        snd_log_row = setting_get(datadir, "fx_sound_log", 1) != 0;   /* (2026-12-03: Sound lines in the AI log) */
-        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_get(datadir, REC_SETS[r].key, REC_DFLT(r));
+        step_vol = clampf(setting_float(datadir, "fx_step_volume") / 100.0f, 0, 2.0f);
+        step_echo = clampf(setting_float(datadir, "fx_step_echo") / 100.0f, 0, 2.0f);
+        step_plain = setting_int(datadir, "fx_step_plain") != 0;
+        own_step_vol = clampf(setting_float(datadir, "fx_own_step_volume") / 100.0f, 0, 2.0f);
+        feet_below = setting_int(datadir, "fx_feet_below") != 0;
+        soft_echo = setting_int(datadir, "fx_soft_floor_echo") != 0;
+        rec_on = setting_int(datadir, "fx_step_recorded") != 0;
+        soft_on = setting_int(datadir, "fx_soft_creature_steps") != 0;
+        soft_same = setting_int(datadir, "fx_soft_same_set") != 0;
+        heights_on = setting_int(datadir, "fx_sound_heights") != 0;   /* (2026-12-03: Sound heights) */
+        size_on = setting_int(datadir, "fx_creature_size") != 0;   /* (2026-12-03: Creature size loudness) */
+        snd_log_row = setting_int(datadir, "fx_sound_log") != 0;   /* (2026-12-03: Sound lines in the AI log) */
+        for (int r = 0; r < REC_NROWS; r++) rec_choice[r] = setting_int(datadir, REC_SETS[r].key);
     }
     tune_read(datadir);
     A.alListenerf(AL_GAIN, listener_gain());   /* (again by hrtf_read, once the device says whether HRTF is on) */
@@ -2175,7 +2179,7 @@ static void stop_all(void)
 int uwaudio_init(const char *bindir, const char *datadir)
 {
     if (on) return 1;
-    if (!setting_get(datadir, "fx_audio", 1)) return 0;   /* (on unless written 0, since 2026-12-01) */
+    if (!setting_int(datadir, "fx_audio")) return 0;   /* (on unless written 0, since 2026-12-01) */
     if (!A.dll && !load_dll(bindir)) {
         fprintf(stderr, "fx: audio off (no soft_oal.dll)\n");
         return 0;

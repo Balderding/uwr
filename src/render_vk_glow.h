@@ -1,6 +1,6 @@
 /* render_vk_glow.h: the glow round what is bright (2026-12-23, the Esc menu's Glow row), the Vulkan renderer's; render_vk.c
  * includes it. Two small passes (shaders\bloom.hlsl) at an eighth of the output's size: the shown picture's bright part,
- * then its blur, which present.hlsl lays over the picture (binding 21). render.c has the same passes for D3D12. */
+ * then its blur, which present.hlsl lays over the picture (binding 21). */
 #include "bloom_down_spv.h"
 #include "bloom_blur_spv.h"
 static struct {

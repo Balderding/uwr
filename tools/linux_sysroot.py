@@ -25,7 +25,7 @@ KEYS = ['https://ftp-master.debian.org/keys/archive-key-13.asc', 'https://ftp-ma
 # not in trixie's main: the Linux build has no MT-32 for now)
 PACKAGES = ['libc6', 'libc6-dev', 'linux-libc-dev', 'libgcc-s1', 'libgcc-14-dev', 'libstdc++6', 'libstdc++-14-dev',
             'libsdl3-0', 'libsdl3-dev',
-            'libsndio7.0']   # (SDL3 NEEDS libsndio.so.7, which a stock Mint 22 lacks: shipped beside it, makelinuxdist.py)
+            'libsndio7.0']   # (SDL3 NEEDS libsndio.so.7, which a stock Mint 22 lacks: shipped beside it, release.py)
 
 ROOT = sys.argv[1] if len(sys.argv) > 1 else TOOLS + r'\linux-sysroot'
 DEBS = os.path.join(ROOT, 'debs')

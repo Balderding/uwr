@@ -16,7 +16,7 @@ close the game's rules are to the 1992 original.
 
 ## What is in it
 
-- **Picture.** Our own renderer, Vulkan by default (Direct3D 12 as the fallback on Windows); 1080p and up with DLSS /
+- **Picture.** Our own renderer, on Vulkan; 1080p and up with DLSS /
   DLAA, HDR on Windows; hardware ray tracing (shadows, bounced light, objects and creatures cast shadows); normal
   maps, joint shadows and relief shadows; upscaled textures at 256 and 512 pixels; water waves and caustics,
   particles, decals; the game's own 3D models (doors, portcullises, benches, the shrine's ankh) decoded from
@@ -63,7 +63,6 @@ close the game's rules are to the 1992 original.
 - **A trained language model for creatures.** We fine-tuned LFM2.5-350M into a creature decider (94.5% agreement on
   unseen questions), then set it aside: it only imitated a rulebook we had written, and code follows that rulebook
   exactly. The story is in [tools/finetune/README.md](../tools/finetune/README.md).
-- **DLSS 5.** In the Direct3D 12 renderer only, off by default, not carried on.
 - **Fog and smoke.** A full day's work ([FOG.md](FOG.md)), not in the downloads yet.
 - **Upscaled textures.** Built, not yet in the downloads.
 - **Drawn weapon swings.** Tried and dropped; the original's art stays.

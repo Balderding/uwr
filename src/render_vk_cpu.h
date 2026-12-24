@@ -1,12 +1,7 @@
-/* render_vk_cpu.h: render.c's CPU side, COPIED for the Vulkan renderer (render_vk.c includes it; nothing else does).
- * MADE BY tools\render_vk_cpu.py FROM render.c: do not edit it here. render.c is not to be changed while D3D12 is the
- * default (the Vulkan plan's "beside, not instead"), so what both renderers must work out the same way is copied word
- * for word: the effects' state, the water's rings and the held time; the constants and a light as the shaders take
- * them; the flame (render_flame); the matrices; the view's rectangle, the shade scale, full bright; the black body and
- * its adaptation (render_blackbody); the torch's colour, the lens, the tint, the debug view.
- * The one change: GetTickCount64 is rv_ticks. tools\buildview.cmd checks this file against render.c at every build
- * (render_vk_cpu.py --check): when render.c changes in these parts, run the tool and read the difference. */
-static const RenderFxPasses *g_fxp;
+/* render_vk_cpu.h: the renderer's CPU side (render_vk.c includes it; nothing else does but tools\vklayout.py's check):
+ * the effects' state, the water's rings and the held time; the constants and a light as the shaders take them; the
+ * flame (render_flame); the matrices; the view's rectangle, the shade scale, full bright; the black body and its
+ * adaptation (render_blackbody); the torch's colour, the lens, the tint, the debug view. */
 static struct { int particles, decals, water, fog; } g_fx;   /* render_set_fx: all off unless the settings say */
 void render_set_fx(int particles, int decals, int water, int fog) { g_fx.particles = particles, g_fx.decals = decals, g_fx.water = water, g_fx.fog = fog; }
 static bool g_rp_ok, g_rd_ok;   /* the particles' and the decals' passes started */
@@ -28,8 +23,8 @@ static double g_hold_now;
 static u32 g_hold_frame;
 void render_hold_time(bool on) {
     if (on && !g_hold) g_hold_secs = (float)(rv_ticks() % 100000000ull) / 1000.0f, g_hold_now = (double)rv_ticks() / 1000.0;
-    if (on && !g_hold) {   /* UWVIEW_HOLD_SECS=N (the checks only: tools\vkcompare.py): the held time is N seconds, not
-                              the clock's, so that two runs (D3D12 and Vulkan) hold the same flames and water */
+    if (on && !g_hold) {   /* UWVIEW_HOLD_SECS=N (the checks only): the held time is N seconds, not
+                              the clock's, so that two runs hold the same flames and water */
         static int got;
         static float fixed = -1;
         if (!got) { const char *e = getenv("UWVIEW_HOLD_SECS"); got = 1; if (e && *e) fixed = (float)atof(e); }
@@ -51,10 +46,11 @@ typedef struct {
     float ripple[16][4];/* the splashes' rings: x, z, age (s), strength */
     float texres[4];    /* the walls' and floors' high-res copy: x its scale (0: off) */
     float hdr[4];       /* HDR output: x on, y paper white / 80 (scRGB's 1.0 is 80 nits), z peak / paper white */
-    float panel[4];     /* our panel on the GPU (Vulkan's present.hlsl): x on, y its scale, z, w its size (D3D12: 0) */
+    float panel[4];     /* our panel on the GPU (present.hlsl): x on, y its scale, z, w its size */
     float gfx[4];       /* the glow, wet stone, path tracing's bounces, contact shadows */
     float gfx2[4];      /* the heat shimmer, how many heat sources, the time (s) */
     float heat[16][4];  /* what is hot: position, radius (tiles) */
+    float gfx3[4];      /* the textures' smoothing, things in reflections, steady shadows, fine noise */
 } Constants;
 
 /* a light as the shaders take it (common.hlsli GLight) */
@@ -199,6 +195,7 @@ static void gfx_constants(Constants *c, const Look *look, float secs) {
     c->gfx[0] = look->glow, c->gfx[1] = look->wet, c->gfx[2] = (float)look->paths, c->gfx[3] = look->contact;
     c->gfx2[0] = look->shimmer, c->gfx2[1] = (float)g_heat_n, c->gfx2[2] = fmodf(secs, 628.3185f), c->gfx2[3] = level_relief ? 1.0f : 0.0f;
     memcpy(c->heat, g_heat, sizeof c->heat);
+    c->gfx3[0] = look->texsoft, c->gfx3[1] = look->mirror ? 1.0f : 0.0f, c->gfx3[2] = look->steady ? 1.0f : 0.0f, c->gfx3[3] = look->dither ? 1.0f : 0.0f;
 }
 
 /* world: x east, y up, z north. view: right, up, forward rows; depth = distance along forward.

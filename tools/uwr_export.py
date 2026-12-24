@@ -4,6 +4,7 @@
 #       tools\laigter-cli\thirdparty\ (CImg), re\dis_*.txt (disassembly listings of UW.EXE), exes/dlls/ROMs
 #   - the files we added on underworld-exhumed's branch uw-new (HEAD; the ones not in upstream d8e0581: our
 #     port\sys modules and tests) under underworld-exhumed\; exhumed's own files and our edits to them stay out
+#   - never tools\art\newart (item pictures in work; the approved ones go out in the packages)
 #   - never the HANDOFF*.md session notes (the user, 2026-11-14); the exported .gitignore gets HANDOFF*.md added
 #   - our own texture maps from disk (git-ignored there): data\laigter\ (Laigter normal/height/occlusion maps) and
 #     data\textures\{walls,floors}_{normal,mesh}\ + normal_maps.txt (never data\textures\walls|floors: the originals)
@@ -17,7 +18,7 @@ EXH = os.path.join(ROOT, 'underworld-exhumed')
 OUT = sys.argv[1] if len(sys.argv) > 1 else os.path.join(ROOT, 'work', 'uwr')
 LIMIT = 95 * 1024 * 1024
 UPSTREAM = 'd8e0581'
-SKIP_DIRS = ('game/', 'external/', 'dlss/', 'tools/laigter-cli/thirdparty/', 'freefonts/')   # (freefonts: others' open fonts)
+SKIP_DIRS = ('game/', 'external/', 'dlss/', 'tools/laigter-cli/thirdparty/', 'freefonts/', 'tools/art/newart/')   # (freefonts: others' open fonts)
 SKIP_EXT = ('.exe', '.dll', '.rom', '.lib', '.obj', '.o', '.gguf')
 MAP_DIRS = ('data/laigter', 'data/textures/walls_normal', 'data/textures/floors_normal', 'data/textures/walls_mesh',
             'data/textures/floors_mesh')

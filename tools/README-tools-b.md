@@ -1,6 +1,6 @@
 # tools\ guide, part B (files from `p` to `x`)
 
-The tools in `tools\` whose names sort from `p` on (`panel2_*` ... `xmidi_verify.py`), grouped by purpose. Part A
+The tools in `tools\` whose names sort from `p` on (to `xmidi_verify.py`), grouped by purpose. Part A
 (`README-tools-a.md`, if present) covers the names before `p`. `uwr_export.py` is described in its own header and
 not repeated here. `laigter-cli\` is a separate program and not covered.
 
@@ -137,9 +137,12 @@ These predate the rules core: they compare routines we ported by hand in `src\` 
 
 | Script | What |
 |---|---|
-| `portwin32.py` | Builds underworld-exhumed's UW1 port with our LLVM clang (MinGW target) and our Win32 backend: copies `port\win32\*` into `uw1\src\port\platform\win32\` (refuses if the copy there is different and newer, unless `--force-copy`), answers pkg-config itself, runs Exhume's `portbuild.py` unchanged, builds the renderer and Munt via `buildview.cmd` / `buildmunt.cmd`, then deploys `uwview.dll`, `uw_nvngx.dll`, `dlss\`, `mt32emu.dll` and the chosen ROM pair beside `uw1\build\port\uw1port.exe`. `--original` builds from `exhumed-original` in plain mode (no renderer/DLSS). Run: `work\venv\Scripts\python.exe -I tools\portwin32.py [--original] [portbuild options]`. |
+| `portwin32.py` | Builds underworld-exhumed's UW1 port with our LLVM clang (MinGW target) and our Win32 backend: copies `port\win32\*` into `uw1\src\port\platform\win32\` (refuses if the copy there is different and newer, unless `--force-copy`), answers pkg-config itself, runs Exhume's `portbuild.py` unchanged, builds the renderer and Munt via `buildview.cmd` / `buildmunt.cmd`, then deploys `uwview.dll`, `dlss\`, `mt32emu.dll` and the chosen ROM pair beside `uw1\build\port\uw1port.exe`. `--original` builds from `exhumed-original` in plain mode (no renderer/DLSS). Run: `work\venv\Scripts\python.exe -I tools\portwin32.py [--original] [portbuild options]`. |
 
 ---
+
+`gamerun.py` runs a build hidden for the tests, `release.py` packs the release's zips and `menuguide.py` keeps
+`docs\ESC_MENU.md` true to the menu's list; `uwr.py` runs all three.
 
 ## 5. Reference and research tools
 
@@ -153,32 +156,3 @@ These predate the rules core: they compare routines we ported by hand in `src\` 
 
 ---
 
-## 6. One-off source patches (`*_patch.py`) and their text inputs
-
-Each is a one-off edit script kept for the record (`CLAUDE.md`: shell heredocs mangle backslashes, so edits were
-written as scripts). Each takes the repository root as its only argument, replaces exact text in `src\` files
-(asserting the old text occurs once; all but `ui_render_patch.py` keep the file's CRLF/LF line endings) and prints
-`ok`. They describe past
-changes to our front end; the source has moved on since, so **do not re-run them**. Checked present in today's source:
-`read_patch` (`ui_clip`), `regen_patch` (`game_player_tick`), `settings_set_patch` (`apply_setting`), `panel2_patch`
-(`inv_mouse_over`).
-
-| Script | Edit it applied | Files |
-|---|---|---|
-| `panel2_patch.py` | Inventory panel as one combined grid with a bag bar: replaces the panel section of `inventory.c` with `panel2_new.c.txt` and its `inv_draw` with `panel2_draw.c.txt`; bag click toggles `hidden[]`; adds `inv_mouse_over()`. | src\inventory.c, src\inventory.h |
-| `panel2_new.c.txt` | Input of `panel2_patch.py`: the panel code (cells, grid layout, bag sections, bag bar). C text, not compiled from here. | |
-| `panel2_draw.c.txt` | Input of `panel2_patch.py`: the new `inv_draw()`. | |
-| `read_patch.py` | Reading books and scrolls (UW.EXE file 0x37fa0): a reading panel in `game.c`, `ui_clip()` for wrapped text, using objects 0x130-0x13F from the inventory. | src\ui.h, ui.c, game.h, game.c, inventory.c |
-| `regen_patch.py` | The original's healing/mana/poison tick (UW.EXE 0x2adee..0x2af2d) as `game_player_tick()`, called from `player_tick`; no combat messages. | src\inventory.c, game.h, game.c |
-| `settings_set_patch.py` | `main.c`'s settings-key chain moved into `apply_setting()`; adds a `--set=key=value` flag for headless checks. | src\main.c |
-| `switch_patch.py` | Switches (0x170-0x17F) fire their use trigger (0x1A2) into the trap runner with the trigger's target tile; the door trap (file 0x843dd) and the text string trap (0x847bb). | src\level.h, level.c, world.c, game.c |
-| `tooltip_patch.py` | Item tooltips with comparisons; right click never drops (shift + right click drops); `objects.txt` v4 with OBJECTS.DAT's weapon tables. | src\extract.c, objdata.h/.c, inventory.h/.c, game.h/.c, main.c |
-| `traps2_patch.py` | The create object trap (file 0x8418f) and the delete object trap (0x845dc). | src\game.c |
-| `traps3_patch.py` | Trap chains (0x84803), set/check variable (0x83ea4, 0x83fc5), inventory trap (0x8463b), damage that heals when the owner is set (0x840bd), change terrain (0x83e17 -> 0x73b68) with the level rebuilt while playing. | src\game.c, game.h, inventory.h/.c, main.c |
-| `triggers_patch.py` | Triggers on objects (0x83b3b): look (event 5, search check vs the trigger's z), pick up (2), use (4), open (7); OBJECTS.DAT's event table at 0xd92; special tmap objects (0x16e) on walls. | src\game.c |
-| `ui_render_patch.py` | The UI overlay in the renderer. | src\render.c, render.h, shaders\present.hlsl, shaders\cbuf.hlsli |
-| `world_mouse_patch.py` | With the inventory open the world stays usable under the pointer (left click / L looks, right click / E uses); Esc backs out one step (`game_escape`), else opens the options. | src\game.c, game.h, inventory.h/.c |
-| `relief_section.c.txt` | C text of "the relief as geometry" section (quadric edge-collapse simplification of each texture's height mesh, written as OBJ); marked `uo-new relief v4`. No tool in `tools\` reads it; `src\normals.c` holds the current version (v7) of that section. | |
-
-Note: several game-rule edits above (traps, triggers, healing) were our front end's hand ports from before the rules
-core; the rules now come from the core and are proved by the `proof_*.py` scripts (section 2).

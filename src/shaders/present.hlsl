@@ -1,6 +1,6 @@
-// The final picture: the scene (or DLSS's / DLSS 5's) back from linear light, bright parts rolled off
+// The final picture: the scene (or DLSS's) back from linear light, bright parts rolled off
 // toward white instead of clipped, then the light sources' orbs drawn on top at the output size, so
-// neither DLSS nor DLSS 5 ever sees them (a tiny very bright dot made them ring and invent colour).
+// DLSS never sees them (a tiny very bright dot made them ring and invent colour).
 #include "cbuf.hlsli"
 
 Texture2D<float4> src : register(t0);
@@ -14,7 +14,7 @@ Texture2D<float4> ptx : register(t4);  // its smooth text at the window's pixels
 #ifdef VKPANEL
 Texture2D<float4> glowt : register(t5);
 #else
-Texture2D<float4> glowt : register(t13);   // (t5 is a buffer in render.c's root)
+Texture2D<float4> glowt : register(t13);   // (t5 is a buffer)
 #endif
 // glowt: the glow (bloom.hlsl), an eighth of the size
 
@@ -34,6 +34,10 @@ float4 vs(uint id : SV_VertexID) : SV_Position {
     return float4(p * float2(2, -2) + float2(-1, 1), 0, 1);
 }
 
+uint hash_u(uint v) {
+    uint s = v * 747796405u + 2891336453u, w = ((s >> ((s >> 28u) + 4u)) ^ s) * 277803737u;
+    return (w >> 22u) ^ w;
+}
 float lum(float3 c) { return dot(c, float3(0.2126, 0.7152, 0.0722)); }
 float depth_of(float w) { return FAR_Z / (FAR_Z - NEAR_Z) - NEAR_Z * FAR_Z / (FAR_Z - NEAR_Z) / w; }
 float scene_depth(float2 px) {
@@ -78,14 +82,12 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
     if (gfx2.x > 0 && gfx2.y > 0) ppx = clamp(ppx + shimmer(ppx), 0.5, outp.xy - 0.5);
     float3 c = max(picture(ppx) * post.x, 0);
     if (gfx.x > 0) c += glow_at(ppx) * gfx.x;
-    float l = lum(c);
-    c = max(lerp(l.xxx, c, post.y), 0);
     // a shoulder: up to 0.6 as it is, above it eased toward the brightest the screen shows: white (1) in SDR; in HDR
     // the monitor's peak (hdrout.z times paper white, as the scene's linear light: the screen shows c^(1/gamma), so
     // its limit is that to the gamma, 1 / (2.2 post.z))
     const bool hdr = hdrout.x > 0.5;
     float top = hdr ? pow(hdrout.z, 1.0 / (2.2 * post.z)) : 1.0;
-    l = lum(c);
+    float l = lum(c);
     if (l > 0.6) c *= (0.6 + (top - 0.6) * (1 - exp(-(l - 0.6) / (top - 0.6)))) / l;
     c = hdr ? max(pow(c, post.z), 0) : saturate(pow(c, post.z));   // (HDR: past 1, brighter than paper white)
     if (tint.w > 0) c *= tint.rgb; // the original's palette, faded or flashed (uwview.c)
@@ -107,6 +109,14 @@ float4 ps(float4 pos : SV_Position) : SV_Target {
         c = lerp(c, lerp(col, 1, 0.7), core);
         c = c + col * glow * (1 - core);
         c = hdr ? max(c, 0) : saturate(c);
+    }
+    // fine noise, a triangle's shape two steps wide, before the picture is cut to 8 bits: dark light fades without bands
+    // (black stays black; the interface, over it, has none)
+    if (!hdr && gfx3.w > 0.5) {
+        uint s = hash_u((uint)pos.x + hash_u((uint)pos.y + hash_u((uint)eye.w)));
+        uint3 a = uint3(s, hash_u(s + 1), hash_u(s + 2));
+        float3 r = (a & 0xFFFF) / 65536.0 + (a >> 16) / 65536.0 - 1;
+        c = saturate(c + r * saturate(c * 510) / 255);
     }
     // the interface over everything
     float4 u = ui.Load(int3(int2(pos.xy / max(post.w, 1)), 0));

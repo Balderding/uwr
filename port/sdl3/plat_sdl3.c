@@ -742,9 +742,9 @@ int plat_run(const PlatConfig *cfg0, const PlatHooks *h, int (*game)(void *), vo
         uwf_fx_audio_start();   /* fx_audio 1: OpenAL Soft (bin\soft_oal.dll); else nothing */
         RLOG_I("sdl3", "SDL3 window (%s), %s", SDL_GetCurrentVideoDriver(),
 #ifdef _WIN32
-                uwf_view_loaded() ? "our D3D12 renderer" : "SDL's renderer");
+                uwf_view_loaded() ? "our renderer" : "SDL's renderer");
 #else
-                uwf_view_loaded() ? "our Vulkan renderer (libuwview.so)" : "SDL's renderer");
+                uwf_view_loaded() ? "our renderer (libuwview.so)" : "SDL's renderer");
 #endif
     }
     uwmenu_register();                 /* our Esc menu for when the renderer is not up (uwmenu.c) */

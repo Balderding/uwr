@@ -1,9 +1,9 @@
-/* render_vk_dlss.h: DLSS on the Vulkan renderer (milestone M5): render.c's start_dlss, render_size_for,
+/* render_vk_dlss.h: DLSS: dlss_start, render_size_for,
  * render_set_dlss(_quality), set_dlss_text and the frame's evaluate, through fable uwr's src\ngx_vk.c (NGX's Vulkan
- * interface). Super Resolution, and Ray Reconstruction for ray tracing High (scene.hlsl -D RT -D RTHIGH: five targets,
- * the guides). No DLSS 5 on Vulkan (the user, 2026-11-15). Included by render_vk.c after render_vk_rt.h.
+ * interface). Super Resolution, and Ray Reconstruction for ray tracing High (scene.hlsl -D RT -D RTHIGH: six targets,
+ * the guides). Included by render_vk.c after render_vk_rt.h.
  *
- * As render.c: every target is the output's size and the scene is drawn into its top-left render-size part; NGX's
+ * every target is the output's size and the scene is drawn into its top-left render-size part; NGX's
  * inputs are read in SHADER_READ_ONLY_OPTIMAL (where the scene pass leaves them), the output written in GENERAL. */
 #include "ngx_vk.h"
 #include "scene_ps_rth_spv.h"
@@ -16,7 +16,7 @@ static struct {
     bool high_active;    /* this frame drew ray tracing High (Ray Reconstruction) */
     bool out_ready;      /* the output image has been through a layout change */
     int rw, rh;          /* the render size */
-    Img out, albedo, spec, nrough;
+    Img out, albedo, spec, nrough, hitd;
     VkPipeline scene_rth;
     unsigned rr_ok, rr_failed;
     float w2v[16], v2c[16];
@@ -36,7 +36,7 @@ void render_size_for(int q, int *rw, int *rh)
 
 static void set_dlss_text(void)
 {
-    snprintf(DL.text, sizeof DL.text, "%s", !DL.ok ? "DLSS unavailable" : !DL.on ? "DLSS off" : "DLSS on (no DLSS 5 with Vulkan)");
+    snprintf(DL.text, sizeof DL.text, "%s", !DL.ok ? "DLSS unavailable" : !DL.on ? "DLSS off" : "DLSS on");
 }
 
 static NgxImage ngx_img(const Img *m, VkFormat fmt)
@@ -45,7 +45,7 @@ static NgxImage ngx_img(const Img *m, VkFormat fmt)
     return n;
 }
 
-/* render.c's start_dlss without DLSS 5: NGX started, Super Resolution made at the quality's render size, the output
+/* NGX started, Super Resolution made at the quality's render size, the output
    and the guides made (output size) */
 static void dlss_start(void)
 {
@@ -61,12 +61,12 @@ static void dlss_start(void)
     const VkImageUsageFlags rt = VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_COLOR_ATTACHMENT_BIT;
     if (!make_img(&DL.out, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, VK_IMAGE_USAGE_SAMPLED_BIT | VK_IMAGE_USAGE_STORAGE_BIT | VK_IMAGE_USAGE_TRANSFER_DST_BIT) ||
         !make_img(&DL.albedo, w, h, VK_FORMAT_R8G8B8A8_UNORM, rt) || !make_img(&DL.spec, w, h, VK_FORMAT_R8G8B8A8_UNORM, rt) ||
-        !make_img(&DL.nrough, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, rt))
+        !make_img(&DL.nrough, w, h, VK_FORMAT_R16G16B16A16_SFLOAT, rt) || !make_img(&DL.hitd, w, h, VK_FORMAT_R16_SFLOAT, rt))
         return (void)logf_("render: out of GPU memory (DLSS)\n");
     begin_cmd();
     /* the guides readable from the start (each RT High frame clears them); the output's first layout */
-    Img *g[3] = {&DL.albedo, &DL.spec, &DL.nrough};
-    for (int i = 0; i < 3; i++) barrier(g[i]->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+    Img *g[4] = {&DL.albedo, &DL.spec, &DL.nrough, &DL.hitd};
+    for (int i = 0; i < 4; i++) barrier(g[i]->img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     barrier(DL.out.img, VK_IMAGE_LAYOUT_UNDEFINED, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
     DL.ok = ngxvk_dlss_create(V.dev, V.cmd, DL.rw, DL.rh, w, h, DLSS_NGX_Q[q]);
     submit_wait(VK_NULL_HANDLE, VK_NULL_HANDLE);
@@ -75,14 +75,14 @@ static void dlss_start(void)
 static void dlss_stop(void)
 {
     if (DL.started) {
-        if (DL.rr_ok || DL.rr_failed)   /* (render.c's line, the checks read it) */
+        if (DL.rr_ok || DL.rr_failed)   /* (the checks read this line) */
             logf_("Ray Reconstruction: %d frames, %d failed (shown with DLSS upscaling)\n", (int)DL.rr_ok, (int)DL.rr_failed);
         vkDeviceWaitIdle(V.dev);
         ngxvk_rr_release();
         ngxvk_dlss_release();
         ngxvk_stop(V.dev);
     }
-    free_img(&DL.out), free_img(&DL.albedo), free_img(&DL.spec), free_img(&DL.nrough);
+    free_img(&DL.out), free_img(&DL.albedo), free_img(&DL.spec), free_img(&DL.nrough), free_img(&DL.hitd);
     if (DL.scene_rth) vkDestroyPipeline(V.dev, DL.scene_rth, NULL);
     bool loaded = DL.loaded;
     memset(&DL, 0, sizeof DL);
@@ -106,7 +106,7 @@ bool render_set_dlss(bool on)
     set_dlss_text();
     return DL.on;
 }
-/* render.c's render_set_dlss_quality: between frames both features let go, Super Resolution made again at the new
+/* render_set_dlss_quality: between frames both features let go, Super Resolution made again at the new
    size (Ray Reconstruction by the next frame that wants it); the old mode again when the new cannot be made */
 static int g_dlss_made;
 bool render_set_dlss_quality(int q)
@@ -141,8 +141,8 @@ bool render_set_dlss_quality(int q)
 }
 
 /* the frame's upscaling (after the scene and its effects, the inputs readable): Ray Reconstruction when high, else
-   (or when it fails) Super Resolution; true when DL.out holds the frame */
-static bool dlss_evaluate(bool high, float jx, float jy, int rw, int rh, bool reset)
+   (or when it fails) Super Resolution; mirror: it is told how far the mirrored things are; true when DL.out holds the frame */
+static bool dlss_evaluate(bool high, bool mirror, float jx, float jy, int rw, int rh, bool reset)
 {
     barrier(DL.out.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_GENERAL);
     NgxImage col = ngx_img(&V.scene, VK_FORMAT_R16G16B16A16_SFLOAT), dep = ngx_img(&V.depth, VK_FORMAT_D32_SFLOAT);
@@ -150,8 +150,8 @@ static bool dlss_evaluate(bool high, float jx, float jy, int rw, int rh, bool re
     bool up;
     if (high) {
         NgxImage al = ngx_img(&DL.albedo, VK_FORMAT_R8G8B8A8_UNORM), sp = ngx_img(&DL.spec, VK_FORMAT_R8G8B8A8_UNORM);
-        NgxImage nr = ngx_img(&DL.nrough, VK_FORMAT_R16G16B16A16_SFLOAT);
-        up = ngxvk_rr_evaluate(V.cmd, &col, &dep, &mv, &al, &sp, &nr, &out, jx, jy, rw, rh, DL.w2v, DL.v2c, reset);
+        NgxImage nr = ngx_img(&DL.nrough, VK_FORMAT_R16G16B16A16_SFLOAT), hd = ngx_img(&DL.hitd, VK_FORMAT_R16_SFLOAT);
+        up = ngxvk_rr_evaluate(V.cmd, &col, &dep, &mv, &al, &sp, &nr, mirror ? &hd : NULL, &out, jx, jy, rw, rh, DL.w2v, DL.v2c, reset);
         if (up) DL.rr_ok++;
         else DL.rr_failed++, up = ngxvk_dlss_evaluate(V.cmd, &col, &dep, &mv, &out, jx, jy, rw, rh, reset);
     } else up = ngxvk_dlss_evaluate(V.cmd, &col, &dep, &mv, &out, jx, jy, rw, rh, reset);

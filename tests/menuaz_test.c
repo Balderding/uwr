@@ -1,9 +1,8 @@
 /* menuaz_test (2026-12-04, the Esc menu's A-Z order: work\PLAN-menuaz.md marks (b) and (c)): port\win32\menuaz.h,
    the very order and find code uwfront.c's az_rows_build runs, on made-up rows and on the menu's real labels.
-   CPU only. The real labels come from tests\menuaz_tabs_check.py --labels FILE ("label<TAB>tab" a line).
+   CPU only. The real labels: "label<TAB>tab" a line; uwr.py test writes them from settings_list.h.
    Prints "menuaz_test: N passed, M failed"; the exit code is M.
 
-       python -I tests\menuaz_tabs_check.py --labels <scratch>\labels.txt
        clang -std=c11 -Wall -Wextra -O1 -Iport\win32 tests\menuaz_test.c -o <scratch>\menuaz_test.exe
        <scratch>\menuaz_test.exe <scratch>\labels.txt */
 #include <stdio.h>
@@ -96,7 +95,7 @@ int main(int argc, char **argv)
         if (f) fclose(f);
         printf("real rows: %d\n", n);
         check(n > 200, "the real rows read (over 200)");
-        static const char *const FINDS[] = {"", "ech", "ECHO", "dlss 5", "zzz", "5", "map square", "fix:", "door"};
+        static const char *const FINDS[] = {"", "ech", "ECHO", "dlss", "zzz", "5", "map square", "fix:", "door"};
         for (int i = 0; i < (int)(sizeof FINDS / sizeof FINDS[0]); i++) {
             k = uwaz_order(lab, n, FINDS[i], out);
             check_list(lab, n, FINDS[i], out, k, "real");
@@ -109,10 +108,9 @@ int main(int argc, char **argv)
         check(find_label(lab, out, k, "Echo detail") >= 0, "real: \"ech\" finds Echo detail");
         k = uwaz_order(lab, n, "zzz", out);
         check(k == 0, "real: \"zzz\" finds nothing");
-        k = uwaz_order(lab, n, "dlss 5", out);
-        check(find_label(lab, out, k, "DLSS 5") >= 0 && find_label(lab, out, k, "DLSS 5 style") >= 0 &&
-              find_label(lab, out, k, "DLSS 5") < find_label(lab, out, k, "DLSS 5 style") && find_label(lab, out, k, "DLSS mode") < 0,
-              "real: \"dlss 5\" finds DLSS 5 before DLSS 5 style, not DLSS mode");
+        k = uwaz_order(lab, n, "dlss m", out);
+        check(find_label(lab, out, k, "DLSS mode") >= 0 && find_label(lab, out, k, "DLSS Super Resolution") < 0,
+              "real: \"dlss m\" finds DLSS mode, not DLSS Super Resolution");
         k = uwaz_order(lab, n, "", out);
         check(find_label(lab, out, k, "Menu order") >= 0, "real: Menu order is in the list");
         printf("real, A-Z, the first five: %s | %s | %s | %s | %s\n", lab[out[0]], lab[out[1]], lab[out[2]], lab[out[3]], lab[out[4]]);

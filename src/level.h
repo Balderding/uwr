@@ -43,12 +43,10 @@ typedef struct {
 } Vertex;
 
 #define ATLAS_SIZE 1024   /* wide; the textures fill the top 1024 rows */
-#define ATLAS_H 12288     /* (2026-12-09: 8192 -> 12288, the textured items' 512 pictures; level 3's creatures end at
-                            row 4050) */
-                          /* below: object pictures (32 x 32 cells from row 1024), doors (row 1536), creatures (CRIT_ROW: both
-                            pages of each creature this level has) */
-#define CRIT_ROW 1664     /* the creatures' frames: 80 x 80 cells, 12 a row, for the kinds this level has */
-#define CRIT_CELL 80
+#define ATLAS_MAX 16384   /* the most rows it can have (what every graphics card with ray tracing takes); a level uses atlas_h */
+                          /* below the textures: object pictures (32 x 32 cells from row 1024), doors (row 1536), effects */
+#define SHELF_ROW 1664    /* from here on shelves, each at its own size: the bigger object pictures and the new art, the item
+                            meshes' own, the creatures' frames (level.c shelf_place) */
 #define NATLAS_SIZE 4096  /* the normal maps: the same places as the atlas, 4x */
 typedef struct {
     Vertex *vert;
@@ -56,21 +54,23 @@ typedef struct {
     u32 *index;       /* triangles: three vertex numbers each */
     int indices;
     int faces, relief_faces; /* the level's faces, and how many have their texture's relief as geometry */
-    u8 *atlas;        /* ATLAS_SIZE x ATLAS_H RGBA8 */
+    u8 *atlas;        /* ATLAS_SIZE x atlas_h RGBA8 */
     u8 *natlas;       /* NATLAS_SIZE^2 RGBA8: normal (RGB) + height (A) */
-    u8 *snatlas;      /* ATLAS_SIZE x ATLAS_H RGBA8: the pictures' normal maps (objects, creatures, doors), at the
+    u8 *snatlas;      /* ATLAS_SIZE x atlas_h RGBA8: the pictures' normal maps (objects, creatures, doors), at the
                        * same places as their colours (the user's Laigter maps; flat where there is none); alpha:
                        * their height maps (NAME_p.png; 1 where there is none) */
-    u8 *saoatlas;     /* ATLAS_SIZE x ATLAS_H R8: the pictures' occlusion maps (NAME_o.png), the same places (1: none) */
-    u8 grid[64 * 64 * 4]; /* per tile, for the shadow rays: type, floor height (steps), the floor's terrain (0, 1 water, 2 lava), 0 */
+    u8 *saoatlas;     /* ATLAS_SIZE x atlas_h R8: the pictures' occlusion maps (NAME_o.png), the same places (1: none) */
+    u8 grid[64 * 64 * 4]; /* per tile, for the shadow rays: type, floor height (steps), the floor's terrain (0, 1 water, 2 lava), how damp the water near it makes it (0..255) */
     int normal_maps;  /* how many were read */
     u8 animo_w[64], animo_h[64];  /* ANIMO.GR's frames' sizes (0 = none), at cell ANIMO_CELL + frame */
-    u8 sprite_w[512], sprite_h[512]; /* the object pictures' sizes (0 = none); picture k is at (k % 32 * 32, 1024 + k / 32 * 32) */
+    u16 sprite_w[512], sprite_h[512];/* the object pictures' sizes (0 = none); picture k is at (sprite_x, sprite_y) */
     u8 sprite_div[512];              /* 2: picture k is one of ours at twice the detail (data\newsprites\objects, over 16 a
                                       * side): drawn at half a pixel's size, so it stands in the original's place */
     u16 sprite_x[512], sprite_y[512];/* (2026-12-06) picture k's place in the atlas: its 32 x 32 cell as above, or for one
-                                      * wider or taller than 32 (up to BIG_W x BIG_H) a place in the big pictures' area */
+                                      * wider or taller than 32 a place on the shelves */
     u8 door_w[16], door_h[16];       /* the door pictures (DOORS.GR): picture k at (k * 32, DOOR_ROW) */
+    u8 door_div[16];                 /* 2-8: ours at that many times the detail, on the shelves at (door_x, door_y); 0 the original's */
+    u16 door_x[16], door_y[16];
     u8 door_top[16], door_l[16], door_r[16]; /* the door pictures' opaque part: first row, first and past-last column */
     /* the creatures this level has (object 0x40 + k): their page-0 frames in the atlas from cell `cell`, the
      * slots (animation -> segment) and segments (frame numbers) from data\sprites\creatures\NN\anim.txt */
@@ -79,39 +79,31 @@ typedef struct {
         int cell, nframes, nsegs;
         u8 w[256], h[256], hx[256], hy[256]; /* page 0's frames, then page 1's from base1 */
         u8 div;                              /* (2026-12-15) its frames' pictures at div times the detail (level_newart) */
-        u16 fx[256], fy[256];                /* where each frame is in the atlas (packed in rows from CRIT_ROW) */
+        u16 fx[256], fy[256];                /* where each frame is in the atlas (on the shelves) */
         u8 slots[32], segs[16][8];           /* page 0: the sequences under 0x20 (combat, attacks, dying, casting) */
         int base1, nsegs1;
         u8 slots1[128], segs1[64][8];        /* page 1: slot 0x20 + ((sequence - 0x20) << 3) + direction, from 0x20 */
     } crit[64];
     /* (2026-12-09) the textured item meshes' pictures (world.c: models3d/objects/NNN_m_C.png, NNN_f_C.png): for the
        item itex_item(i), sex s (0 male, 1 female) and condition c ((quality >> 4) & 3: 0 worn out .. 3 new) its place
-       in the atlas; itex_ok[i][sex] 1 when that sex's 4 are in (else none of its). On shelves at the atlas's foot, from itex_top
-       to ATLAS_H; the creatures' frames stop above itex_top (ATLAS_H when there are none) */
+       in the atlas; itex_ok[i][sex] 1 when that sex's 4 are in (else none of its). */
     u16 itex_x[5][2][4], itex_y[5][2][4], itex_w[5][2][4], itex_h[5][2][4];
     u8 itex_ok[5][2];   /* [item][0 male, 1 female] (2026-12-09: each sex on its own) */
     /* (2026-12-13, MCP prototype) any other item's own texture (models3d/objects/NNN.png, or the map_Kd its NNN.obj's
-       mtllib names): its place in the atlas, packed above the plate set's pictures (theirs stay where they were);
+       mtllib names): its place in the atlas, on the shelves;
        ptex_ok[k] 1 when it is in. world.c draws it only with the Esc row 3D item textures on and a vt on NNN.obj's
        every corner */
     u16 ptex_x[0x140], ptex_y[0x140], ptex_w[0x140], ptex_h[0x140];
     u8 ptex_ok[0x140];
-    int itex_top;
+    int atlas_h;          /* the rows of the pictures this level uses */
 } Mesh;
 #define DOOR_ROW 1536
-/* (2026-12-06) the big object pictures' area: beside the doors (x BIG_X to the atlas's edge, rows DOOR_ROW to
-   DOOR_ROW + 63, free: the 16 doors take x 0-511), filled on shelves; a picture up to BIG_W x BIG_H */
-#define BIG_X 512
-#define BIG_W 80
-#define BIG_H 64
 /* (2026-12-09) the items with a textured mesh (MCP: the plate set made to look like the doll's armour): 0x22 the
    breastplate, 0x25 the leggings, 0x28 the gauntlets, 0x2B the boots, 0x2E the helmet */
 #define ITEX_N 5
 #define ITEX_MAX 512      /* a textured mesh's picture: at most 512 a side (2026-12-09, MCP: the 6x doll art is
                             over 256; packed at its own size, never scaled) */
-#define ITEX_ROWS 6656    /* and all of them together at most this many rows of the atlas (26 of 512 x 512; the 5
-                            items' 40 at 300 x 420): the creatures keep rows 1664-5631 */
-#define PTEX_MAX 256      /* (2026-12-13) an item's own texture: at most 256 a side (MCP: 128 or 256); shares ITEX_ROWS */
+#define PTEX_MAX 256      /* (2026-12-13) an item's own texture: at most 256 a side (MCP: 128 or 256) */
 static inline int itex_item(int i) { return 0x22 + 3 * i; }
 static inline int itex_index(int item) { return item >= 0x22 && item <= 0x2E && (item - 0x22) % 3 == 0 ? (item - 0x22) / 3 : -1; }
 #define ANIMO_CELL 576  /* the animated objects' pictures (ANIMO.GR's frames, data\ui\animo): 32 x 32 cells from row 1600 */
@@ -141,6 +133,8 @@ extern u8 level_new_sprite[512];
  * detail, data\newart\<k>x\objects\NNN.png and data\newart\<k>x\creatures\NN\pP_FFF.png, each exactly k times its
  * original both ways (else the original's). Over every other picture of ours. Presentation only. */
 extern int level_newart;
+extern int level_door_art; /* 1: the doors redrawn (data\newsprites\doors) */
+extern int level_wall_art; /* 1: the switches, writings and gravestones redrawn (data\newsprites\flat_objects, wall_objects) */
 extern int level_items_hd; /* prefer 128px object art without changing creature scale */
 bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], int norbs, Mesh *m);
 /* texture i's place in the atlas (0-209 the walls, 210-261 the floors): x, y, w, h */

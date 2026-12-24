@@ -22,7 +22,7 @@ The rules, the numbers and the original's look come from the game's own files, n
 
 ## Fire and flames
 
-The flame model is in `src/render.c` (`render_flame`, `flame_breath`).
+The flame model is in `src/render_vk_cpu.h` (`render_flame`, `flame_breath`).
 
 - **How fast a flame puffs**, f = 1.5 / sqrt(D): B. M. Cetegen and T. A. Ahmed, "Experiments on the periodic
   instability of buoyant plumes and pool fires", Combustion and Flame 93 (1993), 157-184.
@@ -54,7 +54,7 @@ The flame model is in `src/render.c` (`render_flame`, `flame_breath`).
 
 ## The colour of firelight
 
-In `src/render.c` (`render_blackbody`, `cam16_degree`, the OKLab functions).
+In `src/render_vk_cpu.h` (`render_blackbody`, `cam16_degree`, the OKLab functions).
 
 - **A flame's colour from its temperature**: Planck's law, through the CIE 1931 colour matching functions.
 - The fit to those functions: C. Wyman, P.-P. Sloan and P. Shirley, "Simple analytic approximations to the CIE XYZ
@@ -103,6 +103,6 @@ In `docs/superpowers/specs/2026-11-16-creature-ai-levels-design.md`, [LLM_NPC_AI
 
 ## The picture
 
-- DLSS, Ray Reconstruction and DLSS 5: NVIDIA's DLSS SDK and its programming guides.
+- DLSS and Ray Reconstruction: NVIDIA's DLSS SDK and its programming guides.
 - Vulkan: the Khronos Vulkan specification and its validation layers; HDR on Linux through VK_EXT_swapchain_colorspace
   and VK_EXT_hdr_metadata (`docs/LINUX_RENDERER.md`).

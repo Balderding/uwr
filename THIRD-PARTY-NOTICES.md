@@ -85,7 +85,11 @@ setting is on, and runs without it. Both are kept outside the repository, unpack
   port\win32\phonon.h and port\win32\phonon_version.h (copied 2026-11-14 from the release's include\; the types and
   constants port\win32\uwsteam.c is compiled against; phonon.dll itself is loaded at run time by that file, for
   "Acoustics: High", fx_acoustics 2).
-tools\makedist.py copies the two DLLs (and those licence files) into dist\UW1\bin.
+The two DLLs (and those licence files) are in the game's bin\ folder; tools\release.py packs them from there.
+
+## Kenney's Particle Pack (CC0): the pictures of sparks, mist and puffs of smoke
+By Kenney Vleugels (www.kenney.nl), in the public domain (http://creativecommons.org/publicdomain/zero/1.0/). Eight of its pictures,
+made smaller, are built into the program (src/particle_pics.h, made by tools/particlepics.py).
 
 ## The recorded footsteps (CC BY 3.0 and CC0): sounds\steps, the Esc menu's "Footstep sounds: Recorded"
 The takes in sounds\steps\<floor>\NN.wav (shipped as uwr\steps\) were cut, levelled and resampled to mono 16-bit

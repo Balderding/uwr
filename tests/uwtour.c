@@ -1,4 +1,4 @@
-/* uwtour.c: the port's renderer (uwview.c over render.c) with no game and no window: every level of the original
+/* uwtour.c: the port's renderer (uwview.c over render_vk.c) with no game and no window: every level of the original
  * (DATA\LEV.ARK's blocks, as the game holds them in mapdata) built in turn, and pictures of the items lying about
  * in each, the camera standing in an open square beside the item, facing it at eye height. Checks that every level
  * loads, and makes pictures to look at.

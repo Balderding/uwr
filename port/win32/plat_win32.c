@@ -831,7 +831,7 @@ int plat_run(const PlatConfig *cfg0, const PlatHooks *h, int (*game)(void *), vo
         { const char *e = getenv("UWPV_VEH"); if (!e || *e != '0') AddVectoredExceptionHandler(1, veh_where); }
         uwf_view_start();
         uwf_fx_audio_start();   /* fx_audio 1: OpenAL Soft (bin\soft_oal.dll); else nothing */
-        RLOG_I("win32", "Win32 window, %s", uwf_view_loaded() ? "our renderer (Vulkan or D3D12: the line below)" : "GDI, paced by the compositor");
+        RLOG_I("win32", "Win32 window, %s", uwf_view_loaded() ? "our renderer" : "GDI, paced by the compositor");
     }
     uwf_input_init();                  /* the window's input (uwinput.c) */
     targ[0] = (void *)game;

@@ -228,8 +228,8 @@ static void key_table(void)
         { 0x2E, 0, 0, 'O', UWI_A_FIGHT, 1 }, { 0x17, 0, 0, 'O', UWI_A_PANEL, 1 },                   /* C I */
         { 0x13, 0, 0, 'O', UWI_A_RUNES, 1 }, { 0x33, 0, 0, 'O', UWI_A_CHARACTER, 1 },               /* R , */
         { 0x32, 0, 0, 'K', 0x2C, 1 },                                                               /* M */
-        { 0x28, 0, 0, 'O', UWI_A_DLSS5, 1 }, { 0x27, 0, 0, 'O', UWI_A_RT, 1 },                      /* ' ; */
-        { 0x1B, 0, 0, 'O', UWI_A_STYLE, 1 }, { 0x40, 0, 0, 'O', UWI_A_NORMALS, 1 },                 /* ] F6 */
+        { 0x28, 0, 0, 'O', UWI_A_DLSS, 1 }, { 0x27, 0, 0, 'O', UWI_A_RT, 1 },                      /* ' ; */
+        { 0x40, 0, 0, 'O', UWI_A_NORMALS, 1 },                 /* F6 */
     };
     for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
         reset();

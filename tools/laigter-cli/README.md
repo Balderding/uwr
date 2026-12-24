@@ -107,7 +107,7 @@ It runs from the repository root, builds the program first if it is missing, and
 | `data\ui\animo` (ANIMO.GR effects) | `data\laigter\ui\animo` | normal, occlusion, parallax | `sprite_op.preset` |
 
 The engine's own maps (`data\textures\walls_normal`, `floors_normal`) are not touched. NOTES.md says that after
-remaking maps, `tools\makedist.py` (or a copy of `data\laigter`) brings them into `dist\UW1`.
+remaking maps, copy `data\laigter` into the game's `uwr\laigter`.
 
 ## The .preset format
 

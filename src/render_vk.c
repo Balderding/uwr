@@ -1,18 +1,13 @@
-/* render_vk.c: the Vulkan renderer (docs\superpowers\plans\2026-11-15-vulkan-renderer.md), beside render.c's D3D12
- * one and behind the same render.h, built into uwview_vk.dll. Milestone M1: the device, the swap chain on the game's
- * window and the present pass (present.hlsl's SPIR-V) showing the interface layer. Milestone M2: the scene without
- * ray tracing (scene.hlsl's SPIR-V, the shader that marches its shadows through the tile grid): the level's mesh, the
- * picture cards, the lights and their flames, the textures and their cycling colours, into colour + motion + depth as
- * render.c's scene pass. The CPU side (the constants, the flames, the black body, the matrices) is render.c's own,
- * copied in render_vk_cpu.h. M3 the effects' passes (render_vk_fx.h), M4 ray tracing (render_vk_rt.h), M5 DLSS and Ray
- * Reconstruction (render_vk_dlss.h, ngx_vk.c), M6 HDR output; only render_dlss5_* (DLSS 5, dropped by the user) and
- * the rfx_* entry points are stubs. M7 Linux: the window's surface from the SDL window the backend gives (X11 or
- * Wayland), libuwview.so (tools\buildview_linux.py).
+/* render_vk.c: the renderer (render.h), on Vulkan; docs\superpowers\plans\2026-11-15-vulkan-renderer.md is how it
+ * was made. This file: the device, the swap chain on the game's window, the scene's pass (scene.hlsl: the level's
+ * mesh, the picture cards, the lights and flames, into colour + motion + depth) and the present pass (present.hlsl).
+ * Beside it: render_vk_cpu.h (the constants, the flames, the black body, the matrices), render_vk_fx.h (particles,
+ * decals, bloom), render_vk_vol.h (fog and smoke), render_vk_rt.h (ray tracing), render_vk_dlss.h and ngx_vk.c (DLSS
+ * and Ray Reconstruction). On Linux the window's surface comes from the SDL window the backend gives (X11 or Wayland).
  *
- * As render.c: one frame at a time (the frame waits for the GPU at its end, as wait_gpu); every target at the
- * output size. The present pass draws into an RGBA8 picture of the output's size (render.c's final_tex), which is
+ * Every target is the output's size. The present pass draws into an RGBA8 picture of the output's size, which is
  * copied for render_readback and blitted onto the swap chain's image; the window's own size may differ (a resize, the
- * full-screen display: the window stretches the picture, as DXGI's does), the swap chain follows it.
+ * full-screen display: the window stretches the picture), the swap chain follows it.
  *
  * UWVK_VALIDATE=1: the Khronos validation layer (its folder in VK_ADD_LAYER_PATH, e.g. the SDK's
  * <tools>\vulkan-sdk\1.4.363.1\Bin); its messages to the log, counted, the count at render_shutdown. */
@@ -52,7 +47,7 @@ static bool lx_wayland(void) { const char *d = SDL_GetCurrentVideoDriver(); retu
 #include "scene_ps_spv.h"
 #include "scene_vs_spv.h"
 
-/* milliseconds, monotonic, in place of render.c's GetTickCount64 for its copied code. From the performance counter:
+/* milliseconds, monotonic. From the performance counter:
    GetTickCount64 steps by 15.6 ms, which held the particles, flames and water at 64 Hz (2026-12-15 review) */
 static unsigned long long rv_ticks(void)
 {
@@ -70,7 +65,6 @@ static unsigned long long rv_ticks(void)
 #endif
 }
 #include "render_vk_cpu.h"
-void render_fx_attach(const RenderFxPasses *p) { g_fxp = p; }
 
 typedef struct { VkImage img; VkDeviceMemory mem; VkImageView view; VkImageAspectFlags aspect; } Img;
 typedef struct { VkBuffer buf; VkDeviceMemory mem; void *ptr; VkDeviceSize size; } Buf;
@@ -153,7 +147,7 @@ static bool g_want_shot;
 /* ---------------------------------------------------------------- render.h's settings (below) */
 static float g_hdr_peak, g_hdr_paper = 200;
 static bool g_card_shadows = true, g_hdr_want = true, g_rt_high;
-/* HDR output (M6, render.c's hdr_display / hdr_apply / hdr_follow): the swap chain FP16 in scRGB (extended sRGB linear,
+/* HDR output (hdr_display, hdr_apply, hdr_follow): the swap chain FP16 in scRGB (extended sRGB linear,
    as DXGI's G10 P709) while it is wanted and the monitor runs HDR; the present pass then draws into pic (FP16) and a
    screenshot is drawn again as SDR into final_ with the constants' copy at CB_SHOT_OFF (shot_set) */
 #define CB_SHOT_OFF 2048
@@ -289,7 +283,7 @@ static void begin_cmd(void)
     vkBeginCommandBuffer(V.cmd, &bi);
 }
 
-/* the commands to the GPU, and waited for (render.c's wait_gpu); wait / signal: the swap chain's semaphores or none */
+/* the commands to the GPU, and waited for; wait / signal: the swap chain's semaphores or none */
 static bool submit_frame(VkSemaphore wait, VkSemaphore signal, bool no_wait);
 static bool submit_wait(VkSemaphore wait, VkSemaphore signal) { return submit_frame(wait, signal, false); }
 /* the commands submitted; waited for unless no_wait (the frame's, with the row Frame overlap on: gpu_idle waits) */
@@ -472,7 +466,7 @@ static bool start_instance(void)
                                .enabledExtensionCount = ne, .ppEnabledExtensionNames = ext};
     VkResult r = vkCreateInstance(&ci, NULL, &V.inst);
     if (r != VK_SUCCESS) return logf_("render: Vulkan instance failed (%d)\n", (int)r), false;
-    if (!vkl_instance(V.inst)) return logf_("render: Vulkan without %s\n", vkl_missing()), false;
+    if (!vkl_instance(V.inst, V.cfg.hwnd != NULL)) return logf_("render: Vulkan without %s\n", vkl_missing()), false;
     if (val && vkCreateDebugUtilsMessengerEXT) vkCreateDebugUtilsMessengerEXT(V.inst, &dci, NULL, &V.dbg);
     return true;
 }
@@ -589,7 +583,7 @@ static bool start_device(void)
     VkPhysicalDeviceVulkan13Features f13 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_3_FEATURES, .pNext = rb2 || ri2 ? &want_r2 : NULL,
                                             .synchronization2 = VK_TRUE, .dynamicRendering = VK_TRUE, .shaderDemoteToHelperInvocation = VK_TRUE};
     VkPhysicalDeviceFeatures2 f2 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_FEATURES_2, .pNext = &f13, .features = {.robustBufferAccess = rb}};
-    /* ray tracing (M4, render.c's DXR 1.1 inline RayQuery): acceleration structures, ray queries, buffer addresses */
+    /* ray tracing (inline ray queries): acceleration structures, ray queries, buffer addresses */
     VkPhysicalDeviceRayQueryFeaturesKHR hrq = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_RAY_QUERY_FEATURES_KHR};
     VkPhysicalDeviceAccelerationStructureFeaturesKHR has = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_ACCELERATION_STRUCTURE_FEATURES_KHR, .pNext = &hrq};
     VkPhysicalDeviceVulkan12Features h12 = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_VULKAN_1_2_FEATURES, .pNext = &has};
@@ -621,7 +615,7 @@ static bool start_device(void)
                              .enabledExtensionCount = ndext, .ppEnabledExtensionNames = dext};
     VkResult r = vkCreateDevice(V.phys, &di, NULL, &V.dev);
     if (r != VK_SUCCESS) return logf_("render: Vulkan device failed (%d)\n", (int)r), false;
-    if (!vkl_device(V.dev)) return logf_("render: Vulkan device without %s\n", vkl_missing()), false;
+    if (!vkl_device(V.dev, V.surface != VK_NULL_HANDLE)) return logf_("render: Vulkan device without %s\n", vkl_missing()), false;
     vkGetDeviceQueue(V.dev, V.qfam, 0, &V.queue);
     VkCommandPoolCreateInfo pi = {VK_STRUCTURE_TYPE_COMMAND_POOL_CREATE_INFO, .queueFamilyIndex = V.qfam};
     vkCreateCommandPool(V.dev, &pi, NULL, &V.pool);
@@ -693,7 +687,7 @@ static bool start_present(void)
                                        .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
                                        .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = V.pl};
     VkResult r = vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &gi, NULL, &V.present);
-    out_fmt = VK_FORMAT_R16G16B16A16_SFLOAT;   /* (HDR: the same pass into the FP16 picture; render.c's present_hdr_pso) */
+    out_fmt = VK_FORMAT_R16G16B16A16_SFLOAT;   /* (HDR: the same pass into the FP16 picture) */
     if (r == VK_SUCCESS && vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &gi, NULL, &H.pipe) != VK_SUCCESS) H.pipe = VK_NULL_HANDLE;
     vkDestroyShaderModule(V.dev, vs, NULL);
     vkDestroyShaderModule(V.dev, fs, NULL);
@@ -800,8 +794,8 @@ static void scene_bind(void)
     }
 }
 
-/* the scene's set and pipeline: render.c's make_pso(scene 2) and its root signature's part the shader without ray
-   tracing uses. Vertex: render.c's layout (pos, prev, uv, rect, normal, colour: 76 bytes); depth tested LESS and
+/* the scene's set and pipeline: what the shader without ray
+   tracing uses. Vertex (pos, prev, uv, rect, normal, colour: 76 bytes); depth tested LESS and
    written; no culling; colour R16G16B16A16F + motion R16G16F, depth D32F. */
 static VkPipeline scene_pipe_make(const unsigned char *fsc, size_t fsn, uint32_t targets);
 static bool start_scene(void)
@@ -849,14 +843,15 @@ static VkPipeline scene_pipe_make(const unsigned char *fsc, size_t fsn, uint32_t
     VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
     VkPipelineDepthStencilStateCreateInfo dss = {VK_STRUCTURE_TYPE_PIPELINE_DEPTH_STENCIL_STATE_CREATE_INFO, .depthTestEnable = VK_TRUE,
                                                  .depthWriteEnable = VK_TRUE, .depthCompareOp = VK_COMPARE_OP_LESS};
-    VkPipelineColorBlendAttachmentState ba[5] = {{.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}, {.colorWriteMask = 0xF},
+    VkPipelineColorBlendAttachmentState ba[6] = {{.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}, {.colorWriteMask = 0xF},
                                                  {.colorWriteMask = 0xF}, {.colorWriteMask = 0xF}};
     VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = targets, .pAttachments = ba};
     VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
     VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dyn};
-    /* colour, motion; and with ray tracing High the guides: albedo, specular, normal + roughness (render.c's formats) */
-    VkFormat fmts[5] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
-                        VK_FORMAT_R16G16B16A16_SFLOAT};
+    /* colour, motion; and with ray tracing High the guides: albedo, specular, normal + roughness, how far the
+       mirrored thing is */
+    VkFormat fmts[6] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+                        VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16_SFLOAT};
     VkPipelineRenderingCreateInfo ri = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = targets, .pColorAttachmentFormats = fmts,
                                         .depthAttachmentFormat = VK_FORMAT_D32_SFLOAT};
     VkGraphicsPipelineCreateInfo gi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2, .pStages = st,
@@ -872,7 +867,7 @@ static VkPipeline scene_pipe_make(const unsigned char *fsc, size_t fsn, uint32_t
 }
 
 /* ---------------------------------------------------------------- ray tracing (M4): rt_start (render_vk_rt.h has the rest) */
-/* render.c's start_rt: the ray-traced scene pipeline, the probes' pipeline and set, their two buffers; switched off
+/* the ray-traced scene pipeline, the probes' pipeline and set, their two buffers; switched off
    by the setting but started all the same, so that it can be switched on */
 static void rt_start(void)
 {
@@ -922,10 +917,10 @@ bool render_upload(const Mesh *m)
                          VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | rtu, &st[0]) &&
               upload_buf(&V.ibuf, m->index, sizeof(u32) * (size_t)m->indices, sizeof(u32) * (size_t)MAX(m->indices, 3),
                          VK_BUFFER_USAGE_INDEX_BUFFER_BIT | rtu, &st[1]) &&
-              upload_tex(&V.atlas, ATLAS_SIZE, ATLAS_H, VK_FORMAT_R8G8B8A8_UNORM, m->atlas, 4, &st[2]) &&
+              upload_tex(&V.atlas, ATLAS_SIZE, m->atlas_h, VK_FORMAT_R8G8B8A8_UNORM, m->atlas, 4, &st[2]) &&
               upload_tex(&V.natlas, NATLAS_SIZE, NATLAS_SIZE, VK_FORMAT_R8G8B8A8_UNORM, m->natlas, 4, &st[3]) &&
-              upload_tex(&V.snatlas, ATLAS_SIZE, ATLAS_H, VK_FORMAT_R8G8B8A8_UNORM, m->snatlas, 4, &st[4]) &&
-              upload_tex(&V.saoatlas, ATLAS_SIZE, ATLAS_H, VK_FORMAT_R8_UNORM, m->saoatlas, 1, &st[5]) &&
+              upload_tex(&V.snatlas, ATLAS_SIZE, m->atlas_h, VK_FORMAT_R8G8B8A8_UNORM, m->snatlas, 4, &st[4]) &&
+              upload_tex(&V.saoatlas, ATLAS_SIZE, m->atlas_h, VK_FORMAT_R8_UNORM, m->saoatlas, 1, &st[5]) &&
               upload_tex(&V.grid, 64, 64, VK_FORMAT_R8G8B8A8_UINT, m->grid, 4, &st[6]);
     if (ok && T.ok) {   /* the copies done before the structures read the vertices */
         vfx_mem_barrier();
@@ -1008,7 +1003,7 @@ void render_set_sprites(const Vertex *v, int n)
     if (sprite_cpu) memcpy(sprite_cpu, v, sizeof(Vertex) * (size_t)V.nsprites);
 }
 
-/* the lights' fade by distance (render.c's twin; common.hlsli light_fade) */
+/* the lights' fade by distance (common.hlsli light_fade) */
 static bool g_light_fade = true;
 void render_set_light_fade(bool on) { g_light_fade = on; }
 bool render_light_fade(void) { return g_light_fade; }
@@ -1021,7 +1016,7 @@ void render_set_torch(bool on, const float pos[3], const float color[3], float i
     for (int j = 0; j < 3; j++) g->col[j] = color[j] * intensity;
     g->col[3] = on ? 1.0f : 0.0f;
 }
-/* the player's light as the original's (render.c's render_set_torch_original) */
+/* the player's light as the original's */
 void render_set_torch_original(bool on, const float pos[3], const float eye[3], int level, float range, float exponent)
 {
     gpu_idle();
@@ -1146,7 +1141,7 @@ bool render_init(const RenderConfig *cfg)
               make_buf(&V.ptx_up2, (VkDeviceSize)V.ui_w * V.ui_h * 4, VK_BUFFER_USAGE_TRANSFER_SRC_BIT, host, 0) &&
               make_buf(&V.cbuf, 4096, VK_BUFFER_USAGE_UNIFORM_BUFFER_BIT, host, 0) &&
               make_buf(&V.readback, (VkDeviceSize)w * h * 4, VK_BUFFER_USAGE_TRANSFER_DST_BIT, host, VK_MEMORY_PROPERTY_HOST_CACHED_BIT) &&
-              /* the scene's (render.c's lights_buf, tiles_buf, sprite_vb; the atlas's rows on their way) */
+              /* the scene's (the lights, the tiles' lists, the cards; the atlas's rows on their way) */
               make_buf(&V.lights, sizeof(GpuLight) * (MAX_LIGHTS + 1), VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, 0) &&
               make_buf(&V.tiles, sizeof(u32) * 64 * 64 * TILE_LIGHTS, VK_BUFFER_USAGE_STORAGE_BUFFER_BIT, host, 0) &&
               make_buf(&V.sprite_vb, sizeof(Vertex) * RENDER_MAX_SPRITE_VERTS, VK_BUFFER_USAGE_VERTEX_BUFFER_BIT | VK_BUFFER_USAGE_STORAGE_BUFFER_BIT,
@@ -1165,15 +1160,15 @@ bool render_init(const RenderConfig *cfg)
     rt_start();
     dlss_start();   /* always (when the card has it): the settings only say whether DLSS starts on */
     DL.on = DL.ok && cfg->dlss;
-    g_rt_high = cfg->rt_high;   /* (render.c's R.high_on) */
-    if (DL.ok && T.ok) DL.scene_rth = scene_pipe_make(SCENE_PS_RTH_SPV, sizeof SCENE_PS_RTH_SPV, 5);
+    g_rt_high = cfg->rt_high;
+    if (DL.ok && T.ok) DL.scene_rth = scene_pipe_make(SCENE_PS_RTH_SPV, sizeof SCENE_PS_RTH_SPV, 6);
     set_dlss_text();
     g_rp_ok = vfx_particles_start();   /* (used only while fx_particles is on) */
     g_rd_ok = vfx_decals_start();      /* (fx_decals) */
     vvol_start();                      /* (the fog and smoke: used only while the Fog and smoke row is on) */
     if (cfg->hwnd && !make_swapchain() && !V.sc_stale) return render_shutdown(), false;
     V.up = true;
-    /* (render.c's form: the GPU, the size, the shadows' way, DLSS's line) */
+    /* (the GPU, the size, the shadows' way, DLSS's line) */
     const char *rtw = T.ok && !T.off ? "ray tracing (ray queries) with bounced light" : "shadows through the tile grid";
     if (DL.ok)
         snprintf(V.status, sizeof V.status, "%s, output %dx%d, Vulkan, %s, DLSS %s (render %dx%d)", V.gpu, w, h, rtw,
@@ -1346,7 +1341,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     gpu_idle();   /* (the last frame done before this one's constants and buffers are written) */
     if (!V.up || !cam || !look) return false;
     const double pf_t0 = pf_ms();
-    /* ---- the frame's constants and the lights: render.c's render_frame, its lines in its order (R. is V. here) ---- */
+    /* ---- the frame's constants and the lights ---- */
     bool dlss = DL.on && DL.ok;
     int rw = dlss ? DL.rw : V.cfg.w, rh = dlss ? DL.rh : V.cfg.h;
     reset = reset || !V.have_prev;
@@ -1354,7 +1349,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     if (dlss) {
         /* the jitter's phases: 8 * (output / render)^2 as NVIDIA asks, 16 at least (what every mode had; DLAA's still) */
         int phases = MAX(16, (int)(8.0f * (float)V.cfg.w * (float)V.cfg.w / ((float)rw * (float)rw) + 0.5f));
-        static int jh = -1;   /* UWVIEW_JITTER_HOLD=1 (the checks only: tools\vkcompare.py): one jitter phase, every run alike */
+        static int jh = -1;   /* UWVIEW_JITTER_HOLD=1 (the checks only): one jitter phase, every run alike */
         if (jh < 0) { const char *e = getenv("UWVIEW_JITTER_HOLD"); jh = e && *e && *e != '0'; }
         int ph = (int)((jh ? 0u : V.frame) % (unsigned)phases) + 1;
         jx = halton(ph, 2) - 0.5f;
@@ -1389,7 +1384,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     c->look[0] = 0.06f, c->look[1] = look->bounce, c->look[2] = reset ? 0.0f : 0.93f, c->look[3] = look->sheen;
     c->size[0] = (float)rw, c->size[1] = (float)rh, c->size[2] = V.cfg.exposure, c->size[3] = 0;
     float gamma = look->gamma > 0.1f ? look->gamma : 1.0f;
-    c->post[0] = 1.0f / V.cfg.exposure, c->post[1] = 1.0f, c->post[2] = 1.0f / (2.2f * gamma), c->post[3] = (float)V.ui_s;
+    c->post[0] = 1.0f / V.cfg.exposure, c->post[2] = 1.0f / (2.2f * gamma), c->post[3] = (float)V.ui_s;
     hdr_follow();   /* HDR output (render_set_hdr): the swap chain's format follows the setting and the monitor */
     c->hdr[0] = H.on ? 1.0f : 0.0f, c->hdr[1] = g_hdr_paper / 80.0f;
     c->hdr[2] = render_hdr_peak() / g_hdr_paper, c->hdr[3] = g_light_fade ? 1.0f : 0.0f;   /* (w: the lights' fade, light_fade) */
@@ -1534,12 +1529,12 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     }
     const bool parts = g_fx.particles && g_rp_ok, decals = g_fx.decals && g_rd_ok;
     const bool rt_live = T.ok && T.level_ok && !T.off && V.level;
-    if (rt_live) {   /* render.c's order: the pictures' structures, then the probes, then the scene */
-        cards_as_build(cam->pos);
+    if (rt_live) {   /* the pictures' structures, then the probes, then the scene */
+        cards_as_build(cam->pos, look->steady);
         probes_pass();
     }
     pf_mark(PF_RT);
-    if (parts) {   /* the particles moved (render_vk_fx.h), drawn after the level and its pictures: render.c's lines */
+    if (parts) {   /* the particles moved (render_vk_fx.h), drawn after the level and its pictures */
         float right[3] = {cosf(cam->yaw), 0, -sinf(cam->yaw)}, f3[3] = {fwd_of(cam, 0), fwd_of(cam, 1), fwd_of(cam, 2)};
         float up[3] = {f3[1] * right[2] - f3[2] * right[1], f3[2] * right[0] - f3[0] * right[2], f3[0] * right[1] - f3[1] * right[0]};
         float torch[4] = {cam->pos[0], cam->pos[1], cam->pos[2], g_fullbright ? 99.0f : 4.0f};
@@ -1552,18 +1547,18 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     pf_mark(PF_VOL);
     {   /* the scene: colour (cleared 0 0 0 1), motion (0), depth (the far plane); the level indexed, then the cards.
            The viewport's height is negative (y from the bottom up), so clip space is D3D12's (y up) and the picture,
-           SV_Position, ddx / ddy and the motion vectors come out as render.c's without a shader switch */
+           SV_Position, ddx / ddy and the motion vectors need no switch in the shaders */
         barrier(V.scene.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         barrier(V.motion.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
         barrier_a(V.depth.img, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
-        VkRenderingAttachmentInfo sa[5] = {
+        VkRenderingAttachmentInfo sa[6] = {
             {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = V.scene.view, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
              .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.color = {{0, 0, 0, 1}}}},
             {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = V.motion.view, .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL,
              .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR, .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.color = {{0, 0, 0, 0}}}}};
-        Img *guides[3] = {&DL.albedo, &DL.spec, &DL.nrough};
+        Img *guides[4] = {&DL.albedo, &DL.spec, &DL.nrough, &DL.hitd};
         if (high)   /* where nothing is drawn: the guides' "sky" (albedo 0.5, nothing else) */
-            for (int g = 0; g < 3; g++) {
+            for (int g = 0; g < 4; g++) {
                 barrier(guides[g]->img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
                 sa[2 + g] = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = guides[g]->view,
                                                         .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
@@ -1574,7 +1569,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
                                         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
                                         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.depthStencil = {1.0f, 0}}};
         VkRenderingInfo sri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {(uint32_t)V.cfg.w, (uint32_t)V.cfg.h}}, .layerCount = 1,
-                               .colorAttachmentCount = high ? 5u : 2u, .pColorAttachments = sa, .pDepthAttachment = &da};
+                               .colorAttachmentCount = high ? 6u : 2u, .pColorAttachments = sa, .pDepthAttachment = &da};
         vkCmdBeginRendering(V.cmd, &sri);
         if (V.level) {
             VkViewport svp = {0, (float)rh, (float)rw, -(float)rh, 0, 1};
@@ -1616,13 +1611,13 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         barrier(V.motion.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         barrier_a(V.depth.img, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         if (high)
-            for (int g = 0; g < 3; g++) barrier(guides[g]->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+            for (int g = 0; g < 4; g++) barrier(guides[g]->img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
         pf_mark(PF_SCENE);
         if (vol && V.level) vvol_draw(rw, rh);
         pf_mark(PF_VOLDRAW);
     }
     /* DLSS (or Ray Reconstruction); the present pass shows its output, or the scene's colour */
-    const bool up = dlss && dlss_evaluate(high, jx, jy, rw, rh, reset);
+    const bool up = dlss && dlss_evaluate(high, look->mirror, jx, jy, rw, rh, reset);
     if (dlss && !up) c->size[3] = 1;   /* (the scene itself is shown: present.hlsl scales it up) */
     present_source(up ? &DL.out : &V.scene);
     if (c->gfx[0] > 0) glow_draw(up ? &DL.out : &V.scene);
@@ -1688,7 +1683,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         VkResult r = vkQueuePresentKHR(V.queue, &pi);
         if (r == VK_ERROR_OUT_OF_DATE_KHR || r == VK_SUBOPTIMAL_KHR) V.sc_stale = true;
         else if (r < 0) logf_("render: Vulkan present failed (%d)\n", (int)r);
-        if (!g_overlap) vkQueueWaitIdle(V.queue);   /* (one frame at a time, as render.c: the present's semaphore free again) */
+        if (!g_overlap) vkQueueWaitIdle(V.queue);   /* (one frame at a time, so the present's semaphore free again) */
     }
     pf_end(pf_t1 - pf_t0, pf_t2 - pf_t1, pf_t3 - pf_t2, pf_ms() - pf_t3);
     memcpy(V.prev_vp, c->vp_nojit, 64);
@@ -1811,20 +1806,3 @@ void render_set_raytracing(bool on)
 void render_set_rt_high(bool on) { g_rt_high = on; }
 bool render_rt_high_wanted(void) { return g_rt_high; }
 bool render_rt_high_active(void) { return DL.high_active; }
-bool render_dlss5_available(void) { return false; }
-bool render_dlss5_on(void) { return false; }
-bool render_set_dlss5(bool on) { (void)on; return false; }
-void render_set_dlss5_style(int style) { (void)style; }
-void render_set_dlss5_params(float intensity, float structure) { (void)intensity, (void)structure; }
-
-/* the D3D12 passes' entry points (uwview.c's RenderFxPasses names them): not used here, the effects' passes are
-   render_vk_fx.h's, started by render_init and called by render_frame */
-bool rfx_particles_init(void *dev) { (void)dev; return false; }
-void rfx_particles_frame(void *cl, const float vp[16], const float eye[3], float exposure, const float right[3], const float up[3],
-                         const float torch[4], const float torchc[3])
-{
-    (void)cl, (void)vp, (void)eye, (void)exposure, (void)right, (void)up, (void)torch, (void)torchc;
-}
-void rfx_particles_draw(void *cl, size_t rtv, size_t dsv) { (void)cl, (void)rtv, (void)dsv; }
-bool rfx_decals_init(void *dev) { (void)dev; return false; }
-void rfx_decals_draw(void *cl, const float vp[16], size_t rtv, size_t dsv) { (void)cl, (void)vp, (void)rtv, (void)dsv; }

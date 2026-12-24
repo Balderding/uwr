@@ -11,7 +11,7 @@ uwr is four layers. All but the first are ours.
 | The game: the rules and the original's code, as C | `underworld-exhumed\uw1` (`src\combat`, `critter`, `motion`, ...) | underworld-exhumed. The rules folders are never edited by us; `src\port\` holds some files of ours (section 4). |
 | The platform backend: window, keys, pointer, timing, sound output | `port\win32\plat_win32.c` (Windows), `port\sdl3\plat_sdl3.c` (Linux plan) | ours |
 | The front end and the game wrappers: our menus, our panels, input routing, the snapshots the renderer needs, sound, the language model | the rest of `port\win32\` | ours |
-| The renderer DLLs: `uwview.dll` (D3D12) and `uwview_vk.dll` (Vulkan) | `src\uwview.c` plus `src\render.c` (D3D12) or `src\render_vk.c` (Vulkan), and the files listed in section 2 | ours |
+| The renderer: `uwview.dll` (`libuwview.so` on Linux) | `src\uwview.c` plus `src\render_vk.c`, and the files listed in section 2 | ours |
 
 `port\win32\*` is the source of truth. `tools\portwin32.py` copies it into the exhumed tree at build time, so never
 edit the copy there. The front end only reads the game's state (and sends a few commands through `uwinv.c`); it
@@ -56,18 +56,12 @@ Other documents: `port\README.md` (the backend in depth, threads, `plat_win32.c`
 
 ### The renderer DLLs (src\)
 
-`uwview.c` is shared by both DLLs. The D3D12 renderer is `render.c`; the Vulkan one is `render_vk.c`. Both sit behind
-`render.h`.
+`uwview.c` is the DLL's C face; the renderer behind it is `render_vk.c` (Vulkan), through `render.h`.
 
 | File | Job |
 | --- | --- |
 | `uwview.c` | The DLL's C face (`uwv_*` entry points the backend finds by name). Takes each frame's game snapshot, builds the scene, drives the renderer, draws our menu, panel, message box, effects. |
-| `render.c` | D3D12 renderer: scene pass, lights and flames, shadows, ray tracing, DLSS, present. |
-| `render_particles.c` | GPU particles (embers, sparks, blood, splashes) for the D3D12 renderer. |
-| `render_decals.c` | Decals lying on the floor, for the D3D12 renderer. |
-| `ngx.c` | NVIDIA NGX (DLSS) through D3D12. |
-| `nrbridge.c` | Builds `uw_nvngx_port.dll` (`portwin32.py` copies it beside the exe as `uw_nvngx.dll`), the bridge to the DLSS 5 neural DLL. A DLL of its own, not part of `uwview.dll`. |
-| `render_vk.c` | Vulkan renderer (device, swap chain, present, scene, effects, ray tracing, DLSS). Its helper headers: `render_vk_cpu.h` (render.c's CPU side, copied and checked), `render_vk_fx.h`, `render_vk_rt.h`, `render_vk_dlss.h`, `render_vk_vol.h`. |
+| `render_vk.c` | Vulkan renderer (device, swap chain, present, scene, effects, ray tracing, DLSS). Its helper headers: `render_vk_cpu.h` (the constants, flames and matrices), `render_vk_fx.h`, `render_vk_rt.h`, `render_vk_dlss.h`, `render_vk_vol.h`. |
 | `vk_load.c` | Opens the Vulkan loader at run time and takes the functions from it. |
 | `ngx_vk.c` | NGX (DLSS) through Vulkan. |
 | `ui.c` | Overlay drawing for our interface: buttons, text, leather. |
@@ -79,7 +73,7 @@ Other documents: `port\README.md` (the backend in depth, threads, `plat_win32.c`
 | `normals.c`, `lights.c` | The relief maps (normal/AO/height) for textures and the light list. |
 | `base.c`, `png.c` | Paths and small helpers, `fatal` (logged with file and line where the build links rlog.c); PNG reading and writing. |
 | `gr.c`, `audio.c`, `conv.c`, `extract.c`, `level.c`, `world.c`, `models.c`, `objdata.c`, `orig.c`, `xmidi.c`, `sound.c`, `sfx.c`, `songs.c`, `collide.c` | Readers of the original's data files and ports of some of its routines (graphics, levels, models, objects, music and sound). Compiled into the DLLs (the `COMMON` list in `tools\buildview.cmd`). |
-| `shaders\*.hlsl` | The shaders (scene, probes, present, particles, decal, volume). `buildview.cmd` compiles them to headers (DXIL for D3D12, SPIR-V for Vulkan). |
+| `shaders\*.hlsl` | The shaders (scene, probes, present, particles, decal, volume). `tools\shaders.cmd` compiles them to headers (SPIR-V). |
 | `uwmind.c` | `uwmind.dll`, the language model runner over llama.cpp. A DLL of its own, loaded by `uwmindhost.c`. |
 
 Not part of uwr: `game.c`, `main.c` and the rest of the old standalone engine (`uw.exe`).
@@ -95,7 +89,7 @@ Not part of uwr: `game.c`, `main.c` and the rest of the old standalone engine (`
    They lock, so the window thread can read them.
 4. Each pass, `uwfront.c` builds the picture for the renderer: the snapshots, the game's screen as the interface
    layer, and our menu, panel and message box state.
-5. `uwview.dll` or `uwview_vk.dll` (`uwview.c` plus `render.c` or `render_vk.c`) draws the 3D scene with our own
+5. `uwview.dll` (`uwview.c` plus `render_vk.c`) draws the 3D scene with our own
    lighting and effects, lays the interface layer over it and presents to the window. If the DLL is missing, the
    backend falls back to GDI and the original's own picture.
 6. Sound: the game's effects raise events. `uwaudio.c` plays them positionally through OpenAL Soft. `uwacoustic.c`
@@ -147,7 +141,8 @@ hit points, rolls, quest bits) stay the same for the same inputs.
 
 ## 5. How to build
 
-Use the Python 3.13 at `<python 3.13>`.
+Everything goes through `uwr.py` at the repository's root (Python 3.12 or newer): `uwr.py build [windows|linux|all]`, `try`, `test`,
+`install`, `release`; `uwr.py --help` says what each does. The steps it runs:
 
 - **Game and backend:** `python -I tools\portwin32.py [--debug|--release]`
   - Copies `port\win32\` into the exhumed tree, runs `tools\buildview.cmd` (renderers and bridge), then Exhume's
@@ -156,10 +151,11 @@ Use the Python 3.13 at `<python 3.13>`.
   - Result: `underworld-exhumed\uw1\build\port\uw1port.exe`, with the DLLs beside it.
 - **UWR_AREA:** set `UWR_AREA=<name>` to build in a private area. The program goes to `build\port-<name>` and the
   renderers to `build\areas\<name>`, so sessions never collide. Unset, the shared `build\port` is used.
-- **Renderers alone:** `tools\buildview.cmd` makes `uwview.dll`, `uwview_vk.dll`, `uw_nvngx_port.dll` (copied beside the exe as `uw_nvngx.dll`), and
-  compiles the shaders. It checks `render_vk_cpu.h` against `render.c` and the shader struct layouts first.
-- **Release folder:** `python -I tools\makeflat.py` assembles `dist\uwr` (the original's files untouched, `uwr.exe`,
-  the DLLs, and our own files under `uwr\`). `tools\makedist.py` packs the older `dist\UW1`.
+- **Renderers alone:** `tools\buildview.cmd` makes `uwview.dll` and `uwtour.exe`, and
+  compiles the shaders. It checks the shader struct layouts first.
+- **A game folder:** `uwr.py try` copies the installed game (`UWR_GAME` in `uwr.local`) to `work\game-NAME` with that build's
+  programs; `uwr.py install` puts them in the installed game and keeps what they replace in `build\backup`.
+- **The release's zips:** `tools\release.py`, run by `uwr.py release`.
 - **Log:** `uwr.log` is in `<home>\logs\` (home is the game's user folder, `dist\uwr\uwr\home` in the release folder).
   It is rotated to `uwr.1.log` once past 5 MB. Not written for off-screen runs (`UWPORT_OFFSCREEN`) or when the
   program's output is already a file or pipe.

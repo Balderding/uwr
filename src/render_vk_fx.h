@@ -4,7 +4,7 @@
  * marks on the floor, a quad each). The CPU side is theirs line for line (the ring, the live count, the marks' spread
  * and colours); only the GPU calls differ. Included by render_vk.c after its helpers (V, make_buf, shader, rv_ticks).
  *
- * As render.c: the particles are moved before the scene is drawn (vfx_particles_frame, outside a rendering), and the
+ * the particles are moved before the scene is drawn (vfx_particles_frame, outside a rendering), and the
  * decals then the particles are drawn after the level and its cards into the scene's colour with its depth tested and
  * not written (vfx_draw, inside a rendering of colour + depth only: the motion is not theirs). Bindings as
  * buildview.cmd's SPV flags give them: b0 at 0, t0 at 16, u0 at 48. */
@@ -14,7 +14,9 @@
 #include "particles_cs_update_spv.h"
 #include "particles_ps_spv.h"
 #include "particles_vs_spv.h"
+#include "particle_pics.h"
 
+static bool upload_tex(Img *m, int w, int h, VkFormat fmt, const u8 *px, int bpt, Buf *stage);   /* (render_vk.c, further down) */
 #define RP_SPAWN_MAX 8192
 #define RD_MAX 512
 
@@ -34,6 +36,8 @@ static struct {
     VkPipeline spawn_pipe, update_pipe, draw_pipe;
     VkDescriptorSet cset, gset;      /* compute: b0, u0 the particles, t0 the spawns; the draw: b0, t0 the particles */
     Buf parts, spawn_up, pcb;
+    Img pics;            /* their pictures (particle_pics.h) */
+    VkSampler samp;
     int nspawn;          /* waiting for the next frame */
     unsigned head;       /* the next slot */
     bool clear;          /* all cleared at the next frame (a level change) */
@@ -129,11 +133,13 @@ static VkPipeline vfx_compute(const unsigned char *code, size_t n, const char *e
 static bool vfx_pool(void)
 {
     if (F.pool) return true;
-    VkDescriptorPoolSize ps[2] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4}};
-    VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 3, .poolSizeCount = 2, .pPoolSizes = ps};
+    VkDescriptorPoolSize ps[4] = {{VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 3}, {VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 4},
+                                  {VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 2}, {VK_DESCRIPTOR_TYPE_SAMPLER, 2}};
+    VkDescriptorPoolCreateInfo dpi = {VK_STRUCTURE_TYPE_DESCRIPTOR_POOL_CREATE_INFO, .maxSets = 3, .poolSizeCount = 4, .pPoolSizes = ps};
     return vkCreateDescriptorPool(V.dev, &dpi, NULL, &F.pool) == VK_SUCCESS;
 }
 
+int render_particle_pics = 1;
 /* render_particles.c's rfx_particles_init */
 static bool vfx_particles_start(void)
 {
@@ -142,10 +148,22 @@ static bool vfx_particles_start(void)
     if (!vfx_pool()) return logf_("render: particles: no descriptor pool\n"), false;
     /* one layout for both sets: b0; t0 (16) the spawns for the compute passes, the particles for the draw; u0 (48)
        the particles for the compute passes */
-    VkDescriptorSetLayoutBinding b[3] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, NULL},
+    VkSamplerCreateInfo si = {VK_STRUCTURE_TYPE_SAMPLER_CREATE_INFO, .magFilter = VK_FILTER_LINEAR, .minFilter = VK_FILTER_LINEAR,
+                              .addressModeU = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE, .addressModeV = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE,
+                              .addressModeW = VK_SAMPLER_ADDRESS_MODE_CLAMP_TO_EDGE};
+    if (vkCreateSampler(V.dev, &si, NULL, &F.samp) != VK_SUCCESS) return logf_("render: particles: no sampler\n"), false;
+    Buf st = {0};
+    begin_cmd();
+    bool up = upload_tex(&F.pics, PARTICLE_PICS_W, PARTICLE_PICS_H, VK_FORMAT_R8_UNORM, PARTICLE_PICS, 1, &st);
+    up = submit_wait(VK_NULL_HANDLE, VK_NULL_HANDLE) && up;
+    free_buf(&st);
+    if (!up) return logf_("render: particles: no pictures\n"), false;
+    VkDescriptorSetLayoutBinding b[5] = {{0, VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, 1, all, NULL},
                                          {16, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, NULL},
-                                         {48, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, NULL}};
-    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 3, .pBindings = b};
+                                         {48, VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, 1, all, NULL},
+                                         {17, VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, 1, all, NULL},
+                                         {64, VK_DESCRIPTOR_TYPE_SAMPLER, 1, all, &F.samp}};
+    VkDescriptorSetLayoutCreateInfo li = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_LAYOUT_CREATE_INFO, .bindingCount = 5, .pBindings = b};
     if (vkCreateDescriptorSetLayout(V.dev, &li, NULL, &F.pdsl) != VK_SUCCESS) return logf_("render: particles: no set layout\n"), false;
     VkPipelineLayoutCreateInfo pli = {VK_STRUCTURE_TYPE_PIPELINE_LAYOUT_CREATE_INFO, .setLayoutCount = 1, .pSetLayouts = &F.pdsl};
     if (vkCreatePipelineLayout(V.dev, &pli, NULL, &F.ppl) != VK_SUCCESS) return logf_("render: particles: no pipeline layout\n"), false;
@@ -167,14 +185,17 @@ static bool vfx_particles_start(void)
     if (vkAllocateDescriptorSets(V.dev, &dai, sets) != VK_SUCCESS) return logf_("render: particles: no descriptor sets\n"), false;
     F.cset = sets[0], F.gset = sets[1];
     VkDescriptorBufferInfo cb = {F.pcb.buf, 0, sizeof(RpConst)}, pb = {F.parts.buf, 0, VK_WHOLE_SIZE}, sb = {F.spawn_up.buf, 0, VK_WHOLE_SIZE};
-    VkWriteDescriptorSet w[6] = {
+    VkDescriptorImageInfo im = {.imageView = F.pics.view, .imageLayout = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL};
+    VkWriteDescriptorSet w[8] = {
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.cset, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &cb},
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.cset, .dstBinding = 16, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &sb},
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.cset, .dstBinding = 48, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &pb},
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.gset, .dstBinding = 0, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_UNIFORM_BUFFER, .pBufferInfo = &cb},
         {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.gset, .dstBinding = 16, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &pb},
-        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.gset, .dstBinding = 48, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &pb}};
-    vkUpdateDescriptorSets(V.dev, 6, w, 0, NULL);
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.gset, .dstBinding = 48, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_STORAGE_BUFFER, .pBufferInfo = &pb},
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.cset, .dstBinding = 17, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &im},
+        {VK_STRUCTURE_TYPE_WRITE_DESCRIPTOR_SET, .dstSet = F.gset, .dstBinding = 17, .descriptorCount = 1, .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &im}};
+    vkUpdateDescriptorSets(V.dev, 8, w, 0, NULL);
     F.clear = true;   /* the buffer starts as whatever the memory held: cleared at the first frame */
     F.pok = true;
     return true;
@@ -226,7 +247,7 @@ static void vfx_particles_frame(const float vp[16], const float eye[3], float ex
     memcpy(c->right, right, 12), memcpy(c->up, up, 12);
     c->sim[0] = dt, c->sim[1] = (float)F.nspawn, c->sim[2] = (float)F.head, c->sim[3] = F.clear ? 1.0f : 0.0f;
     memcpy(c->torch, torch, 16), memcpy(c->torchc, torchc, 12);
-    c->misc[0] = (float)RP_MAX;
+    c->misc[0] = (float)RP_MAX, c->misc[1] = render_particle_pics ? 1.0f : 0.0f;
     vkCmdBindDescriptorSets(V.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.ppl, 0, 1, &F.cset, 0, NULL);
     /* the update first (the clear kills the old), then the new ones placed (moved from the next frame) */
     vkCmdBindPipeline(V.cmd, VK_PIPELINE_BIND_POINT_COMPUTE, F.update_pipe);
@@ -324,7 +345,7 @@ static void vfx_decals_frame(const float vp[16])
 }
 
 /* the marks on the floor, then the particles, inside a rendering of the scene's colour and depth with the scene's
-   viewport and scissor set (render.c's order: the decals under the particles) */
+   viewport and scissor set (the decals under the particles) */
 static void vfx_draw(bool decals, bool parts)
 {
     VkDeviceSize zero = 0;
@@ -353,6 +374,8 @@ static void vfx_stop(void)
     if (F.pool) vkDestroyDescriptorPool(V.dev, F.pool, NULL);
     if (F.pdsl) vkDestroyDescriptorSetLayout(V.dev, F.pdsl, NULL);
     if (F.ddsl) vkDestroyDescriptorSetLayout(V.dev, F.ddsl, NULL);
+    if (F.samp) vkDestroySampler(V.dev, F.samp, NULL);
+    free_img(&F.pics);
     free_buf(&F.parts), free_buf(&F.spawn_up), free_buf(&F.pcb), free_buf(&F.dvb), free_buf(&F.dcb);
     memset(&F, 0, sizeof F);
 }

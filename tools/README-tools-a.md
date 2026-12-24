@@ -1,6 +1,8 @@
-# tools\ (a to options_patch.py): what each one is for
+# tools\ (a to o): what each one is for
 
-This guide covers the files in `tools\` whose names sort before `p` (`adv.py` to `options_patch.py`, plus the
+To build, try, test, install or pack the game: `python uwr.py --help` at the repository's root. It runs the tools below.
+
+This guide covers the files in `tools\` whose names sort before `p` (from `adv.py` on, plus the
 `*.cmd`, `*.txt` and `*.cmake` files in that range). The `proof_*`, `verify*`, `portwin32.py` and the other later
 names are described elsewhere. `uwr_export.py` is not covered here.
 
@@ -89,55 +91,12 @@ case names on the command line (all cases when none) and exits with the number o
 | File | What it does | Run |
 | --- | --- | --- |
 | `core.py` | Builds the rules core: underworld-exhumed's byte-matched C (`uw1\src`: motion, combat, critter, obj, event, inv, conv, map, game, plus listed sys helpers) compiled unchanged with clang through Exhume's portability headers -> `build\core\core.a`. Sources and headers are copied to `build\core\src` / `build\core\inc` with Turbo C's plain `unsigned` made `uint16`. Links `src\core_glue.c` and the other glue files; for every name still missing it writes stubs into `build\gen\core_stubs.c` (function stubs log their name and return 0; data stubs are zeroed blocks; function vs data decided from clang's AST), plus `core_tab.c`, `core_stubs.txt`, `core_sinks.txt`. `CORE_INSTR=1` builds an instrumented copy into `build\core_instr` for `coreproof`'s trace. | `uv run --no-project python -I tools/core.py` |
-| `buildview.cmd` | Compiles the HLSL shaders with dxc into `build\gen\*.h`, then builds our D3D12 renderer `build\uwview.dll` (`src\uwview.c` over `src\render.c` and the shared engine sources), the DLSS 5 bridge `build\uw_nvngx_port.dll` (`src\nrbridge.c`), and `build\uwtour.exe` (the renderer with no game, every level and item pictures, `tests\uwtour.c`). Run by `tools\portwin32.py`. | `tools\buildview.cmd` |
+| `buildview.cmd` | Compiles the HLSL shaders with dxc into `build\gen\*.h`, then builds our renderer `build\uwview.dll` (`src\uwview.c` over `src\render_vk.c` and the shared engine sources), and `build\uwtour.exe` (the renderer with no game, every level and item pictures, `tests\uwtour.c`). Run by `tools\portwin32.py`. | `tools\buildview.cmd` |
 | `buildmunt.cmd` | Builds Munt's libmt32emu (`external\mt32emu`, LGPL 2.1+) into `build\munt\mt32emu.dll` and `build\munt\libmt32emu.dll.a`, with `build\munt\include\mt32emu` as a junction to the source. Skips the build when both files exist. Run by `tools\portwin32.py`. | `tools\buildmunt.cmd` |
 | `buildllama.cmd` | Builds llama.cpp (`external\llama.cpp`) out of source into `build\llama` with clang for the MinGW target: the core as DLLs and every CPU variant as its own DLL (ggml picks the best one at start). `vulkan` adds the Vulkan backend (needs the Vulkan SDK in `<tools>\vulkan-sdk`). Uses `cmake --fresh`. | `tools\buildllama.cmd [vulkan]` |
 | `clang-mingw-host.cmake` | CMake toolchain file for llama.cpp's `vulkan-shaders-gen` helper (built and run only during the build), so it is also built with clang for the MinGW target. Used by `buildllama.cmd vulkan`. | (not run directly) |
 | `buildmind.cmd` | Against `build\llama` (run `buildllama.cmd` first): builds `build\llama\bin\uwmind_bench.exe` (`tests\uwmind_bench.c`), `uwmind.dll` (`src\uwmind.c`, the model runner the game loads, `port\win32\uwmindhost.c`), and `uwmind_score.exe` (`tests\uwmind_score.c`, times uwmind.dll as the game uses it). | `tools\buildmind.cmd` |
 | `buildtokcheck.cmd` | Builds `build\llama\bin\uwmind_tokcheck.exe` (`tests\uwmind_tokcheck.c`: uwmind.c's choice-token check) and runs it on llama.cpp's vocabulary-only files: the SentencePiece ones must fail (0), the GPT-2-style ones pass (1). | `tools\buildtokcheck.cmd` |
-| `makedist.py` | Assembles `dist\UW1`, the self-contained game folder: uw-new.exe, uw-original.exe, uwview.dll, uw_nvngx.dll, mt32emu.dll + roms\, dlss\, bin\ (OpenAL Soft, Steam Audio), game\, Play.cmd / UW-New.cmd / UW-Original.cmd. Copies only named files and folders, checks the total size before writing (a whole-tree copy once filled O:), leaves identical files alone, never deletes. | `<python 3.13> -I tools\makedist.py` |
-| `makerelease.py` | Packs `dist\UW1` into `release\UW1-<date>` (a folder) and `release\UW1-<date>.zip`, including game\, renderer, DLSS, roms\, llm\ and home\ with this PC's paths removed from the settings; leaves out logs\, videos\, home\recordings\. Refuses if the folder or zip already exists; writes a VERSION.txt. | `python -I tools\makerelease.py [NAME]` |
-
-## 6. One-off source patch scripts (`*_patch.py`)
-
-All of these date from 2026-11-07 / 2026-11-08 and edited **uo-new's own C engine** (`src\*.c`, `src\*.h`) or
-`NOTES.md`, before the rules core (`core.py`, 2026-11-09) took over the rules. Each was run once as
-`python -I tools\X_patch.py <uo-new root>` and is kept as a record of the change; its result is in git history
-(the commit that added the script). Each replaces anchor texts after asserting each anchor occurs exactly once, and
-most keep the file's line ends (CRLF or LF). They are not meant to be run again.
-
-| File | Edited | The change it applied |
-| --- | --- | --- |
-| `eat_patch.py` | extract.c, objdata.h/.c, inventory.c/.h | Eating and drinking (UW.EXE 0x374ee); hunger and fatigue from the player tick (0x2acbd: counter 1-24, at 24 hunger falls 3-6 and fatigue rises); status line; objects.txt v3 with the food table. |
-| `notes_eat_patch.py` | NOTES.md | Notes for eating, hunger, fatigue and the player tick's 24-tick cycle (with the lantern-duration correction). |
-| `game_creatures_patch.py` | game.c, game.h, main.c | Creatures: animation, simple AI, combat. |
-| `game_doors_patch.py` | game.h, game.c, main.c | Doors, move triggers (stairs, traps), collision with doors. |
-| `game_items_patch.py` | game.c, game.h, main.c | game.c uses objdata (names, look) and inventory (pack, lights); Look (L / left click on a non-creature); E on what cannot be picked up looks at it; main.c: the look key, right click = use. |
-| `game_talk_patch.py` | game.h, game.c, main.c | Talking to creatures (conversations). |
-| `main_game_patch.py` | main.c | Wires the game module (inventory, light from items, interface) into main.c. |
-| `main_music_patch.py` | main.c | Music settings and start/stop. |
-| `objects_extract_patch.py` | extract.c | extract.c writes `data\objects\objects.txt` (COMOBJ.DAT + OBJECTS.DAT's armour and container tables), the table objdata.c reads. |
-| `objects_kind_patch.py` | extract.c, objdata.c/.h, inventory.c | COMOBJ byte 3 bits 6-7 read as a kind (0 thing, 1 weapon/armour, 3 container), not "stack"; objects.txt gets a version line (v2) and the engine remakes an older copy. |
-| `notes_items_patch.py` | NOTES.md, run-tests.cmd | Notes on objects, look, inventory, the exe map, the DGROUP correction; new checks in run-tests.cmd. |
-| `inv_layout_patch.py` | inventory.c | Wider inventory board with labelled holes; equipping by dropping on the figure (armour by the armour table, weapons right hand, shields left, lights a shoulder, rings a ring), the replaced item onto the pointer. |
-| `keys_patch.py` | game.c, inventory.h/.c | Locks and keys as UW.EXE has them (file 0x36b55, 0x3831b): lock 0x10F locked when flags bit 0 set; a key (0x100, 0x102-0x10E) fits when its owner field = the lock's link & 0x1ff. |
-| `lights_original_patch.py` | extract.c, game.c, lights.c | Lights as in the original: no wall torches, no floating light; the player's lights burn down by UW.EXE's rule (light table of OBJECTS.DAT, a tick every 21 s). |
-| `lights_original_patch2.py` | lights.c (CRLF) | Second half of the above: default lights.txt and `lights_load` without the wall torches; the floating light becomes a comment. |
-| `notes_lights_patch.py` | NOTES.md | Notes for the lights as in the original. |
-| `levels_patch.py` | game.c, inventory.h/.c | Experience, levels, skill points, max HP / mana and carry limit as UW.EXE has them (0x341d8, 0x8138a, 0x81305). |
-| `combat_data_patch.py` | extract.c, objdata.h/.c | objects.txt v5 with the weapons' power bytes and the critter table. |
-| `combat_patch.py` | game.c, inventory.h/.c | Combat as UW.EXE does it: attack score and damage, charge, skill check, criticals, dice, hit location, armour, angle bonus, creature attacks from the critter table, experience; the character's numbers in `data\character.txt`. |
-| `dlss5_switch_patch.py` | render.c, render.h | DLSS 5 gets its own switch (`render_set_dlss5`) and availability; RTX 20-series or older cards do not try DLSS 5. |
-| `options_patch.py` | main.c | Inserts the options menu from `options_menu.c.txt`; Esc backs out one step, else opens the menu; the game pauses while it is open; the view ray goes through the mouse while the inventory is open. |
-
-### C snippets kept as text
-
-| File | What it is |
-| --- | --- |
-| `options_menu.c.txt` | The options-menu C code (`g_menu`, `settings_save` writing one value back to `data\settings.txt`, the OPT_* rows: DLSS, DLSS 5, style, ray tracing, bounce, relief, music, volume, mouse, FOV, quit) that `options_patch.py` reads and inserts into `src\main.c`. |
-| `lights_auto.c.txt` | The automatic wall-torch code (`write_auto`: torches on room walls, larger rooms first, none within 5 tiles of another), added 2026-11-07. The lights patches above later removed the wall torches from the engine. No tool reads this file. |
-
----
 
 ## How to run the main ones
 
@@ -156,9 +115,6 @@ uv run --no-project --with unicorn==2.0.1.post1 python -I tools/collide_verify.p
 rem reading the original
 uv run --no-project --with capstone python -I tools/dis16.py game/UW.EXE 2acbd 40
 uv run --no-project --with capstone python -I tools/callsites.py game/UW.EXE 35bd 011e
-
-rem the distributable folder
-<python 3.13> -I tools\makedist.py
 ```
 
 Off-screen checks: `python -I tools\inputcheck.py` (or `deathcheck`, `followcheck`, `fxcheck`, `huntercheck`,

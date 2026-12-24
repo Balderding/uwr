@@ -5,7 +5,11 @@ in `tools\` feeds input to: the verifier runs the same input on the original UW.
 compares the outputs. CLAUDE.md explains why: "proved" means an emulator verifier compared our routine with the
 original's and found them identical.
 
-The everyday entry point is `run-tests.cmd` at the repository root. It builds through `build.cmd`, then runs
+The game itself is checked with `python uwr.py test` at the repository root: the small tests, every level's pictures
+(`level_sums.txt`) and every setting of the Esc menu (`game_checks.py`), in hidden runs. `uwr.py test quick` runs the small
+tests alone.
+
+The proofs against the original UW.EXE start from `run-tests.cmd` at the repository root. It builds through `build.cmd`, then runs
 `build\check.exe`, a set of `build\uw.exe` screenshots into `build\shots`, `tools\verify.cmd`, and
 `tests\xmidi_test.cmd 3000`. It ends with "all tests passed". It sets `UWPORT_LLM=0`, so no check ever loads the
 language model.
@@ -198,7 +202,7 @@ repository root (the .cmd changes there itself).
 
 ### uwtour.c - the renderer without the game
 
-Runs the port's renderer (`src\uwview.c` over `src\render.c`) with no game and no window. It builds every level of
+Runs the port's renderer (`src\uwview.c` over `src\render_vk.c`) with no game and no window. It builds every level of
 DATA\LEV.ARK in turn and takes pictures of the items in each, with the camera in an open square beside the item,
 facing it at eye height. It checks that every level loads, and gives pictures to look at.
 
@@ -242,10 +246,10 @@ uwmind_tokcheck VOCAB.gguf expect(0|1) ...     (exit code: the mismatches)
 
 `tools\buildtokcheck.cmd` builds and runs it with the expected values.
 
-## The root scripts: build.cmd, run-tests.cmd, play.cmd
+## The root scripts: build.cmd, run-tests.cmd
 
-These three are for **our own C engine** (`src\`, `build\uw.exe`). The game as played now, underworld-exhumed's port
-on our backend, is built by `tools\portwin32.py` instead (see `port\README.md`).
+These two are for **our first C engine** (`src\`, `build\uw.exe`). The game as played now, underworld-exhumed's port
+on our backend, is built and tested by `uwr.py` instead (see `port\README.md`).
 
 - **`build.cmd [debug|new]`**: loads `<tools>\llvm\env.cmd`, then:
   - compiles the HLSL shaders with DXC into `build\gen\*.h`;
@@ -253,22 +257,20 @@ on our backend, is built by `tools\portwin32.py` instead (see `port\README.md`).
   - builds the test programs `rtest.exe`, `hunternav_test.exe`, `models_test.exe` (and runs it), `hunterfile_test.exe`,
     `keyqueue_test.exe` and `uwinput_test.exe`;
   - builds the rules core (`tools\core.py` -> `build\core\core.a`) and `coretest.exe`;
-  - builds `check.exe`, then `uw.exe`, then the DLSS 5 bridge `uw_nvngx.dll`.
+  - builds `check.exe`, then `uw.exe`.
 
   `debug` builds with `-O0 -g` and undefined-behaviour traps. `new` writes `build\uw_new.exe` and leaves the bridge
   alone, for when `uw.exe` is running and cannot be replaced. If a proof is running, `coretest.exe` is left as it was.
 - **`run-tests.cmd`**: sets `UWPORT_LLM=0`, runs `build.cmd`, and makes the extracted reference data if it is missing
   (`tools\loose.py write`, `tools\assets.py export`). Then it runs:
   - `build\check.exe`;
-  - about thirty headless `build\uw.exe --shot=build\shots\*.png ...` runs (levels, ray tracing, DLSS 5, the weapon,
+  - about thirty headless `build\uw.exe --shot=build\shots\*.png ...` runs (levels, ray tracing, DLSS, the weapon,
     save and load into `build\savetest`, character creation, panels, spells, a door);
   - `tools\verify.cmd`;
   - `tests\xmidi_test.cmd 3000`;
   - a sound render, `build\uw.exe --sound-wav=work\sound_check.wav,5`.
 
   It prints "all tests passed". Nothing is written to `data\` or `game\`.
-- **`play.cmd [args]`**: starts `build\uw.exe` with the arguments given. Settings are in `data\settings.txt` and keys
-  in `data\keys.txt`; both are made on the first run.
 
 ## UNSURE
 

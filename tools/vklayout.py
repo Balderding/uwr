@@ -1,11 +1,11 @@
 r"""vklayout.py: the structs the C side fills against the SPIR-V shaders' reading of them (the Vulkan renderer).
 
-The D3D12 shaders read a StructuredBuffer's struct packed as C packs it (a Vertex 76 bytes); SPIR-V's own rule
+The C side packs a StructuredBuffer's struct as C does (a Vertex 76 bytes); SPIR-V's own rule
 (std430) would round a float3 up to 16 bytes (a Vertex 96 bytes), and every vertex after the first would be read from
-the wrong place. tools\buildview.cmd compiles the SPIR-V with -fvk-use-dx-layout, which keeps D3D12's packing; this
+the wrong place. tools\shaders.cmd compiles the SPIR-V with -fvk-use-dx-layout, which keeps that packing; this
 check proves it at every build, so a struct changed later on one side only cannot slip through:
 
-  Constants  (render.c, copied in render_vk_cpu.h)  against  cbuffer C      (cbuf.hlsli)
+  Constants  (render_vk_cpu.h)  against  cbuffer C      (cbuf.hlsli)
   GpuLight   (the same)                             against  GLight         (common.hlsli, t6)
   Vertex     (level.h)                              against  Vtx and SVtx   (rthit.hlsli t5, scene.hlsl t10: ray tracing)
   RParticle  (render.h)                             against  P              (particles.hlsl)
@@ -13,7 +13,7 @@ check proves it at every build, so a struct changed later on one side only canno
 C's side: a small program built with clang that prints each member's offsetof and the struct's sizeof. The shaders'
 side: DXC -spirv with the build's flags, spirv-dis, the OpMemberDecorate ... Offset and ArrayStride lines.
 
-    python -I tools\vklayout.py      (run by tools\buildview.cmd, clang on the PATH; exit 1 and the differences when not alike)
+    python -I tools\vklayout.py      (run by tools\shaders.cmd, clang on the PATH; exit 1 and the differences when not alike)
 """
 import os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -34,13 +34,14 @@ PROBE = r'''
 #include "render.h"
 static unsigned long long rv_ticks(void) { return 0; }
 #include "render_vk_cpu.h"
+typedef struct { float frame[10][4]; VolDials dials; } VolConst;   /* (render_vk_vol.h) */
 #define M(s, m) printf(" %zu", offsetof(s, m))
 int main(void) {
     printf("Constants %zu:", sizeof(Constants));
     M(Constants, vp), M(Constants, vp_nojit), M(Constants, vp_prev), M(Constants, eye), M(Constants, look), M(Constants, size), M(Constants, post),
     M(Constants, lpos), M(Constants, lcol), M(Constants, linfo), M(Constants, outp), M(Constants, tint), M(Constants, rtlim), M(Constants, torchc),
     M(Constants, sprite), M(Constants, fxw), M(Constants, ripple), M(Constants, texres), M(Constants, hdr), M(Constants, panel),
-    M(Constants, gfx), M(Constants, gfx2), M(Constants, heat);
+    M(Constants, gfx), M(Constants, gfx2), M(Constants, heat), M(Constants, gfx3);
     printf("\nGpuLight %zu:", sizeof(GpuLight));
     M(GpuLight, pr), M(GpuLight, col), M(GpuLight, info), M(GpuLight, puff), M(GpuLight, pcol);
     printf("\nVertex %zu:", sizeof(Vertex));
@@ -48,6 +49,16 @@ int main(void) {
     printf("\nRParticle %zu:", sizeof(RParticle));
     M(RParticle, pos), M(RParticle, life), M(RParticle, vel), M(RParticle, age), M(RParticle, col), M(RParticle, size), M(RParticle, floor_y),
     M(RParticle, kind), M(RParticle, drag), M(RParticle, grav);
+    printf("\nRvEmit %zu:", sizeof(RvEmit));
+    M(RvEmit, pos), M(RvEmit, radius), M(RvEmit, vel), M(RvEmit, height), M(RvEmit, fog), M(RvEmit, smoke), M(RvEmit, heat), M(RvEmit, push),
+    M(RvEmit, carry), M(RvEmit, pace), M(RvEmit, spare);
+    printf("\nVolConst %zu:", sizeof(VolConst));
+    for (size_t k = 0; k < offsetof(VolConst, dials); k += 16) printf(" %zu", k);
+#define D1(n) printf(" %zu", offsetof(VolConst, dials) + offsetof(VolDials, n));
+#define D2 D1
+#define D3 D1
+#define D4 D1
+#include "shaders/volume_dials.h"
     printf("\n");
     return 0;
 }
@@ -57,6 +68,7 @@ int main(void) {
 SHADERS = [
     ('scene.hlsl', ['-T', 'ps_6_0', '-E', 'ps'], {'type_C': ('Constants', None), 'GLight': ('GpuLight', 'stride')}),
     ('scene.hlsl', ['-T', 'ps_6_5', '-E', 'ps', '-D', 'RT'], {'Vtx': ('Vertex', 'stride'), 'SVtx': ('Vertex', 'stride'), 'GLight': ('GpuLight', 'stride')}),
+    ('volume.hlsl', ['-T', 'cs_6_0', '-E', 'cs_mac'], {'type_VC': ('VolConst', None), 'Emit': ('RvEmit', 'stride')}),
     ('particles.hlsl', ['-T', 'cs_6_0', '-E', 'cs_update', '-D', 'CS'], {'P': ('RParticle', 'stride')}),
 ]
 

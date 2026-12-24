@@ -17,7 +17,7 @@
  * without asking. UWPORT_LLM_MODEL=FILE another model. */
 /* Linux: the same code over uwos.h's Windows names. The library is
  * llm/bin/libuwmind.so beside llama.cpp's Linux libraries (tools\buildmind_linux.py). The folder is the one Windows
- * uses, its names lower-cased by makedist.py and the settings' llm_model written by either system, so on Linux every
+ * uses, its names in lower case, and the settings' llm_model written by either system, so on Linux every
  * path this file builds (with '\', in the case the code names) is turned into the one on the disk where it meets
  * the system: mind_native, which makes '\' a '/' and finds each name whatever its case. */
 #ifdef _WIN32

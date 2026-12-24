@@ -269,14 +269,6 @@ def test_dlss():
     lines, d, sett, _ = menu_run('dlss-kept', tap(20000, ESC), 24000, base, None, 'port_dlss_quality balanced\n')
     fx.check('dlss: kept: port_dlss_quality balanced read at the start: "Balanced (%d x %d)", NGX made it so' % (bw, bh),
              row(d, 'DLSS mode') and row(d, 'DLSS mode')['value'] == 'Balanced (%d x %d)' % (bw, bh) and any('ngx: DLSS created %dx%d' % (bw, bh) in l for l in lines), str(row(d, 'DLSS mode')))
-    # DLSS 5's two rows, where the card has it
-    if row(d0, 'DLSS 5 intensity') is None: print('SKIP dlss5: no DLSS 5 rows on this card / in this build')
-    else:
-        v0 = row(d0, 'DLSS 5 intensity')['value']
-        nv = Nav(d0); nv.go('DLSS 5 intensity'); nv.press(RIGHT, 600) if v0 != '100%' else nv.press(0x14B, 600)
-        lines, d, sett, _ = menu_run('dlss5', nv.keys, nv.t + 1500, base)
-        fx.check('dlss5: intensity stepped by five (%s -> %s) and kept' % (v0, row(d, 'DLSS 5 intensity')['value']),
-                 abs(int(row(d, 'DLSS 5 intensity')['value'][:-1]) - int(v0[:-1])) == 5 and 'dlss5_intensity' in sett, repr(sett))
 
 # ---- the acoustics plan's Task 4: the acoustics' rows (every part of it can be turned off from the menu) ----
 def test_acoustics_rows():

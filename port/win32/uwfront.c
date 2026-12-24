@@ -29,6 +29,7 @@
 #include "uwfront.h"
 #include "rlog.h"
 #include "setfile.h"
+#include "settings_kinds.h"
 #include "uwjournal.h"   /* (2026-12-04) the conversation journal: its page here, its store and hooks there */
 #define UWF_PATH 260                   /* (Win32's MAX_PATH: the paths' buffers as they were) */
 /* the MS C runtime's _stricmp for ASCII (the C locale's tolower): 0 when the two are the same but for case */
@@ -145,7 +146,7 @@ static int log_back;                 /* the message box scrolled back this many 
 static unsigned long long log_touch;  /* the wheel last used: the box shown again */
 static struct { int on, obj, have, n; char buf[4]; } ask;   /* a stack's count asked in our message box (ask_begin) */
 static int ask_key(int c, int down, int repeat);
-static int host_pointer, cut_now;   /* our display shows the host's pointer; a cutscene is up (no pointer) */
+static int cut_now;   /* a cutscene is up (no pointer) */
 static uint64_t panel_left;         /* a conversation, the map or the options panel just closed (uwconv.c): the original fades
                                        its 3D picture back in before its view is 'on screen' again; ours stays up meanwhile */
 extern int port_host_pointer;       /* MOUSE.C, port only: the game's usual pointer not drawn */
@@ -535,7 +536,7 @@ void plat_pointer_event(const PlatPointer *ev)
     script_ev = NULL;
 }
 
-/* ---- our D3D12 renderer (uwview.dll, built from uo-new's src/render.c): when it is beside the program, the
+/* ---- our renderer (uwview.dll, libuwview.so on Linux: src/uwview.c over src/render_vk.c): when it is beside the program, the
    picture goes through it (as its interface layer over the scene); else GDI. UWPORT_GDI=1 keeps GDI. ---- */
 
 /* the level for the sound, as the renderer gives it (src\uwview.c's structs, repeated: the DLL has no header here;
@@ -624,20 +625,13 @@ static struct view {
     unsigned char *ui;                  /* its pixels */
 } V;
 
-/* the renderer chosen (docs\superpowers\plans\2026-11-15-vulkan-renderer.md): UWPORT_RENDERER, else the port's settings
-   ("renderer", the Esc menu's Renderer row, at the next start), else Vulkan, the default. 1 Vulkan (uwview_vk.dll),
-   0 only when d3d12 is asked for by name */
-static int view_vk;             /* the renderer loaded is the Vulkan one */
-static int renderer_wanted(void)
-{
-    char v[16] = "";
-    const char *e = getenv("UWPORT_RENDERER");
-    if (e && *e) snprintf(v, sizeof v, "%s", e);
-    else if (!plat_home() || port_config_get(plat_home(), "renderer", v, sizeof v) != 0) v[0] = 0;
-    return uwf_stricmp(v, "d3d12") != 0;
-}
 static void view_open(const char *dll);
-/* the renderer DLL loaded: Vulkan when wanted, Direct3D 12 the fallback on Windows; none when GDI is asked for */
+/* the renderer DLL loaded; none when GDI is asked for */
+#ifdef _WIN32
+#define VIEW_DLL "uwview.dll"
+#else
+#define VIEW_DLL "libuwview.so"   /* (tools\buildview_linux.py) */
+#endif
 static void view_start(void)
 {
     /* UWPORT_GDI: a check's only (the original's own picture to compare ours with), taken with EXHUME_TEST_CHEATS=1.
@@ -648,21 +642,9 @@ static void view_start(void)
 #ifdef UWPORT_PLAIN
     return;   /* uw-original.exe: the original's own picture (its 320 x 200 screen, drawn with GDI), no renderer */
 #endif
-    view_vk = 0;
-#ifndef _WIN32
-    /* Linux: the Vulkan renderer only (uo-new's tools\buildview_linux.py), beside the program; without it, or when it
-       cannot start (view_size), the original's picture */
-    view_open("libuwview.so");
-    view_vk = V.dll != NULL;
-    if (!V.dll) RLOG_W("front", "the Vulkan renderer (libuwview.so) is not here or did not load: the original's picture");
-#else
-    if (renderer_wanted()) {
-        view_open("uwview_vk.dll");
-        if (V.dll) { view_vk = 1; return; }
-        RLOG_W("front", "the Vulkan renderer (uwview_vk.dll) is not here or did not load: Direct3D 12");
-    }
-    view_open("uwview.dll");
-#endif
+    /* without it, or when it cannot start (view_size), the original's picture */
+    view_open(VIEW_DLL);
+    if (!V.dll) RLOG_W("front", "our renderer (" VIEW_DLL ") is not here or did not load: the original's picture");
 }
 /* the DLL beside the program opened and its functions looked up into V; V cleared when one it needs is missing */
 static void view_open(const char *dll)
@@ -785,9 +767,8 @@ static int menu_click_pass(int x, int y, int down)
 /* The Esc menu's Log detail row (Game tab): how much goes into uwr.log, rlog's levels 0 Errors only to 3
    Everything; default Normal (2). Kept in uw1port.cfg (log_detail). The exe and the renderer DLL each have their own
    copy of rlog.c and so their own level: the row sets both, here with rlog_set_level and in the DLL through
-   uwv_option OPT_LOG_DETAIL (step = the level + 1). When UWR_LOGLEVEL is set it wins at the start: the saved value
+   uwv_option MO_VIEW_LOGLEVEL (step = the level + 1). When UWR_LOGLEVEL is set it wins at the start: the saved value
    is then not applied (the row still changes the level for the rest of the run). */
-enum { OPT_LOG_DETAIL = 105 };
 static const char *const LOG_DETAIL[4] = {"Errors only", "Warnings", "Normal", "Everything"};
 static int log_detail_saved = -2;   /* -2: not read yet; -1: nothing to apply (nothing saved, or UWR_LOGLEVEL set) */
 /* the saved level read once from uw1port.cfg and put in force in the exe (not when UWR_LOGLEVEL is set) */
@@ -810,7 +791,7 @@ static void log_detail_load(void)
 static void log_detail_to_view(int level)
 {
     char v[32];
-    if (V.option) V.option(OPT_LOG_DETAIL, level + 1, v, sizeof v);
+    if (V.option) V.option(MO_VIEW_LOGLEVEL, level + 1, v, sizeof v);
 }
 
 /* The Esc menu's "Map what I saw" (Game tab, 2026-11-21): the map screen shows every tile our picture let the player
@@ -840,29 +821,11 @@ static int view_size(void)
     view_w = view_h = 0;
     client_size(&cw, &ch);
     if (cw < 64 || ch < 64) return V.ok;
-    RLOG_I("front", "starting the renderer (%s) at %dx%d", view_vk ? "Vulkan" : "Direct3D 12", cw, ch);
+    RLOG_I("front", "starting the renderer at %dx%d", cw, ch);
     V.ok = V.init(uwp_window(), cw, ch);
     V.cw = cw, V.ch = ch;
-#ifdef _WIN32
-    if (!V.ok && view_vk) {   /* Vulkan did not start here: Direct3D 12 instead (the log says why) */
-        RLOG_W("front", "the Vulkan renderer did not start: Direct3D 12");
-        V.shutdown();
-        uwp_lib_close(V.dll);
-        memset(&V, 0, sizeof V);
-        view_vk = 0;
-        view_open("uwview.dll");
-        if (!V.dll) return 0;
-        V.ok = V.init(uwp_window(), cw, ch);
-        V.cw = cw, V.ch = ch;
-    }
-#endif
     if (!V.ok) {
-        rlog(RLOG_WARN, "front", "the %s renderer did not start: %s", view_vk ? "Vulkan" : "D3D12",   /* (rlog, not RLOG_W: #ifdef in the arguments) */
-#ifdef _WIN32
-                "GDI");
-#else
-                "the original's picture");
-#endif
+        RLOG_W("front", "our renderer did not start: the original's picture");
         V.shutdown();
         uwp_lib_close(V.dll);
         memset(&V, 0, sizeof V);
@@ -881,7 +844,7 @@ static int view_size(void)
         V.ok = 0;
         return 0;
     }
-    RLOG_I("front", "%s renderer at %dx%d, interface layer %dx%d (%s)", view_vk ? "Vulkan" : "D3D12", cw, ch, V.uw, V.uh,
+    RLOG_I("front", "renderer at %dx%d, interface layer %dx%d (%s)", cw, ch, V.uw, V.uh,
            V.status ? V.status() : "");
     log_detail_load();   /* the saved Log detail, to the DLL's logger too */
     if (log_detail_saved >= 0) log_detail_to_view(rlog_level());
@@ -1052,7 +1015,7 @@ static int view_full_ok(void) { return V.ok && V.hud; }
 static void send_key(uint8_t make);
 static void send_key_later(int make, int ms);
 static UwiSnap inv_snap;
-static int inv_mx, inv_my, inv_hover = -1;
+static int inv_mx, inv_my;
 static unsigned inv_swallow;                 /* the buttons pressed on the panel's own parts (the check box): their release is ours */
 static uint64_t inv_hold_t;                  /* a pick or take was asked (uwi_cmd): held, to us, till the snapshot shows it */
 #define UWI_PACK_LAST 19                     /* INVPANEL.C display positions: the pack's last hole (12..19), the open bag's picture */
@@ -1234,7 +1197,7 @@ static void inv_toggle(void)
             real_to_view(&px, &py);
             if (px >= 0 && py >= 0 && px < cw && py < ch) inv_mx = px, inv_my = py;
         }
-        inv_hover = -1, inv_snap.valid = 0;
+        inv_snap.valid = 0;
         uwi_want_panel();                  /* the original's panel on the inventory page */
     } else {
         inv_swallow = 0, inv_lp.on = 0, lift.on = 0;
@@ -1488,14 +1451,14 @@ static void inv_draw(void)
     if (!uwi_snapshot(&inv_snap)) return;
     memcpy(inv_snap.open_bags, inv_open_bags, sizeof inv_open_bags), inv_snap.nopen = inv_nopen;
     inv_snap.runes_open = inv_runes_open;
-    inv_hover = V.inventory(&inv_snap, inv_mx, inv_my, inv_sheet);
+    V.inventory(&inv_snap, inv_mx, inv_my, inv_sheet);
 }
 /* Our options (uw.exe's menu, made again): the rows; the game's are carried out by the original's own shortcuts
    (PLAYER.C: Ctrl+S save, Ctrl+R restore, Ctrl+M music, Ctrl+F sound, Ctrl+Q quit: do_option_shortcut), the
    renderer's by the DLL (uwv_option), the window's here */
-enum { MO_RESUME, MO_DISPLAY, MO_FULL, MO_SAVE, MO_LOAD, MO_NEW, MO_DLSS, MO_DLSS5, MO_STYLE, MO_RT, MO_BOUNCE, MO_SHADOWS, MO_RELIEF, MO_NSTR,
-       MO_MUSIC, MO_MUSVOL, MO_SOUND, MO_FXVOL, MO_FADE, MO_MOUSE, MO_LLM, MO_FOV,
-       MO_PARTICLES, MO_DECALS, MO_WATER, MO_FOG, MO_FXAUDIO, MO_ACOUSTICS, MO_SMOOTH, MO_CONVFONT, MO_HUNTERS, MO_MENUFONT, MO_HRTF, MO_PANFIX, MO_RES, MO_DLSSMODE, MO_RR, MO_D5INT, MO_D5STR, MO_CHARSHEET, MO_LOGFONT, MO_ACWET, MO_ACSIZE, MO_ACOCCL, MO_ACDETOUR, MO_FOOTSTEPS, MO_FONT, MO_FONTSIZE, MO_QUIT, MO_TEXAO, MO_TEXSHADOW, MO_TEXRES, MO_LIGHTCOL, MO_ADAPT, MO_HDR, MO_HDRPEAK, MO_HDRPAPER, MO_RENDERER, MO_MAPNORMAL, MO_MAPAO, MO_MAPHEIGHT, MO_HEARRANGE, MO_FEETSPREAD, MO_ECHOQ, MO_STEPVOL, MO_STEPECHO, MO_AILEVEL, MO_AIBY, MO_AIP0, MO_AIP1, MO_AIP2, MO_AIP3, MO_AIP4, MO_AIP5, MO_AIP6, MO_BREATH, MO_DOORCUE, MO_LIGHTFADE, MO_DOORSTEP, MO_DOORPICK, MO_MENUBG, MO_AIFRIENDS, MO_AILOG, MO_LLMGPU, MO_LLMMODE, MO_LLMRATE, MO_LLMSTALE, MO_LLMIDLE, MO_GLOWSTONES, MO_MOONLIGHT, MO_ELEMLIGHT, MO_CAMPSMOKE, MO_WATERMIST, MO_COUNT, MO_HEAD = 98 };
+enum { MO_RESUME, MO_DISPLAY, MO_FULL, MO_SAVE, MO_LOAD, MO_NEW, 
+       MO_MUSIC, MO_MUSVOL, MO_SOUND, MO_FXVOL, MO_FADE, MO_LLM, 
+       MO_HUNTERS, MO_QUIT, MO_AILEVEL, MO_AIBY, MO_AIP0, MO_AIP1, MO_AIP2, MO_AIP3, MO_AIP4, MO_AIP5, MO_AIP6, MO_DOORCUE, MO_DOORSTEP, MO_DOORPICK, MO_AIFRIENDS, MO_AILOG, MO_LLMGPU, MO_LLMMODE, MO_LLMRATE, MO_LLMSTALE, MO_LLMIDLE, MO_COUNT, MO_HEAD = 98 };
 _Static_assert(MO_COUNT <= 98, "the rows' ids run into MO_HEAD");
 /* the language model's files and the one in use (uwmindhost.c): the Language model row */
 int port_mind_models(const char **names, const char **paths, int max);
@@ -1611,7 +1574,7 @@ enum { MO_VOLPAGE = 105, MO_PRESET = 106, MO_DEFAULTS = 107, MO_VOL = 400 };
 enum { MO_KEYPAGE = 108, MO_KEYDEFAULT = 109, MO_KEY = 2000, MO_KEYFOLD = 2400 };   /* MO_KEYFOLD + a "#+" heading's command: its group shown / folded */
 /* the Sprites tab (spr_rows_build): MO_SPRPAGE stands in MENU_ROWS where the rows of our own object pictures go
    (MO_SPR + the object: one for each picture that is in uwr\newsprites\objects, none when there is none) */
-enum { MO_SPRPAGE = 110, MO_SPR = 3000, MO_SPRALL = 3999, MO_ITEMS3D = 3998, MO_ITEMS3DSIZE = 3997, MO_ITEMS3DPHYS = 3996, MO_DOLLNEW = 3995, MO_ITEMSTEX = 3994, MO_DOLLBODY = 3993, MO_ITEMSPTEX = 3992, MO_NEWART = 3991 };   /* MO_ITEMS3D: World items 3D (uwv_option 1998, 2026-12-06) */   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
+enum { MO_SPRPAGE = 110, MO_SPR = 3000 };   /* MO_ITEMS3D: World items 3D (uwv_option 1998, 2026-12-06) */   /* MO_SPRALL: the tab's first row, every picture at once (uwv_option 1999) */
 static int menu_page;
 /* (2026-12-04) the conversation journal's two pages: 3 the people talked to (rows MO_JR + their number, newest first),
    4 the reader (every talk with the one chosen: menu_draw.c md_page, not rows). Opened by its key (T); Esc steps back
@@ -1666,7 +1629,6 @@ static void menu_open_page(int page)
     if (page == 3) jr_n = uwj_ui_people(jr_people, JR_MAX);   /* (the game is paused under the menu: it stays so) */
     port_pause(1);
 }
-static int quit_armed;               /* Quit chosen once: the next choice quits */
 /* a Ctrl shortcut of the game's (Ctrl down, the key, both up) */
 static void ctrl_key(int c)
 {
@@ -1684,10 +1646,10 @@ enum { MO_CARDMUSIC = 196, MO_CARDSPEECH = 197, MO_ROOMINFO = 199, MO_DIAL = 200
 /* rows for the options that had none (the Esc menu audit, work\escaudit): the renderer's (uwv_option 90-104),
    the enhancements and fixes (MO_ENH + the flag's ENH_ number: uw1port.cfg enhance=, the ones the Display switch
    does not set), Quick fades, and the port's own settings screen (F11) */
-enum { MO_RVSYNC = 111, MO_REXPOSE, MO_RGAMMA, MO_RINVERT, MO_RHAND, MO_RSHEEN, MO_RBOUNCES, MO_RRAYLEN, MO_RSPRN, MO_RSPRAO,
-       MO_RSPRH, MO_RD5TONE, MO_RD5SAT, MO_RCAMPSW, MO_RFLAMESW, MO_QFADES = 126, MO_SETSCREEN = 127, MO_LOGDETAIL = 128,
-       MO_SEENMAP = 130, MO_MAPARROWS = 131, MO_MAPNOTES = 132, MO_FEUD = 133, MO_MENUFAST = 134, MO_SYSPTR = 135, MO_INVFAST = 136, MO_OVERLAP = 137, MO_QUICKQUIT = 138, MO_CONVFAST = 139,
-       MO_GXGLOW = 140, MO_GXWET, MO_GXCONTACT, MO_GXSHIMMER, MO_GXPATHS, MO_GXRAISED,   /* (2026-12-23: uwv_option 106-111) */
+enum { 
+       MO_QFADES = 126, MO_SETSCREEN = 127, MO_LOGDETAIL = 128,
+       MO_SEENMAP = 130, MO_MAPARROWS = 131, MO_MAPNOTES = 132, MO_FEUD = 133, MO_QUICKQUIT = 138, 
+         /* (2026-12-23: uwv_option 106-111) */
        MO_ENH = 167 };
 _Static_assert(MO_ENH + ENH_COUNT <= MO_CARDMUSIC, "the enhancements' rows run into the sound cards'");
 /* The game's own sound devices (the Roland, a Sound Blaster, ...): DATA\UW.CFG's two cards in the home folder, as the settings screen's Sound tab
@@ -1726,160 +1688,24 @@ static void card_step(int which, int step)
     write_uw_cfg(spec);
     if (plat_home()) port_config_set(plat_home(), "sound-auto", "0");   /* the player has chosen: the port does not */
 }
-enum { DK_NUM, DK_ONOFF, DK_SECONDS, DK_BOUNCES, DK_AUTO, DK_OFFPCT, DK_STYLE };   /* DK_AUTO: 0 Off, 1 On, 2 Automatic;
-                                                                                  DK_OFFPCT: 0 Off, else N%; DK_STYLE: Measured / Classic EAX rooms */
-enum { DN_AUDIO, DN_AC, DN_HIGH, DN_EFX, DN_ALWAYS };   /* positional sound on; Acoustics On or High; High alone; On alone */
-static const struct { const char *key; int dflt, lo, hi, step, kind, need; const char *unit; } SOUND_DIALS[] = {
-    /*  0 */ {"acoustics_echo_first", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /*  1 */ {"acoustics_echo_level", 10, 0, 60, 1, DK_NUM, DN_HIGH, "%"},
-    /*  2 */ {"acoustics_echo_ms", 1500, 500, 6000, 250, DK_SECONDS, DN_HIGH, ""},   /* (2026-11-29: 2000 rang too long, the user) */
-    /*  3 */ {"acoustics_bounces", 0, 0, 64, 4, DK_BOUNCES, DN_HIGH, ""},
-    /*  4 */ {"acoustics_scatter", 80, 0, 100, 5, DK_NUM, DN_HIGH, "%"},
-    /*  5 */ {"acoustics_decay", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
-    /*  6 */ {"acoustics_decay_hf", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
-    /*  7 */ {"acoustics_decay_lf", 100, 10, 400, 10, DK_NUM, DN_EFX, "%"},
-    /*  8 */ {"acoustics_refl_delay", 100, 0, 400, 10, DK_NUM, DN_EFX, "%"},
-    /*  9 */ {"acoustics_late_delay", 100, 0, 400, 10, DK_NUM, DN_EFX, "%"},
-    /* 10 */ {"acoustics_reverb_gain", 32, 0, 100, 2, DK_NUM, DN_EFX, "%"},
-    /* 11 */ {"acoustics_ease_ms", 170, 0, 2000, 10, DK_NUM, DN_EFX, " ms"},
-    /* 12 */ {"acoustics_filter_ms", 300, 0, 2000, 20, DK_NUM, DN_AC, " ms"},
-    /* 13 */ {"acoustics_room_rays", 112, 16, 512, 16, DK_NUM, DN_AC, " rays"},
-    /* 14 */ {"acoustics_room_legs", 8, 3, 48, 1, DK_NUM, DN_AC, " bounces"},
-    /* 15 */ {"acoustics_room_reach", 10, 4, 64, 2, DK_NUM, DN_AC, " squares"},
-    /* 16 */ {"acoustics_way_reach", 10, 4, 32, 1, DK_NUM, DN_AC, " squares"},
-    /* 17 */ {"fx_makeup_stereo", 215, 25, 1000, 5, DK_NUM, DN_AUDIO, "%"},
-    /* 18 */ {"fx_makeup_hrtf", 520, 25, 2000, 10, DK_NUM, DN_AUDIO, "%"},
-    /* 19 */ {"acoustics_echo_ahead", 4, 2, 6, 1, DK_NUM, DN_HIGH, " blocks"},
-    /* 20 */ {"acoustics_echo_direct", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 21 */ {"acoustics_steam_direct", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 22 */ {"acoustics_steam_occlusion", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 23 */ {"acoustics_direct_level", 80, 0, 100, 2, DK_NUM, DN_HIGH, "%"},
-    /* 24 */ {"acoustics_source_cm", 5, 5, 300, 5, DK_NUM, DN_HIGH, " cm"},
-    /* 25 */ {"acoustics_door_frames", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
-    /* 26 */ {"fx_music_interrupt", 0, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* 27 */ {"fx_step_plain", 0, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* 28 */ {"menu_music", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* 29 */ {"music_buffer_ms", 150, 50, 600, 25, DK_NUM, DN_ALWAYS, " ms"},
-    /* 30 */ {"music_thread_high", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* 31 */ {"acoustics_steam_pathing", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 32 */ {"acoustics_path_level", 100, 0, 400, 10, DK_NUM, DN_HIGH, "%"},
-    /* 33 */ {"acoustics_things", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
-    /* 34 */ {"fx_roland_reverb", 2, 0, 2, 1, DK_AUTO, DN_AUDIO, ""},
-    /* 35 */ {"acoustics_embree", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Steam Audio started again, below) */
-    /* 36 */ {"music_roland_voices", 256, 32, 256, 32, DK_NUM, DN_ALWAYS, " voices"},
-    /* 37 */ {"music_clean_volume", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},   /* (SOUND.C mus_clean, audio.c music_gain) */
-    /* 38 */ {"fx_limiter", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},   /* (OpenAL Soft's output limiter, uwaudio.c context_attrs; the sound started again) */
-    /* 39 */ {"fx_heat_shimmer", 100, 0, 300, 10, DK_NUM, DN_AC, "%"},   /* (uwaudio.c heat_step, volfog.inc uwv_heat_spots) */
-    /* 40 */ {"fx_own_step_volume", 60, 0, 200, 10, DK_NUM, DN_AUDIO, "%"},   /* (uwaudio.c own_step_vol, on top of Footstep volume) */
-    /* (2026-11-19, the sound review: work\soundreview\REPORT-2026-11-19.md) */
-    /* 41 */ {"acoustics_echo_voices", 20, 1, 32, 1, DK_NUM, DN_HIGH, " sounds"},   /* (2026-11-29: 8, as the 11-17 release; 16 echoed too strongly) */
-    /* 42 */ {"acoustics_direct_thread", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 43 */ {"acoustics_steam_speakers", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 44 */ {"acoustics_head", 2, 0, 31, 1, DK_NUM, DN_HIGH, ""},       /* (dial_text: the file's name; 2 since 2026-12-01: KU100 head (SADIE II), the second after KEMAR) */
-    /* 45 */ {"acoustics_echo_order", 2, 1, 2, 1, DK_NUM, DN_HIGH, ""},  /* (Steam Audio started again: uwaudio_tune) */
-    /* 46 */ {"acoustics_scatter_by_mat", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* 47 */ {"acoustics_materials", 0, 0, 1, 1, DK_NUM, DN_AC, ""},     /* (the sound started again: the table is read then) */
-    /* 48 */ {"acoustics_surround", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},  /* (the sound started again: uwaudio.c hi_channels) */
-    /* 49 */ {"fx_feet_below", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},       /* (uwaudio.c own_place) */
-    /* (2026-11-28, the Footsteps tab: work\steps\FINDINGS-2026-11-28.md) */
-    /* 50 */ {"fx_soft_floor_echo", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},  /* (uwaudio.c soft_echo, uwacmat_step_echo) */
-    /* 51 */ {"fx_step_recorded", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},   /* (uwaudio.c rec_on: the recorded takes, uwr\steps) */
-    /* (2026-11-29) the recorded sets by floor: 0 the original's step, 1 to n a set (uwaudio.c REC_SETS, in its order;
-       hi: that row's number of sets) */
-    /* 52 */ {"fx_steps_stone", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
-    /* 53 */ {"fx_steps_rock", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},
-    /* 54 */ {"fx_steps_marble", 1, 0, 2, 1, DK_NUM, DN_AUDIO, ""},
-    /* 55 */ {"fx_steps_dirt", 1, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
-    /* 56 */ {"fx_steps_water", 1, 0, 1, 1, DK_NUM, DN_AUDIO, ""},
-    /* 57 */ {"fx_steps_carpet", 2, 0, 3, 1, DK_NUM, DN_AUDIO, ""},
-    /* 58 */ {"acoustics_path_walls", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_path_walls: the paths no louder than the way round) */
-    /* (2026-11-29, every sound muffled the same way, its echo too: work\steps\RESEARCH-occlusion.md) */
-    /* 59 */ {"acoustics_echo_muffled", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (uwsteam.c uwst_echo_muffled, muffle) */
-    /* 60 */ {"acoustics_shut_door_db", 46, 0, 80, 2, DK_NUM, DN_AC, ""},      /* (uwacoustic.c uwac_door_muffle; dial_text: dB down) */
-    /* 61 */ {"acoustics_open_door_db", 8, 0, 30, 1, DK_NUM, DN_AC, ""},       /* (... an open door's, and round a corner) */
-    /* 62 */ {"acoustics_solid_walls", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},       /* (uwacoustic.c uwac_solid, uwsteam.c uwst_solid) */
-    /* (2026-11-30, the user: plank doors let more through, a portcullis little; uwacoustic.c uwac_door_kinds; dial_text:
-       0 "As solid doors", else dB down) */
-    /* 63 */ {"acoustics_plank_door_db", 11, 0, 80, 1, DK_NUM, DN_AC, ""},
-    /* 64 */ {"acoustics_bars_db", 3, 0, 40, 1, DK_NUM, DN_AC, ""},
-    /* (2026-11-30, the user: "We should be using rays to tell the game how much of the sound is actually getting there
-       not a blanket db reduction": uwacoustic.c uwac_rays, uwsteam.c uwst_rays; dial_text Rays / Set levels. With
-       Rays the rows of Set levels (58, 60-64) are not shown: they do nothing then) */
-    /* 65 */ {"acoustics_rays", 1, 0, 1, 1, DK_NUM, DN_AC, ""},
-    /* (2026-11-30 evening, the user: round a corner a rat "sounds like he is coming through the wall", too loud, too
-       dry: uwsteam.c uwst_corner; shown with Rays only, dial_shown) */
-    /* 66 */ {"acoustics_corner_opening", 2, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Off / Tile middle / Edge) */
-    /* 67 */ {"acoustics_corner_echo", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-11-30, the user: "it needs to default to headset setup": uwaudio.c context_attrs; the sound started again) */
-    /* 68 */ {"fx_headphones", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* 69 */ {"acoustics_corner_taut", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},   /* (uwacoustic.c uwac_corner_taut; Rays only) */
-    /* (2026-11-29, uwnear.c: work\steps\RESEARCH-distance.md, RESEARCH-binaural.md; from 70 on, the numbers between kept
-       free: a dial with no key is no row, dial_shown) */
-    [70] = {"fx_hear_curve", 2, 0, 2, 1, DK_NUM, DN_AUDIO, ""},     /* (dial_text: Original / Real / Physics; uwaudio.c event_distance) */
-    [71] = {"fx_close_louder", 0, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (Off since 2026-12-03: the exact distance in metres, 1/r) */
-    [72] = {"fx_close_by", 3, 0, 9, 1, DK_NUM, DN_HIGH, ""},        /* (dial_text: Off, 1-9) */
-    [73] = {"fx_feet_head", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    [74] = {"fx_feet_lower", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-11-30 night, the review of step 3: uwsteam.c uwst_no_way; shown with Rays and the corner row on) */
-    [75] = {"acoustics_no_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-11-30 night, step 4 of work\steps\PLAN-rays-paths.md, the user: a rat behind a shut wooden door "doesn't
-       sound like he is behind anything"; "the way that rays get to the player should dictate the way the sound
-       sounds": uwacoustic.c uwac_door_hear, uwac_bend_each; shown with Rays, dial_shown) */
-    [76] = {"acoustics_door_gap", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    [77] = {"acoustics_door_gap_level", 0, 0, 2, 1, DK_NUM, DN_HIGH, ""},   /* (dial_text: Today / -4 dB / Physics) */
-    [78] = {"acoustics_door_way", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    [79] = {"acoustics_bend_each", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},   /* (On since 2026-12-01: the user, everything on at the start) */
-    /* (2026-12-01, step 4.D(a): uwacoustic.c uwac_soft_edge; shown with Rays) */
-    [80] = {"acoustics_soft_edge", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-12-01, step 4.D(b): uwaudio.c ac_path, uwacoustic.c uwac_reach_*; shown with Sound round corners) */
-    [81] = {"acoustics_reach_fade", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
-    /* (2026-12-01, step 5: uwaudio.c ac_path, uwsteam.c uwst_delay; shown with Rays) */
-    [82] = {"acoustics_path_delay", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-12-01: uwsteam.c uwst_echo_delay; shown with Sound takes its time on) */
-    [83] = {"acoustics_echo_delay", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-12-01: uwaudio.c echo_fit_step; Acoustics High) */
-    [84] = {"acoustics_echo_fit", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-12-01: uwsteam.c mt_start, the echoes' worker threads; Steam Audio started again: uwst_restart_wanted) */
-    [85] = {"acoustics_echo_threads", 1, 0, 1, 1, DK_ONOFF, DN_HIGH, ""},
-    /* (2026-12-01, the user: the rat's steps "that hard tapping": uwaudio.c soft_on, soft_pick; work\steps\
-       PLAN-defaults-and-soft-steps.md) */
-    [86] = {"fx_soft_creature_steps", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* (2026-12-02, the user: "my feet sound different on the same material as the rat": uwaudio.c soft_same) */
-    [87] = {"fx_soft_same_set", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* (2026-12-02, the user's option 3: docs\superpowers\specs\2026-12-02-eax-reverb-design.md; uwaudio.c ac_room,
-       ac_reverb_apply, uweax.c) */
-    [88] = {"acoustics_eax_high", 100, 0, 200, 10, DK_OFFPCT, DN_HIGH, "%"},
-    [89] = {"acoustics_reverb_style", 1, 0, 1, 1, DK_STYLE, DN_AC, ""},
-    /* (2026-12-03, the user: "Make it determine the room type too": uweax.c uweax_passage; shown with Classic only) */
-    [90] = {"acoustics_eax_shape", 1, 0, 1, 1, DK_ONOFF, DN_AC, ""},
-    /* (2026-12-03, the user: "lets put debug sound logs into ctrl-l log ingame": uwaudio.c snd_event_line) */
-    [91] = {"fx_sound_log", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* (2026-12-03, the user: creatures "too close", "on top of me"; "shouldn't be louder than the players ... unless it
-       is a huge creature like a golem": uwaudio.c heights_on, size_on; fxevent.c fx_critter_place) */
-    [92] = {"fx_sound_heights", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    [93] = {"fx_creature_size", 1, 0, 1, 1, DK_ONOFF, DN_AUDIO, ""},
-    /* (2026-12-04, the user: the Esc menu in A-Z order with group tags and type-to-find: the Display tab's row Menu
-       order, 0 Tabs, 1 A-Z; az_rows_build. Not sound: dial_step re-tunes nothing for it) */
-    [94] = {"menu_order", 0, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* (2026-12-04, w1fix: the first start's relief maps, their progress in the window's title; read by the renderer at
-       its start, src\uwview.c first_progress, mapsmake.h. Nothing to hear: dial_step does not tune the sound) */
-    [95] = {"first_start_progress", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* (2026-12-04, the Display tab's Mini-map: work\PLAN-minimap.md; uwgame.c mm_capture, uwview.c uwv_minimap,
-       view_minimap below. Not the sound's: dial_step keeps it from fx_acoustics_tune) */
-    [96] = {"minimap", 0, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* (2026-12-04, the Game tab's Quick save keys: work\PLAN-quicksave.md, quicksave.h, our_action's
-       UWI_A_QUICK_SAVE / UWI_A_QUICK_LOAD; Off: uwinput.c passes the two commands over (uwi_cmd_off). Not sound) */
-    [98] = {"quicksave_keys", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* (2026-12-04, journal: the conversation journal, uwjournal.c; the key T opens its page. Nothing to hear:
-       dial_step does not tune the sound. uwf_frame hands it to the journal every frame) */
-    [97] = {"journal", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    /* (2026-12-04, the Game tab's Key card and Auto-run key: work\PLAN-keycard.md, keycard.h, autorun.h; Off:
-       uwinput.c passes the commands over (uwi_cmd_off), F12 and Num Lock reach the game as before. Not sound) */
-    [99] = {"keycard", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
-    [100] = {"autorun", 1, 0, 1, 1, DK_ONOFF, DN_ALWAYS, ""},
+/* the sound's settings and the front end's own that are kept in settings.txt (settings_list.h SL_DIAL) */
+enum {   /* the part of the sound a row belongs to: positional sound on; Acoustics On or High; High alone; On alone */
+    DN_AUDIO, DN_AC, DN_HIGH, DN_EFX, DN_ALWAYS
 };
-#define SOUND_NDIALS ((int)(sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]))
-static int dial_val[sizeof SOUND_DIALS / sizeof SOUND_DIALS[0]], dials_read;
+enum { DT_TUNE, DT_RESTART, DT_OWN };   /* a change: heard at once; the sound started again; no sound of it (dial_changed) */
+enum {
+#define SL_DIAL(name, ...) name,
+#include "settings_list.h"
+    NDIALS
+};
+static const struct { SetSpec s; int preset, need, then; } DIALS[NDIALS] = {
+#define SL_DIAL(name, key, kind, lo, hi, step, dflt, shown, times, names, preset, need, then, when, label, help) \
+    {{key, kind, lo, hi, step, dflt, shown, times, names, ""}, preset, need, then},
+#include "settings_list.h"
+};
+static int dial_val[NDIALS], dials_read;
+/* a dial's value now (its default until settings.txt can be read) */
+static int DV(int i) { return dials_read ? dial_val[i] : (int)DIALS[i].s.dflt; }
 static void dials_load(void);
 /* the Roland voices row, for the music's Munt as it opens (our copy of the runtime's sound\audio.c): the value of
    this start; a change in the menu is heard from the next start */
@@ -1887,7 +1713,7 @@ static int roland_voices_run = -1;
 int port_roland_voices(void)
 {
     dials_load();
-    if (roland_voices_run < 0) roland_voices_run = dials_read ? dial_val[36] : SOUND_DIALS[36].dflt;
+    if (roland_voices_run < 0) roland_voices_run = DV(D_MUSIC_ROLAND_VOICES);
     return roland_voices_run;
 }
 void uwf_our_data(char *out, size_t n);
@@ -1898,16 +1724,12 @@ static void dials_load(void)
     char data[UWF_PATH];
     if (dials_read || !plat_base_dir()) return;
     uwf_our_data(data, sizeof data);
-    for (int i = 0; i < SOUND_NDIALS; i++) {
-        if (!SOUND_DIALS[i].key) continue;   /* (a free number) */
-        int v = uwaudio_setting(data, SOUND_DIALS[i].key, SOUND_DIALS[i].dflt);
-        dial_val[i] = v < SOUND_DIALS[i].lo ? SOUND_DIALS[i].lo : v > SOUND_DIALS[i].hi ? SOUND_DIALS[i].hi : v;
-    }
+    for (int i = 0; i < NDIALS; i++) dial_val[i] = (int)set_clamp(&DIALS[i].s, (float)uwaudio_setting(data, DIALS[i].s.key, (int)DIALS[i].s.dflt));
     dials_read = 1;
-    uwg_minimap_on = dial_val[96];   /* (the game's thread copies the map only while it is on) */
-    uwi_cmd_off(UWI_A_QUICK_SAVE, !dial_val[98]), uwi_cmd_off(UWI_A_QUICK_LOAD, !dial_val[98]);   /* (Quick save keys) */
-    uwi_cmd_off(UWI_A_KEYCARD, !dial_val[99]), uwi_cmd_off(UWI_A_AUTORUN, !dial_val[100]);   /* (Key card, Auto-run key) */
-    uwi_cmd_off(UWI_A_JOURNAL, !dial_val[97]);   /* (2026-12-04, review: Conversation journal Off, T the game's again) */
+    uwg_minimap_on = dial_val[D_MINIMAP];   /* (the game's thread copies the map only while it is on) */
+    uwi_cmd_off(UWI_A_QUICK_SAVE, !dial_val[D_QUICKSAVE_KEYS]), uwi_cmd_off(UWI_A_QUICK_LOAD, !dial_val[D_QUICKSAVE_KEYS]);   /* (Quick save keys) */
+    uwi_cmd_off(UWI_A_KEYCARD, !dial_val[D_KEYCARD]), uwi_cmd_off(UWI_A_AUTORUN, !dial_val[D_AUTORUN]);   /* (Key card, Auto-run key) */
+    uwi_cmd_off(UWI_A_JOURNAL, !dial_val[D_JOURNAL]);   /* (2026-12-04, review: Conversation journal Off, T the game's again) */
 }
 /* a dial's key line of our settings.txt written (or added): the file read, the one line changed, written again, as the
    renderer does for its own rows (src\uwview.c settings_save) */
@@ -1927,20 +1749,18 @@ static void fx_setting_save(const char *key, int value)
     if ((bad = setfile_save(p, key, v, &cut)) != NULL) RLOG_E("front", "cannot %s %s: %s (%s not kept)", bad, p, rlog_errno(), key);
     else if (cut) RLOG_E("front", "%s is too long (over 63 KB): its rest is dropped", p);
 }
+static int menu_walk;   /* (menu_walk_dump, a check without sound: the sound's rows shown all the same) */
 /* a dial's row is shown: its part of the sound runs */
 static int dial_shown(int i)
 {
-    if (!SOUND_DIALS[i].key) return 0;   /* (a free number: no row) */
-    if ((i == 58 || (i >= 60 && i <= 64)) && (dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Set levels' own rows, with Rays) */
-    if (i == 75 && !(dials_read ? dial_val[66] : SOUND_DIALS[66].dflt)) return 0;   /* (with the corner row on only) */
-    if (i == 77 && !(dials_read ? dial_val[76] : SOUND_DIALS[76].dflt)) return 0;   /* (with Sound under doors on only) */
-    if (i == 79 && !(dials_read ? dial_val[69] : SOUND_DIALS[69].dflt)) return 0;   /* (with Corner bend by the edge on only) */
-    if ((i == 78 || i == 81) && !uwaudio_detour_on()) return 0;   /* (with Sound round corners on only) */
-    if (i == 83 && !(dials_read ? dial_val[82] : SOUND_DIALS[82].dflt)) return 0;   /* (with Sound takes its time on only) */
-    if (i >= 5 && i <= 9 && (dials_read ? dial_val[89] : SOUND_DIALS[89].dflt)) return 0;   /* (the ring rows: Measured only) */
-    if (i == 90 && !(dials_read ? dial_val[89] : SOUND_DIALS[89].dflt)) return 0;   /* (with Classic EAX rooms only) */
-    if ((i == 66 || i == 67 || i == 69 || (i >= 75 && i <= 80) || i == 82 || i == 83) && !(dials_read ? dial_val[65] : SOUND_DIALS[65].dflt)) return 0;   /* (Rays' own rows) */
-    int ac = uwaudio_acoustics_on(), need = SOUND_DIALS[i].need;
+    int ac = uwaudio_acoustics_on(), need = DIALS[i].need, when = 1;
+    switch (i) {
+#define SL_DIAL(name, key, kind, lo, hi, step, dflt, shown, times, names, preset, need, then, when_shown, label, help) \
+    case name: when = when_shown; break;
+#include "settings_list.h"
+    }
+    if (!when) return 0;
+    if (menu_walk) return 1;
     return need == DN_ALWAYS ? 1 : need == DN_AUDIO ? uwaudio_on() : need == DN_AC ? ac >= 1 : need == DN_HIGH ? ac == 2 : ac == 1;
 }
 /* the head files (uwaudio_heads: hrtf\*.sofa of our data), kept: (2026-12-04, w1fix) the menu builds every tab's rows
@@ -1957,27 +1777,12 @@ static int heads_list(int rescan)
     }
     return nh;
 }
-/* a dial's row value */
-static void dial_text(int i, char *out, size_t n)
+/* value v of dial i as its row shows it */
+static void dial_words(int i, int v, char *out, size_t n)
 {
-    int v;
-    dials_load();
-    v = dial_val[i];
-    switch (SOUND_DIALS[i].kind) {
-    case DK_ONOFF: snprintf(out, n, "%s", v ? "On" : "Off"); break;
-    case DK_SECONDS: snprintf(out, n, "%d.%02d s", v / 1000, v % 1000 / 10); break;
-    case DK_BOUNCES: if (v) snprintf(out, n, "%d", v); else snprintf(out, n, "As Echo detail"); break;
-    case DK_AUTO: snprintf(out, n, "%s", v == 2 ? "Automatic" : v ? "On" : "Off"); break;
-    case DK_OFFPCT: if (v) snprintf(out, n, "%d%%", v); else snprintf(out, n, "Off"); break;
-    case DK_STYLE: snprintf(out, n, "%s", v ? "Classic EAX rooms" : "Measured"); break;
-    default: snprintf(out, n, "%d%s", v, SOUND_DIALS[i].unit); break;
-    }
-    if (i == 41) {   /* (2026-12-01: the echoes' measured cost beside their count) */
-        int mp = uwaudio_mix_pct();
-        size_t l = strlen(out);
-        if (mp >= 0 && l < n) snprintf(out + l, n - l, " (mix %d%%)", mp);
-    }
-    if (i == 44) {   /* the head: Steam Audio's own, or a .sofa file of our data's hrtf folder */
+    set_text(&DIALS[i].s, (float)v, out, n);
+    if (i >= D_FX_STEPS_STONE && i <= D_FX_STEPS_CARPET) snprintf(out, n, "%s", uwaudio_step_set_name(i - D_FX_STEPS_STONE, v));   /* (the set's maker) */
+    if (i == D_ACOUSTICS_HEAD) {   /* the head: Steam Audio's own, or a .sofa file of our data's hrtf folder */
         int nh = heads_list(0);
         if (v == 0) snprintf(out, n, "Steam Audio's own");
         else if (v <= nh) {
@@ -1986,347 +1791,76 @@ static void dial_text(int i, char *out, size_t n)
             if (l > 5 && !strcmp(out + l - 5, ".sofa")) out[l - 5] = 0;
         } else snprintf(out, n, "(file %d is not there)", v);
     }
-    if (i == 45) snprintf(out, n, "%s", v == 2 ? "Fine (2nd order, 9 channels)" : "Plain (1st order, 4 channels)");
-    if (i == 47) snprintf(out, n, "%s", v == 1 ? "Earlier (2026-11-14)" : "Researched (2026-11-19)");
-    if (i == 51) snprintf(out, n, "%s", v ? "Recorded" : "Original");
-    if (i == 60 || i == 61) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "None"); }   /* (the doors: dB down) */
-    if (i == 63 || i == 64) { if (v) snprintf(out, n, "-%d dB", v); else snprintf(out, n, "As solid doors"); }
-    if (i == 65) snprintf(out, n, "%s", v ? "Rays" : "Set levels");
-    if (i == 94) snprintf(out, n, "%s", v ? "A-Z" : "Tabs");   /* (the menu's order: az_rows_build) */
-    if (i == 66) snprintf(out, n, "%s", v >= 2 ? "Edge" : v ? "Tile middle" : "Off");
-    if (i == 77) snprintf(out, n, "%s", v >= 2 ? "Physics" : v ? "-4 dB" : "Today");
-    if (i == 70) snprintf(out, n, "%s", v == 2 ? "Physics" : v ? "Real" : "Original");
-    if (i == 72 && v == 0) snprintf(out, n, "Off");
-    if (i >= 52 && i <= 57) snprintf(out, n, "%s", uwaudio_step_set_name(i - 52, v));   /* (the set's maker) */
-    if (i == 36) {   /* the Roland voices: 32 is the real unit; a change is heard from the next start */
-        size_t l = strlen(out);
-        if (v == 32 && l < n) snprintf(out + l, n - l, " (original)"), l = strlen(out);
-        if (roland_voices_run >= 0 && v != roland_voices_run && l < n) snprintf(out + l, n - l, " (from the next start)");
-    }
 }
+/* a dial's row value, with what is so now beside it */
+static void dial_text(int i, char *out, size_t n)
+{
+    dials_load();
+    dial_words(i, dial_val[i], out, n);
+    size_t l = strlen(out);
+    int mix = i == D_ACOUSTICS_ECHO_VOICES ? uwaudio_mix_pct() : -1;   /* (2026-12-01: the echoes' measured cost beside their count) */
+    if (mix >= 0) snprintf(out + l, n - l, " (mix %d%%)", mix);
+    if (i == D_MUSIC_ROLAND_VOICES && roland_voices_run >= 0 && dial_val[i] != roland_voices_run) snprintf(out + l, n - l, " (from the next start)");
+}
+_Static_assert(D_FX_STEPS_CARPET - D_FX_STEPS_STONE == 5, "the six floors' rows stand together, in uwaudio.c REC_SETS' order");
 static void fx_audio_start(int again);
 /* a row's change that needs the positional sound started again asks for it here; fx_pump does it once, a third of a
    second after the last asking (a preset steps several such rows one after the other: one restart, not one each) */
 static uint64_t fx_restart_at;
 static void fx_restart_soon(void) { fx_restart_at = ms_now() + 300; }
-/* a dial stepped, kept in settings.txt and heard at once (or the sound started again) */
+/* what a changed dial of no sound does */
+static void dial_own(int i, int v)
+{
+    switch (i) {
+    case D_QUICKSAVE_KEYS: uwi_cmd_off(UWI_A_QUICK_SAVE, !v), uwi_cmd_off(UWI_A_QUICK_LOAD, !v); break;   /* (Off: Shift+F5 / Shift+F9 open the pages) */
+    case D_KEYCARD: uwi_cmd_off(UWI_A_KEYCARD, !v); break;       /* (Off: F12 the game's again) */
+    case D_AUTORUN: uwi_cmd_off(UWI_A_AUTORUN, !v); break;       /* (Off: Num Lock the game's again; auto-run stopped) */
+    case D_MINIMAP:                                              /* (turned on: an old copy is not shown) */
+        if (v) uwg_minimap_reset();
+        uwg_minimap_on = v;
+        break;
+    case D_JOURNAL:
+        port_journal_set(v && display_mode != 1), uwi_cmd_off(UWI_A_JOURNAL, !v);
+        RLOG_I("front", "conversation journal: %s", v ? "on" : "off");
+        break;
+    }   /* (Menu order: the menu reads it; First-start progress: the renderer, at the next start) */
+}
+/* dial i given the value v and kept in settings.txt; what is to follow (DT_), -1 when nothing changed */
+static int dial_set(int i, int v)
+{
+    if (v == dial_val[i]) return -1;
+    dial_val[i] = v;
+    fx_setting_save(DIALS[i].s.key, v);
+    if (DIALS[i].then == DT_OWN) dial_own(i, v);
+    return DIALS[i].then;
+}
+/* and the sound told: heard at once, or started again (what is read as the device or Steam Audio starts) */
+static void dial_changed(int then)
+{
+    if (then == DT_RESTART) fx_restart_soon();
+    else if (then == DT_TUNE) fx_acoustics_tune();
+}
+/* a dial stepped */
 static void dial_step(int i, int step)
 {
-    int v;
     dials_load();
-    v = dial_val[i];
-    if (SOUND_DIALS[i].kind == DK_ONOFF) v = !v;
-    else if (SOUND_DIALS[i].kind == DK_AUTO) v = (v + (step > 0 ? 1 : 2)) % 3;
-    else v += step > 0 ? SOUND_DIALS[i].step : -SOUND_DIALS[i].step;
-    v = v < SOUND_DIALS[i].lo ? SOUND_DIALS[i].lo : v > SOUND_DIALS[i].hi ? SOUND_DIALS[i].hi : v;
-    if (i == 44) {   /* (the head: no further than the files there are; the folder looked at again, for a file added) */
+    int v = (int)set_stepped(&DIALS[i].s, (float)dial_val[i], step);
+    if (i == D_ACOUSTICS_HEAD) {   /* (the head: no further than the files there are; the folder looked at again, for a file added) */
         int nh = heads_list(1);
         if (v > nh) v = nh;
     }
-    if (v == dial_val[i]) return;
-    dial_val[i] = v;
-    fx_setting_save(SOUND_DIALS[i].key, v);
-    if (i == 94) return;   /* (Menu order: the menu's, nothing of the sound) */
-    if (i == 95) return;   /* (First-start progress: the renderer's, read at the next start) */
-    if (i == 98) {   /* (Quick save keys: Off, Shift+F5 / Shift+F9 back to the save and load pages, as before) */
-        uwi_cmd_off(UWI_A_QUICK_SAVE, !v), uwi_cmd_off(UWI_A_QUICK_LOAD, !v);
-        return;
-    }
-    if (i == 99 || i == 100) {   /* (Key card, Auto-run key: Off, F12 / Num Lock the game's again; auto-run stopped) */
-        uwi_cmd_off(i == 99 ? UWI_A_KEYCARD : UWI_A_AUTORUN, !v);
-        return;
-    }
-    if (i == 96) {   /* (the Mini-map: nothing of the sound's; turned on, an old copy is not shown) */
-        if (v) uwg_minimap_reset();
-        uwg_minimap_on = v;
-        return;
-    }
-    if (i == 97) { port_journal_set(v && display_mode != 1); uwi_cmd_off(UWI_A_JOURNAL, !v); RLOG_I("front", "conversation journal: %s", v ? "on" : "off"); return; }
-    if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48 || i == 68) { fx_restart_soon(); return; }   /* (the Roland's own reverb is in the renderings: made again;
-                                                               the limiter is the device's: opened again;
-                                                               the echoes' ray tracer is chosen as Steam Audio starts) */
-    fx_acoustics_tune();   /* heard at once */
+    dial_changed(dial_set(i, v));
 }
-static const struct { int id; const char *label; int opt; const char *hint; } MENU_ROWS[] = {
-    {MO_HEAD, "#Game", -1, ""},
-    {MO_RESUME, "Resume", -1, "Close this menu and go on playing. Esc does the same."},
-    {MO_SAVE, "Save game (F5)", -1, "Opens the save page: pick one of four slots. A slot already used is overwritten."},
-    {MO_LOAD, "Load game (F9)", -1, "Opens the load page: pick one of your four saved games. Anything not saved is lost."},
-    {MO_DIAL + 98, "Quick save keys", -1, "On: Shift+F5 saves to the slot you last saved to or loaded from, Shift+F9 loads that slot (the keys can be changed on the Keys tab). Until you have saved or loaded once from the menu they do nothing but say so: a quick save never picks a slot itself. Not in a conversation, a cutscene or while falling. Off: Shift+F5 and Shift+F9 open the save and load pages, as before. Default On."},
-    {MO_DIAL + 99, "Key card", -1, "On: F12 shows or hides a card of the most useful keys (moving, fighting and magic, looking and using, the screens, saving, the menu), made from your own keys on the Keys tab, so it is right after any change there. It also shows by itself once, the very first time you play, for 8 seconds or until you press a key. It hides when this menu, the inventory, the map or a conversation opens. Off: no card, and F12 does what it did before. Default On."},
-    {MO_DIAL + 100, "Auto-run key", -1, "On: Num Lock (change it on the Keys tab) walks you forward by itself, exactly as holding W does (hold Shift to run); Num Lock again stops. It also stops when you press a movement key (forward, back or a step to the side), open this menu, the map, the inventory or a conversation, the window loses the focus, you go to another level, die, or a game is loaded. \"Auto-run\" shows in the top-left corner while it is on. Off: Num Lock does what it did before. Default On."},
-    {MO_NEW, "New game (title screen)", -1, "Back to the title screen to start a new character. Anything not saved is lost."},
-    {MO_SETSCREEN, "Start-up settings (F11)", -1, "Opens the settings screen the game has at its start: mouse capture, mouse-look speed, master volume, the window and its scaling, the folders, recording sessions. F11 closes it."},
-    {MO_QFADES, "Quick fades", -1, "On: the map and the game's screens fade in at once. Off: the original's half-second fades. Default On."},
-    {MO_SEENMAP, "Map what I saw", -1, "On: the map shows every place you have seen in the 3D view, kept with your saves. Off: the original's map alone, which only marks what its own narrow, short view saw. Default On."},
-    {MO_MAPARROWS, "Map level arrows", -1, "Levels 1 to 8: the map's arrows stop at the last level that has a map. Original: they go on to level 99, every page past 8 blank."},
-    {MO_DIAL + 97, "Conversation journal", -1, "On: every conversation's text (what was said to you, and the answers you chose) is kept with your saved games, with who, the level and the day. T opens the journal: the people you talked to, newest first; choose one to read every talk with them. Off: nothing is kept, as the original. Default On."},
-    {MO_MAPNOTES, "Map notes kept right", -1, "On: notes you erase stay erased and every note you keep is kept. Off: the original's faults (an erased last note comes back, of two erased notes in a row one stays). Default On."},
-    {MO_LOGDETAIL, "Log detail", -1, "How much the game writes to uwr.log. Normal is enough unless you are chasing a problem."},
-    {MO_QUICKQUIT, "Quick quit", -1, "On: when you quit, the game closes at once and leaves the graphics card's clean-up to Windows; since the November 2026 Windows and NVIDIA update the full clean-up crashes inside NVIDIA's DLSS. Off: the full clean-up, as before. Default On."},
-    {MO_DIAL + 95, "First-start progress", -1, "On: the very first start, while the relief maps are made from your game's pictures (once, a few seconds to a few minutes), shows how far it has got in the window's title. Off: the window waits blank until they are made, as before. Default On."},
-    {MO_QUIT, "Quit the game", -1, "Closes the game at once, without asking. Anything not saved is lost."},
-    {MO_HEAD, "#Display", -1, ""},
-    {MO_DISPLAY, "Display", -1, "Ours: the new 3D view with everything we added. The original's: the 1992 game as it was, all our changes off, its own keys."},
-    {MO_FULL, "Full screen", -1, "On: the game fills the whole screen. Off: it runs in a window."},
-    {MO_RENDERER, "Renderer", -1, "The graphics system that draws the picture: Vulkan (the default) or Direct3D 12. Takes hold at the next start."},
-    {MO_FOV, "Field of view", 6, "How wide an angle you see: 50 to 120 degrees, in steps of 5. Higher shows more at the sides. Default 85."},
-    {MO_SMOOTH, "Smooth motion", 16, "On: the camera glides between the game's movement steps. Off: it jumps from step to step. Default On."},
-    {MO_RVSYNC, "Vertical sync", 90, "On: each picture waits for the screen's refresh, so there is no tearing. Off: pictures go out as soon as they are made. From the next start. Default On."},
-    {MO_FADE, "Message fade", -1, "Seconds the message box stays on screen after the newest message: 2 to 30, or Never (it stays). Default 5."},
-    {MO_DOORSTEP, "Shut doors from close up", -1, "On: a door you shut while standing just inside its swing still shuts. Off: as the original, it swings open again."},
-    {MO_DOORPICK, "Easier door targeting", -1, "On: point at a door's frame, or its open leaf from any side, to use it. Off: as the original, the leaf only."},
-    {MO_DOORCUE, "Door blocked message", -1, "On: a message tells you when a door swings open again because you stand in its way. Step back and it shuts."},
-    {MO_FONT, "Font", 42, "The letters of the whole interface: an easy-to-read font of your choice, or The game's own. Default Calibri (when the system has it)."},
-    {MO_FONTSIZE, "Font size", 43, "Size of the interface's letters, in steps of 5%. 100% is the size picked for your screen resolution. Default 80%."},
-    {MO_MENUFONT, "Menu text", 18, "This menu's letters: Smooth (easy to read, the default) or the original game's small capitals."},
-    {MO_MENUBG, "Menu background", 63, "What lies behind this menu's rows and text: Solid colour (dark, easiest to read, the default) or Leather, the game's own."},
-    {MO_DIAL + 94, "Menu order", -1, "Tabs: the rows sorted into tabs, as always. A-Z: one list of every row in alphabetical order, its tab after it; type letters to find a row. Default Tabs."},
-    {MO_MENUFAST, "Quick menu drawing", 64, "On: this menu is drawn again only when something in it changes, and the pointer moves at the game's full speed. Off: the whole menu is drawn again every frame, which can make the pointer jerky. Default On."},
-    {MO_CONVFAST, "Quick conversation drawing", 69, "On: the conversation screen's pieces of the original's picture are laid down without the slow pixel-by-pixel loops (the picture is the same, pixel for pixel). Off: drawn as before. Default On."},
-    {MO_INVFAST, "Quick inventory drawing", 67, "On: the graphics card lays the inventory panel over the picture, so the game keeps its full frame rate with the inventory open. Off: the panel is laid over the whole picture by the processor every frame, as before (about 11 ms a frame at 2560x1440). Default On."},
-    {MO_SYSPTR, "Pointer in menus", 65, "System: in this menu and the inventory the pointer is the system's own, which moves as smoothly as your mouse whatever the game's frame rate (it looks the same: the game's cross, or the thing you carry). Drawn: the game draws it into its picture, as before, so it moves only as often as a frame is drawn. Default System."},
-    {MO_CONVFONT, "Conversation text", 17, "The letters in conversations: Smooth (easy to read, the default) or the original game's font."},
-    {MO_LOGFONT, "Message text", 41, "The message box's letters: Smooth (smaller and easier to read, the default) or the original game's font."},
-    {MO_DIAL + 96, "Mini-map", -1, "On: a small map of the places you have seen round you, in the top-right corner of the view, north up, with your arrow in the middle pointing the way you face. It shows only what the full map shows, at a fixed size (no zoom), and hides while the map, a conversation, this menu or the inventory is open. Off: no mini-map. Default Off."},
-    {MO_CHARSHEET, "Character sheet", 40, "The sheet in the inventory (Tab). Full: every number the rules use (the default). Or the game's own statistics page."},
-    {MO_HEAD, "#Graphics", -1, ""},
-    {MO_RES, "Resolution", 23, "Information only: the size the 3D view is drawn at -> the size shown on screen. The DLSS rows below set it."},
-    {MO_DLSS, "DLSS Super Resolution", 0, "NVIDIA DLSS makes the picture sharp and steady, and can enlarge a smaller one for speed. Off: plain full size."},
-    {MO_DLSSMODE, "DLSS mode", 21, "The size drawn before DLSS enlarges it. DLAA: full size, the best picture. The others: smaller and faster."},
-    {MO_OVERLAP, "Frame overlap", 68, "On: while the graphics card draws one picture the game already prepares the next, so every screen runs faster. Off: the game waits for each picture to be finished before it starts the next, as before. Vulkan only. Default On."},
-    {MO_RT, "Ray tracing", 3, "On: light and shadows are worked out by tracing rays of light, on graphics cards that can do it."},
-    {MO_RR, "DLSS Ray Reconstruction", 22, "NVIDIA's cleaner for the grain in ray-traced light; it also enlarges the picture. Needs DLSS and Ray tracing."},
-    {MO_DLSS5, "DLSS 5", 1, "NVIDIA's neural rendering: it reworks the DLSS picture. Only shown on graphics cards that have it."},
-    {MO_STYLE, "DLSS 5 style", 2, "The look DLSS 5 gives the picture: A - Default, B - Natural or C - Cinematic."},
-    {MO_D5INT, "DLSS 5 intensity", 24, "How strongly DLSS 5 changes the picture: 0% to 100%, in steps of 5. Higher is stronger."},
-    {MO_D5STR, "DLSS 5 structure", 25, "How much fine local detail DLSS 5 adds: 0% to 100%, in steps of 5. Higher is more."},
-    {MO_RD5TONE, "DLSS 5 tone", 101, "DLSS 5's tone, 0.00 to 2.00 in steps of 0.05. From the next start. Default 1.00."},
-    {MO_RD5SAT, "DLSS 5 saturation", 102, "DLSS 5's colour strength, 0.00 to 2.00 in steps of 0.05. From the next start. Default 1.15."},
-    {MO_BOUNCE, "Bounced light", 4, "On: light bounces off walls and floors into the shadows, so they are less dark. Off: no bounced light."},
-    {MO_GXPATHS, "Path tracing", 110, "Every pixel's light is followed through 2, 4 or 8 bounces, each lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. Needs Ray tracing and DLSS Ray Reconstruction. Default Off."},
-    {MO_RBOUNCES, "Light bounces", 96, "How many times bounced light bounces again: 1 to 4, or As many as build up (the light probes feed back). Default 1."},
-    {MO_RRAYLEN, "Bounce ray reach", 97, "How far a bounced light ray goes: 2 to 32 tiles. Longer finds more light, a little slower. Default 8."},
-    {MO_SHADOWS, "Object shadows (.)", 9, "On: objects and creatures cast shadows (needs Ray tracing). The . key switches it too."},
-    {MO_TEXRES, "Textures", 52, "The pictures on walls and floors: Original, or sharper copies enlarged to 256 or 512 pixels in the same colours."},
-    {MO_MAPNORMAL, "Normal map detail", 53, "Detail of the maps that give the stone its bumps: As the textures, Original (64 pixels), 256 or 512."},
-    {MO_MAPAO, "Joint shadow map detail", 54, "Detail of the maps that darken the joints between stones: As the textures, Original, 256 or 512."},
-    {MO_MAPHEIGHT, "Relief height map detail", 55, "Detail of the height maps the stones' own small shadows come from: As the textures, Original, 256 or 512."},
-    {MO_RELIEF, "Normal maps (F6)", 5, "On: light picks out the bumps and grooves of the stone, so walls and floors look less flat. F6 switches it too."},
-    {MO_NSTR, "Normal map strength", 8, "How deep the stone's bumps look: 0.25 (faint) to 4.00 (strong), in steps of 0.25. Used by Normal maps. Default 0.75."},
-    {MO_GXRAISED, "Raised stone", 111, "On: the stones of walls and floors stand out as real shapes. Off: flat walls and floors, as the original's, with only the light picking out the bumps. The level is built again. Default On."},
-    {MO_GXWET, "Wet stone and metal", 107, "Damp patches on walls and floors, and metal things on the ground, shine and mirror the light round them (the reflections need Ray tracing): 0.00 (dry) to 1.00. Default 0.50."},
-    {MO_GXCONTACT, "Contact shadows", 108, "The floor and walls darken where an object or a creature stands close to them: 0.00 (none) to 1.00. Needs Ray tracing and Object shadows. Default 0.60."},
-    {MO_RSHEEN, "Stone sheen", 95, "A shine on the stone walls and floors: 0.00 (none, the default) to 1.00."},
-    {MO_TEXAO, "Joint shadows (AO)", 50, "Darkens the joints between the stones of walls and floors: Off, or 25% to 200%. Higher is darker."},
-    {MO_TEXSHADOW, "Relief shadows", 51, "Stones cast small shadows of their own from each light: Off, or Depth 1 to 8. Higher: deeper relief, more shadow. Default Depth 8."},
-    {MO_RSPRN, "Sprite normal strength", 98, "How strongly the objects' and creatures' pictures are lit by their normal maps: 0.00 (flat) to 1.00. Default 0.50."},
-    {MO_RSPRAO, "Sprite joint shadows", 99, "How dark the objects' and creatures' occlusion maps make their creases: 0.00 (none) to 1.00. Default 0.50."},
-    {MO_RSPRH, "Sprite relief depth", 100, "How deep the objects' and creatures' height maps look, 0 to 4 texels. Default 0 (off)."},
-    {MO_LIGHTCOL, "Light colour", 31, "The colour maths for how your eye adapts to firelight: CAT16 (the newer standard, the default) or Bradford."},
-    {MO_LIGHTFADE, "Light fade", 62, "How light dims with distance. 2 / 3 / 4 tiles: half at 2 tiles, 30% at 3, dark at 4. Original: the game's shading."},
-    {MO_RHAND, "Your light", 94, "Where your torch or lantern is held: Over the head (the default) or At the eye."},
-    {MO_BREATH, "Fire breathing", 61, "Now and then a fire sags or flares for a few seconds, like real flames. Off, or 10% to 40%: how strongly."},
-    {MO_ADAPT, "Light adaptation", 32, "How far your eye gets used to firelight: 0% leaves it orange, 100% makes it white. Automatic works it out."},
-    {MO_REXPOSE, "Exposure", 91, "The picture's overall brightness before tone mapping: 0.50 to 4.00 in steps of 0.25. From the next start. Default 2.00."},
-    {MO_RGAMMA, "Light gamma", 92, "The lights' falloff curve: 0.50 to 2.00 in steps of 0.05. Higher keeps rooms brighter away from the lights. Default 1.00."},
-    {MO_HDR, "HDR output", 33, "On an HDR monitor (HDR on in Windows): fire and bright light go brighter than white. Other monitors: no change."},
-    {MO_HDRPEAK, "HDR peak brightness", 34, "The brightest that HDR highlights go: The monitor's (what it reports), or 400 to 4000 nits in steps of 100."},
-    {MO_HDRPAPER, "HDR paper white", 35, "How bright plain white and the interface are in HDR: 80 to 500 nits, in steps of 10. Default 200."},
-    {MO_HEAD, "#Sprites", -1, ""},
-    {MO_SPRPAGE, "", -1, ""},   /* (a row for each object picture of ours that is there: spr_rows_build) */
-    {MO_HEAD, "#Effects", -1, ""},
-    {MO_GXGLOW, "Glow", 106, "A soft glow round fires, lava, lights and other bright things: 0.00 (none) to 2.00. Default 0.50."},
-    {MO_GXSHIMMER, "Heat shimmer", 109, "The hot air over fires and lava bends what you see through it: 0.00 (none) to 2.00. Default 1.00."},
-    {MO_PARTICLES, "Particles", 10, "On: sparks, smoke and dust in the air. Off: none. Default On."},
-    {MO_DECALS, "Decals", 11, "On: marks such as blood are left on floors and walls. Off: none. Default On."},
-    {MO_WATER, "Water", 12, "On: water moves and bends the view of what is under it. Off: plain water. Default On."},
-    {MO_FOG, "Fog and light shafts", 13, "Fog, and shafts of light through it. Default High."},
-    {MO_CAMPSMOKE, "Campfire smoke", 83, "On: grey smoke rises from every campfire, spreads and thins out over a few seconds. Needs Particles. Off: none."},
-    {MO_WATERMIST, "Water fog", 84, "On: a thin pale fog lies over the water near you and drifts slowly. Needs Particles. Off: none."},
-    {MO_GLOWSTONES, "Glowing stones", 80, "On: glowing rocks, orbs and orb rocks shine and light the floor about a foot round them. Off: as plain objects."},
-    {MO_MOONLIGHT, "Moonstone light", 81, "The moonstone fills the room it lies in with a deep blue light. Off, or 5% to 50% of a candle. Default 10%."},
-    {MO_ELEMLIGHT, "Fire elemental light", 82, "Fire elementals cast a smouldering orange light as they move. Off, or 10% to 100% of a candle. Default 30%."},
-    {MO_RCAMPSW, "Campfire swell", 103, "How much the campfires swell and shrink as they burn: 0.00 (steady) to 0.60. Default 0.15."},
-    {MO_RFLAMESW, "Flame swell", 104, "How much the other fires (torches, braziers, burning things) swell and shrink: 0.00 (steady) to 0.50. Default 0.05."},
-    {MO_HEAD, "#Fog and smoke", -1, ""},
-    {MO_VOLPAGE, "", -1, ""},   /* (the renderer's rows: vol_rows_build) */
-    {MO_HEAD, "#Sound", -1, ""},
-    {MO_MUSIC, "Music on / off", -1, "Turns the game's music on or off."},
-    {MO_MUSVOL, "Music volume", -1, "How loud the music is: 0% to 100%, in steps of 5."},
-    {MO_SOUND, "Sound on / off", -1, "Turns the game's sound effects on or off."},
-    {MO_FXVOL, "Sound volume", -1, "How loud the sound effects are: 0% to 100%, in steps of 5."},
-    {MO_CARDMUSIC, "Music and effects device", -1, "What plays music and effects. Only the Roland MT-32 (needs its ROM files) gives positional sound. From the next start."},
-    {MO_CARDSPEECH, "Speech device", -1, "The device that plays the game's recorded speech, or None. Takes hold at the next start."},
-    {MO_FXAUDIO, "Positional sound", 14, "On: each sound comes from the place where it happens. The sound rows below need it. Off: the game's plain sound. Default On."},
-    {MO_HRTF, "Headphone 3D sound", 19, "For headphones: each sound is made for your two ears, so it comes from where it is, ahead, behind, above or below. Automatic: on when Windows sees headphones. The value says whether it is working now. Default On."},
-    {MO_PANFIX, "Effects' sides", 20, "The Roland MT-32 swaps left and right. Corrected (the default) puts each sound on its true side."},
-    {MO_HEARRANGE, "Hearing range", 56, "How far away a sound can be heard: Original (6 tiles), or 9, 12, 16 or 24 tiles for a longer fade-out."},
-    {MO_DIAL + 70, "Distance fall", -1, "Real: a sound fades with distance as in a stone corridor, gently, then softly to silence at the hearing range. Physics: as sound fades in the open, a little quieter than Real at a distance (6 dB each time the distance doubles, against Real's 4.5). Original: the game's own steep fade. Default Physics (since 2026-12-03). A creature's sound is always as loud as its distance in metres says, from the 1 m it was recorded at."},
-    {MO_DIAL + 92, "Sound heights", -1, "On: a creature's footsteps come from its feet and its cries and blows from its head, so a step beside you sounds from the floor, below you, and as far as it really is. A creature's voice never counts as nearer than half a metre. Off: every sound at the height of your ears, as before. Not with Distance fall Original. Default On."},
-    {MO_DIAL + 93, "Creature size loudness", -1, "On: a creature is as loud as its size: anyone of a person's size exactly as loud as a person's steps, a rat much quieter (-10 dB), a troll a little louder, a golem twice as loud (+6 dB). Off: every creature as loud as a person, as before. Not with Distance fall Original. Default On."},
-    {MO_ACOUSTICS, "Acoustics", 15, "On: walls and shut doors muffle sounds, rooms echo by their size. High: lifelike echoes traced for every sound. Default High."},
-    {MO_ECHOQ, "Echo detail", 58, "Sound rays traced for the echoes: Low (1,024) to Very high (8,192). More is smoother but works the processor harder. Default High."},
-    {MO_ACWET, "Reverb level", 26, "How loud the rooms' echo is: Off, or 10% to 200%. Off leaves only the muffling. Default 80%."},
-    {MO_ACSIZE, "Map square size", 27, "Metres to a map square: 1.5 to 4.0. Bigger makes every room sound bigger, with longer echoes. The game's own: 2.4."},
-    {MO_ACOCCL, "Muffling by walls", 28, "How much rock and shut doors quieten and dull a sound: Off, or 10% to 100%. Default 100%."},
-    {MO_ACDETOUR, "Sound round corners", 29, "On: a sound round a corner seems to come from the opening it passes through, not through the rock. Default On."},
-    {MO_DIAL + 65, "How sound gets through", -1, "Rays: rays from your head to the sound decide how much arrives; each wall, door or bar they cross lets through what its material does (acoustics.txt), sound bends round corners and door frames by the shape of the place. Set levels: fixed muffling levels for walls and each kind of door (the rows that then show). Default Rays."},
-    {MO_DIAL + 66, "Corner sound from the opening", -1, "Edge: a sound round a corner is heard from the corner's edge it bends round, where the first of it reaches you, quieter and duller the further round it bends. Tile middle: from the middle of the opening's square (2026-11-30). Off: Steam Audio's own routes round corners, as before (heard from the sound's own place, as if through the wall). Needs Acoustics High and Rays. Default Edge."},
-    {MO_DIAL + 75, "Silent with no way", -1, "On: a sound the rays find no way to at all (solid rock between, and no way round within reach) is not heard; Steam Audio's own routes played it from the sound's own place, as if through the wall. Off: they play it, as before. Needs Corner sound from the opening. Default On."},
-    {MO_DIAL + 69, "Corner bend by the edge", -1, "On: how much a sound round a corner is quietened and dulled follows how far it really bends, grazing the corner's edge. Off: as if it went through the middle of every square on the way, so it bends much further and comes out quieter and duller, as before. Needs Rays. Default On."},
-    {MO_DIAL + 67, "Corner echoes", -1, "On: a sound round a corner rings more than one in plain sight, as the passage's walls carry it round to you (its echoes lose half as much as the sound itself). Off: its echoes as quiet as the sound itself, so a far sound round a corner does not ring louder than it sounds (try it if a far sound round a corner seems loud or inside your head). Needs Acoustics High and Rays. Default On."},
-    {MO_DIAL + 76, "Sound under doors", -1, "On: a sound behind a shut door comes from the gap under it, low down at the foot of the door, as the gap is where it gets through; never louder than before. Off: from the sound's own place, as if the door were not there. Needs Acoustics High and Rays. Default On."},
-    {MO_DIAL + 77, "Sound under doors level", -1, "How loud a sound under a shut door is: Today (as the door's material lets it through), -4 dB (a little quieter), or Physics (a 1 cm gap under the door worked out by Gomperts' formula, -21 / -19 / -24 dB, used only where that is quieter than Today: a plank door 1 dB quieter in the lows, an iron door unchanged). Needs Sound under doors. Default Today."},
-    {MO_DIAL + 78, "Ways through doors", -1, "On: a sound behind a shut door but to its side is still heard through the door, fading as it moves aside, quieter by every corner on its way. Off: it is silent a step to the side, as before. Never louder than the sound straight through the door itself, so iron and stone doors stay very quiet. With a way round as well, the louder of the two. Needs Acoustics High, Rays and Sound round corners. Default On."},
-    {MO_DIAL + 79, "Each bend counts", -1, "On: a sound coming round two corners or more is quietened and dulled by each corner on its way, so the longer winding way is quieter than one corner. Off: by the whole way's length at once, as before. Never louder than Off; a way round one corner sounds as before either way. Needs Acoustics High, Rays and Corner bend by the edge. Default On."},
-    {MO_DIAL + 82, "Sound takes its time", -1, "On: a sound that comes round a corner or through a door's way reaches you a little later than one in plain sight, by how much longer its way is (sound covers about 343 metres a second: a few hundredths of a second round a corner). When its way changes, the delay slides over a second or two with no click. Off: every sound arrives at once, as before. Needs Acoustics High and Rays. Default On."},
-    {MO_DIAL + 85, "Echoes on more cores", -1, "On: the echoes' sums are worked out on two more of the processor's cores at once, beside the one that feeds the sound, so a crowd of echoing sounds no longer overloads it (the sound would crackle). The echoes sound the same. If a helper is ever late, only that hundredth of a second of its echoes is left out; the sound itself never waits. Off: all the echoes on one core, as before. Changing it starts the echoes again (sounds ringing lose their echoes). Needs Acoustics High. Default On."},
-    {MO_DIAL + 84, "Echoes fit the machine", -1, "On: when many sounds echo at once and the computer cannot keep up (the sound would crackle), new sounds get no echoes for a while, until it can; sounds already echoing ring on. It only acts then, and the echo-voice count shows the measured load. Off: every sound up to the count gets echoes, as before, even if it crackles. Needs Acoustics High. Default On."},
-    {MO_DIAL + 83, "Echoes wait for the sound", -1, "On: when a sound comes the long way round, its echoes are held back as much as the sound itself, so you hear the sound first and its echoes after it, and it comes from its own direction. Off: the echoes come at once and can arrive before the sound, pulling it into the middle of your head, as before. Needs Sound takes its time. Default On."},
-    {MO_DIAL + 81, "Fade at the edge of hearing", -1, "On: a sound heard round corners that goes too far away along its way fades out over a quarter of a second instead of stopping at once, and one pacing at that edge does not flicker in and out: once gone it comes back only a step closer. Off: it stops the moment it is out of reach, as before. Needs Sound round corners. Default On."},
-    {MO_DIAL + 80, "Soft shadow edge", -1, "On: a sound behind a shut door that moves aside, behind the door's edge, fades and dulls smoothly as it goes, as a body the size of a rat goes out of sight bit by bit. Off: it drops in one step once its middle is behind the edge, as before. Never louder than Off. Needs Acoustics High and Rays. Default On."},
-    {MO_DIAL + 62, "Solid walls block sound", -1, "On: no sound comes through solid rock; a sound behind it is heard only if there is a way round. Off: a faint muffled sound gets through. Default On."},
-    {MO_DIAL + 60, "Solid door muffling", -1, "How much a shut iron or stone door quietens a sound behind it (and every shut door whose own row says As solid doors): None (as before: heard fairly clearly), or down to -80 dB. Default -46 dB, a dull thud."},
-    {MO_DIAL + 63, "Plank door muffling", -1, "How much a shut wooden plank door quietens a sound behind it; its gaps let the highs through: As solid doors (as before), or -1 to -80 dB. Default -11 dB, heard but duller."},
-    {MO_DIAL + 64, "Portcullis muffling", -1, "How much a shut portcullis quietens a sound behind it; sound passes its bars, and a way round goes through it: As solid doors (as before), or -1 to -40 dB. Default -3 dB."},
-    {MO_DIAL + 61, "Open door muffling", -1, "How much a sound coming through an open doorway, or a short way round a corner, is quietened and dulled: None (as before: an open doorway is clear air), or down to -30 dB. Default -8 dB."},
-    {MO_HEAD, "#Footsteps", -1, ""},
-    {MO_FOOTSTEPS, "Footsteps by floor", 30, "On: steps sound like the floor under them (wood, water, earth, metal). Off: the original's two step sounds."},
-    {MO_DIAL + 51, "Footstep sounds", -1, "Recorded: footsteps recorded on real floors (stone, rough rock, marble, dirt, water, the straw bed), a different take at each step and never the same twice running, a little higher or lower each time. Original: the game's own step, its note moved for the floor. Needs Footsteps by floor. The sounds' makers: THIRD-PARTY-NOTICES.md. Default Recorded."},
-    {MO_DIAL + 52, "Stone floor steps", -1, "The recorded steps on stone floors (dressed blocks, the glowing pathways): a set from a free pack (congusbongus, Kenney or Fantozzi), or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 53, "Rough rock steps", -1, "The recorded steps on rough rock floors: congusbongus's gravel, or Corsica_S's gravel under snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 54, "Marble steps", -1, "The recorded steps on marble floors: congusbongus's tiles, or Fantozzi's stone, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 55, "Dirt steps", -1, "The recorded steps on dirt floors (the start of the game): congusbongus, Kenney's grass or Fantozzi's sand, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 56, "Water steps", -1, "The recorded steps in water and puddles (and on lava): congusbongus, or Original: the game's own step there. Needs Footstep sounds Recorded. Default: the first set."},
-    {MO_DIAL + 57, "Straw bed steps", -1, "The recorded steps on the straw bed (straw on a dirt floor): Kenney's grass, Kenney's carpet or Kenney's snow, or Original: the game's own step there. Needs Footstep sounds Recorded. Default Kenney's carpet."},
-    {MO_DIAL + 86, "Small creatures step softly", -1, "On: a small, light creature (a rat) steps softly: a quieter, lighter recorded step for the floor it walks on, the softest of that floor's sets, in place of the original's hard tapping. Needs Footstep sounds Recorded. Off: its step as before. Default On."},
-    {MO_DIAL + 87, "Small creatures: your floor sounds", -1, "On: a small creature's soft step uses the same recordings as your own feet on that floor (the floor's row above), only lighter and quieter. Off: the softest recordings of that floor, which can differ from yours. Needs Small creatures step softly. Default On."},
-    {MO_DIAL + 50, "Soft floors echo less", -1, "On: a step on dirt, the straw bed or water sends little of itself into the room's echo, as on a real soft floor: a dull step does not set the rock ringing. Off: steps on every floor echo as on stone. Acoustics High only. Default On."},
-    {MO_STEPVOL, "Footstep volume", 59, "How loud all footsteps are, yours and the creatures', next to other sounds: Off, or 10% to 200%. Default 50%."},
-    {MO_DIAL + 40, "Your own footsteps", -1, "How loud your own footsteps are, on top of Footstep volume; the creatures' steps stay as they are: 0% (silent) to 200%. Default 60%."},
-    {MO_STEPECHO, "Footstep echo", 60, "How strongly footsteps echo, next to other sounds' echoes: Off, or 10% to 200%. Default 40%. Acoustics High only."},
-    {MO_FEETSPREAD, "Footstep width", 57, "How far apart your two feet sound: Middle (both centred), Original (barely apart), up to 800% (wide apart). Default Middle."},
-    {MO_DIAL + 73, "Head for your feet", -1, "On: your own footsteps are made for the KEMAR head (it has a body), whatever Head shape says, so they sound below you. Headphones, Acoustics High. Default On."},
-    {MO_DIAL + 74, "Feet sound lower", -1, "On: your own footsteps lose a little treble (4 dB above 3 kHz), as your body shades them, so they sound lower. Headphones, Acoustics High. Default On."},
-    {MO_DIAL + 49, "Footsteps at your feet", -1, "On: your own footsteps come from below you, where your feet are, as they would. Off: from just in front of you at ear height, as before. Best heard with Headphone 3D sound. Default On."},
-    {MO_DIAL + 27, "Own footsteps plain", -1, "On: your own footsteps play untouched: no echo, floor sound, 3D or muffling. For comparing by ear. Default Off."},
-    {MO_HEAD, "#Sound tuning", -1, ""},
-    {MO_ROOMINFO, "Room measured here", -1, "Information only: how long this room echoes (low / middle / high notes) and how far sound travels between its walls."},
-    {MO_DIAL + 35, "Fast echo rays", -1, "On: the echoes' sound rays are traced by Intel's Embree on several threads, about six times quicker. Off: Steam Audio's own, on two. Default On."},
-    {MO_DIAL + 41, "Sounds with echoes", -1, "How many sounds at once have their own echoes: 1 to 32. Up to 64 sounds play at once, every one shaped by Steam Audio; the newest this many also echo. More costs processor time, and many echoes at once sound strong. Default 20."},
-    {MO_DIAL + 42, "Muffling on its own thread", -1, "On: Steam Audio's muffling and sound paths are worked out on a thread of their own, so the sound is never late waiting for them. Off: worked out while the sound is mixed, as before. Default On."},
-    {MO_DIAL + 43, "Steam Audio on speakers", -1, "On: with speakers (no Headphone 3D) Steam Audio still shapes each sound, with its muffling and its paths round corners, panned between the speakers. Off: speakers get OpenAL's sound, as before. Default On."},
-    {MO_DIAL + 48, "Surround speakers", -1, "On: with 4, 5.1 or 7.1 speakers, Steam Audio's sound and echoes come from every speaker around you. Off: from the front two only. Headphones are not changed. Starts the sound again. Default On."},
-    {MO_DIAL + 68, "Always headphones", -1, "On: the sound is made for headphones (the 3D head) even when the device says it is surround speakers, as many headsets do (turn the headset's own virtual surround off in its app, or it changes the sound a second time). On real 5.1 or 7.1 speakers only the front two play: choose Off. Off: the device's own speaker layout, as before. Needs Headphone 3D sound On. Starts the sound again. Default On."},
-    {MO_DIAL + 44, "Head shape", -1, "The head your headphone sound is made for: Steam Audio's own, or a measured head (.sofa file) in uwr\\hrtf. Pick the one where sounds behind and above you sound most real. Starts the echoes again. Default KU100 head (SADIE II)."},
-    {MO_DIAL + 71, "Close sounds louder", -1, "On: a sound within one square of you gets louder still the closer it is (up to 3 times more), its echo staying the same. Not your own sounds. Default Off since 2026-12-03: every creature's sound already follows its exact distance in metres (1 m: as recorded; nearer louder, farther quieter)."},
-    {MO_DIAL + 72, "Close-by effect", -1, "A sound less than a metre from your head gets more bass and more in the nearer ear, as a real one does: Off, or 1 to 9. Headphones only. Default 3."},
-    {MO_DIAL + 45, "Echo direction detail", -1, "Plain: echoes come from 4 broad directions. Fine: 9, so each echo comes more clearly from its wall; about twice the work. Starts the echoes again. Default Fine."},
-    {MO_DIAL + 21, "Sound by Steam Audio", -1, "On: Steam Audio shapes each sound for your two ears. Off: OpenAL does. Needs Headphone 3D sound. Default On."},
-    {MO_DIAL + 22, "Muffling by Steam Audio", -1, "On: Steam Audio works out what walls, doors and floors let through, by their material. Off: the game's own rays."},
-    {MO_DIAL + 23, "Sound level (Steam Audio)", -1, "How loud the sounds played by Steam Audio are, next to the game's own mix: 0% to 100%. Default 80%."},
-    {MO_DIAL + 31, "Sound paths by Steam Audio", -1, "On: a sound you cannot see reaches you along real routes, round corners and through open doors. A shut door blocks it."},
-    {MO_DIAL + 32, "Sound paths level", -1, "How loud a sound is when it reaches you along a route round corners: 0% to 400%. Default 100%."},
-    {MO_DIAL + 58, "Paths muffled by walls", -1, "On: a sound behind rock or a door is never clearer than the walls and doors between say, whether it comes straight through or round corners. Off: Steam Audio's own levels, much clearer. Default On."},
-    {MO_DIAL + 59, "Echoes muffled too", -1, "On: a sound's echo is muffled the same as the sound, so a sound behind a wall does not ring in your room. Off: echoes are made from the unmuffled sound. Default On."},
-    {MO_DIAL + 24, "Sound source size", -1, "How big a sound's source counts as: 5 to 300 cm. Bigger: it fades more gently behind a corner. Default 5 cm."},
-    {MO_DIAL + 29, "Music buffer", -1, "Music kept ready ahead: 50 to 600 ms. More: fewer gaps when the PC is busy, but the music answers later. Default 150."},
-    {MO_DIAL + 30, "Music thread first", -1, "On: making the music comes before the game's other work, so a busy moment leaves no gap in the tune. Default On."},
-    {MO_DIAL + 37, "Music volume, clean", -1, "On: the Roland plays the music at its own full level and the Music volume turns the sound down afterwards, so the Roland itself (its reverb too) always works at full precision; as loud as the old way at every step. Off: the volume is turned down inside the Roland (the old way). Default On."},
-    {MO_DIAL + 36, "Roland voices", -1, "Notes the Roland can sound at once for the music: the real unit has 32, and a busy passage cuts notes short. More: none cut. From the next start. Default 256."},
-    {MO_DIAL + 28, "Music in the menu", -1, "On: the music plays on while this menu is open and while a new level is being built. Off: it stops with the paused game. Default On."},
-    {MO_DIAL + 39, "Heat shimmer", -1, "A sound heard through the hot air over a fire, lava or a blast flickers a little, the high notes most, as real hot air bends sound. 0% off, 100% as real, up to 300%. Default 100%."},
-    {MO_DIAL + 38, "Loudness limiter", -1, "On: when many loud sounds land at once, the effects are turned down for that moment instead of crackling. Quieter moments are untouched. Off: the sound can crackle at its loudest. Default On."},
-    {MO_DIAL + 34, "Roland's own reverb", -1, "The Roland adds a small room echo to every effect. Automatic: off while Acoustics adds the real room's. On: always."},
-    {MO_DIAL + 26, "Effects interrupt music", -1, "On: as the original, each sound effect cuts notes out of the music. Off (the default): the music plays whole."},
-    {MO_DIAL + 33, "Furniture in the sound", -1, "On: tables, barrels, chests, pillars and boulders block and reflect sound, each by its material. Off: empty rooms."},
-    {MO_DIAL + 25, "Doorways their real size", -1, "On: for sound, a doorway is a narrow opening in a wall. Off: an open door leaves its whole square open. Default On."},
-    {MO_DIAL + 0, "Echoes at once", -1, "On: a new sound echoes at once, with the echo of where you stand until its own is ready. Off: echoes can come late."},
-    {MO_DIAL + 1, "Echo strength", -1, "How loud echoes are next to the sound itself: 0% to 60%. Reverb level then scales them. Default 10%."},
-    {MO_DIAL + 2, "Longest echo", -1, "The longest an echo may ring: 0.5 to 6 seconds. A change starts the echoes again. Default 1.5 s."},
-    {MO_DIAL + 3, "Echo bounces", -1, "How often a sound ray bounces before it is dropped: 4 to 64. Too few cuts echoes short. Default: As Echo detail."},
-    {MO_DIAL + 4, "Wall roughness", -1, "How much of each bounce scatters every way instead of reflecting as off a mirror: 0% to 100%. Default 80%."},
-    {MO_DIAL + 46, "Roughness by material", -1, "On: each material scatters as it would (rough rock and cloth a lot, marble, metal and water hardly), as acoustics.txt says; Wall roughness for any it does not. Off: Wall roughness for all. Default On."},
-    {MO_DIAL + 47, "Material table", -1, "Researched: stone, rock, brick, marble, plaster, wood and the rest from published measurements (marble halls ring longer). Earlier: every stone surface rough rock, as until 2026-11-19. Starts the sound again."},
-    {MO_DIAL + 19, "Echo buffer", -1, "Blocks of echo (11 ms each) kept ready ahead: 2 to 6. Too few: crackling. More: echoes come later. Default 4."},
-    {MO_DIAL + 20, "Echoes straight to the ears", -1, "On: echoes go to your headphones as made. Off: placed again by Headphone 3D sound, duller. Default On."},
-    {MO_DIAL + 88, "EAX reverb on High", -1, "Old-style EAX reverb (as Sound Blaster cards had) under the traced echoes: the room's ring, warm and full. Off: High as before. 100%: as loud as Acoustics On's reverb. Walls muffle it as they muffle the sound. Acoustics High only. Default 100%."},
-    {MO_DIAL + 89, "Reverb style", -1, "Measured: the reverb follows what the sound rays measure in the room. Classic EAX rooms: each place gets one of the classic EAX rooms (Cave, Stone room, Castle hall, Chapel, Small water room...) chosen from what the rays measure, as late-90s games sounded. Default Classic EAX rooms."},
-    {MO_DIAL + 91, "Sound lines in the AI log", -1, "On: while the AI log is on (Ctrl+L), each sound you can hear gets a line in the message box: what it is, how far and which way, how loud and how muffled, whether it comes round a corner, and what plays it (Steam Audio, the EAX layer, OpenAL); also each Classic EAX room change. Your own sounds are left out. Also in home\\logs\\uwr.log. Off: the AI's lines only. Default On."},
-    {MO_DIAL + 90, "Classic rooms read the shape", -1, "On: the sound rays also measure the place's shape, so a long narrow corridor gets a corridor's or long passage's sound (a sewer pipe's by water) and a tall hall a bigger room's. Off: rooms are chosen by their size and material alone. Needs Reverb style Classic EAX rooms. Default On."},
-    {MO_DIAL + 5, "Ring time", -1, "How long rooms echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
-    {MO_DIAL + 6, "Ring time, high notes", -1, "How long high notes echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
-    {MO_DIAL + 7, "Ring time, low notes", -1, "How long low notes echo, against what the sound rays measure: 10% to 400%. 100% (the default): as measured."},
-    {MO_DIAL + 8, "First echo delay", -1, "The wait before the first echoes, against the measured distance to the nearest surfaces: 0% to 400%. Default 100%."},
-    {MO_DIAL + 9, "Late ring delay", -1, "The wait before the room's long echo follows the first echoes, against what is measured: 0% to 400%. Default 100%."},
-    {MO_DIAL + 10, "Reverb strength", -1, "The reverb's own loudness: 0% to 100%. Reverb level then scales it. Default 32%."},
-    {MO_DIAL + 11, "Room change time", -1, "How fast the echo changes as you enter another room: 0 to 2000 ms; all but done after 3 times this. Default 170."},
-    {MO_DIAL + 12, "Muffling change time", -1, "How fast a sound turns muffled or clear when a wall or door comes between: 0 to 2000 ms. Default 300."},
-    {MO_DIAL + 13, "Room rays", -1, "How many sound rays measure the room round you: 16 to 512. Default 112."},
-    {MO_DIAL + 14, "Room ray bounces", -1, "How many bounces each room ray is followed for: 3 to 48. Default 8."},
-    {MO_DIAL + 15, "Room ray reach", -1, "How far a room ray may go before its sound counts as gone: 4 to 64 map squares. Default 10."},
-    {MO_DIAL + 16, "Corner reach", -1, "How far round corners a sound is followed: 4 to 32 map squares walked. Default 10."},
-    {MO_DIAL + 17, "Loudness, speakers", -1, "Loudness of positional sound against the game's own mix, Headphone 3D sound off: 25% to 1000%. Default 215%."},
-    {MO_DIAL + 18, "Loudness, headphone 3D", -1, "Loudness of positional sound against the game's own mix, Headphone 3D sound on: 25% to 2000%. Default 520%."},
-    {MO_HEAD, "#Controls", -1, ""},
-    {MO_MOUSE, "Mouse sensitivity", 7, "How fast the mouse turns the view: 0.1 (slow) to 4.0 (fast), in steps of 0.1. Default 1.0."},
-    {MO_RINVERT, "Invert mouse", 93, "On: moving the mouse forward looks down, as a flight stick. Off: forward looks up. Default Off."},
-    {MO_HEAD, "#Keys", -1, ""},
-    {MO_KEYPAGE, "", -1, ""},
-    {MO_HEAD, "#AI", -1, ""},
-    {MO_AILEVEL, "Creature AI", -1, "Original: as shipped. Devious: each creature is cunning on its own. Monstrous: they also work together, as packs."},
-    {MO_FEUD, "Rival creatures fight", -1, "Now and then two creatures of rival kinds (the two goblin tribes; trolls and mountain folk against goblins; spiders hunting rats) that have not noticed you fight each other. Rare: about once in a long while. Off: as the original, where they never do."},
-    {MO_AIFRIENDS, "Friendly creatures", -1, "Friendly creatures nod to you, follow a while if your weapon is drawn, back away, or point out a foe. Off: as the original."},
-    {MO_AIP0, "Hit and run", -1, "Creatures that shoot or cast wait up to 20 s for you to come in range, strike, then back off. At Monstrous they fall back to kin."},
-    {MO_AIX0, "Hears you run", -1, "Creatures near you hear you run and come for you. Walking is silent to them: walk when you want to pass unheard."},
-    {MO_AIX1, "Searches the ways out", -1, "A creature that loses you also checks the nearest door you may have left by, before it gives up the hunt."},
-    {MO_AIX2, "More ambushers", -1, "Any clever creature may lie in ambush, not only goblins, mountainmen, lizardmen, outcasts and giant spiders."},
-    {MO_AIX3, "Wary after a fight", -1, "A creature that lost you or ran from you in the last 5 minutes lies in wait for you the next time, and does not charge."},
-    {MO_AIX10, "Takes cover", -1, "A creature you hurt from where it cannot get to you (across water, up a ledge) goes out of your sight and waits there."},
-    {MO_AIX11, "Picks its ground", -1, "A clever creature holds a doorway or narrow passage and lets you come to it. Shooters put water or a drop between you."},
-    {MO_AIX12, "Runs out of sight", -1, "A creature that flees runs for the nearest corner you cannot see round, not straight away from you, and hides there."},
-    {MO_AIX13, "Learns how you fight", -1, "Shot from afar, a creature stops walking into it and waits out of sight. Shooters that felt your blade back off sooner."},
-    {MO_AIX4, "Fetches kin", -1, "Monstrous only. A clever creature that loses you or hears you fetches the kin in its earshot and goes after you with them."},
-    {MO_AIP1, "Calls for help", -1, "Monstrous only. A creature that meets you with kin in earshot but none fighting calls them to you. Once a minute at most."},
-    {MO_AIP5, "Calls passed on", -1, "Monstrous only. A clever creature that is called repeats the call to its own neighbours, twice at most, so word spreads."},
-    {MO_AIP4, "Strike together", -1, "Monstrous only. Kin called to a fight gather three squares short of it, then come at you together, after 10 s at most."},
-    {MO_AIX6, "Cut off the retreat", -1, "Monstrous only. When two or more kin are called, one goes to the door behind you, so that your way back is closed."},
-    {MO_AIX5, "The lure", -1, "Monstrous only. A clever creature shows itself, then falls back to kin who lie in wait, to lead you in among them."},
-    {MO_AIP2, "Pack courage", -1, "Monstrous only. Spiders, bats and other dim creatures fall back to kin in earshot and attack together. Alone, they attack."},
-    {MO_AIP3, "Fall back when hurt", -1, "Monstrous only. A clever creature under about half its health runs to its kin, once a fight, and comes back with them."},
-    {MO_AIX16, "Surround", -1, "Monstrous only. When two kin already fight you hand to hand, the next one goes round to your side or back."},
-    {MO_AIX14, "Won't be drawn out", -1, "Monstrous only. A creature does not follow you more than 8 squares from where its kin were: it goes back and waits."},
-    {MO_AIX15, "Death cry", -1, "Monstrous only. Kin in earshot of a creature that dies are roused and wary. They go to the body, not to you."},
-    {MO_AIX7, "Fighting roles", -1, "Monstrous only. Shooters and casters keep behind kin who fight you hand to hand, and back off when you come near them."},
-    {MO_AIX8, "Alarm", -1, "Monstrous only. Kin called to a fight stay roused for 3 minutes: they watch the doors and corners near it and hunt again."},
-    {MO_AIX9, "Hunters bring the pack", -1, "Monstrous only. A level hunter fetches its kin first, every time it goes after you. Off: hunters come alone."},
-    {MO_AIP6, "AI messages", -1, "Lines in the message box: a creature shrieks for help, runs to its kin or backs away; a friendly one nods, follows or warns."},
-    {MO_HUNTERS, "Level hunters", -1, "One or two clever creatures a level track you across the whole level by a plan: your last place, doors, light, kin."},
-    {MO_AILOG, "AI log (Ctrl+L)", -1, "Each creature's decision and its reason, in the message box as it is made. Not kept: off again at the next start."},
-    {MO_AILOGFILE, "AI log in the log file", -1, "Every decision is also written to home\\logs\\uwr.log with the game time, Ctrl+L or not. Each part's row counts its uses."},
-    {MO_AIBY, "Decisions by", -1, "Who picks among a creature's choices. Rules: the built-in rulebook, at once. Language model: an AI model file, slower."},
-    {MO_LLM, "Language model", -1, "The AI model file creatures decide with when Decisions by is Language model. Left and Right pick another file."},
-    {MO_LLMGPU, "Model runs on", -1, "Graphics card: fast, uses its memory. Processor: slower, leaves the card alone. Takes hold when the model next loads."},
-    {MO_LLMMODE, "Model answers by", -1, "Scoring: every choice rated in one pass, eight questions at once; fast. Grammar: the model writes its answer out; slower."},
-    {MO_LLMRATE, "Model questions", -1, "The most questions creatures may put to the model each second: 1 to 60. Any beyond that are not asked. Default 20."},
-    {MO_LLMSTALE, "Model answer too old", -1, "An answer that comes later than this is dropped, as the moment has passed: 1 to 12 s, or Never. Default 3 s."},
-    {MO_LLMIDLE, "Model unloaded after", -1, "Minutes without a question before the model's memory is freed; it loads again when needed: 1 to 60, or Never. Default 10."},
-    {MO_HEAD, "#Enhancements", -1, ""},
-    {MO_ENH + ENH_SKIP_INTRO, "Skip the introduction", -1, "On: the game starts at its main menu, without the title and the introduction. From the next start. Default On."},
-    {MO_ENH + ENH_WRAP_MENU, "Menus wrap around", -1, "On: the start menu and the saved games wrap from the last item to the first. Default On."},
-    {MO_ENH + ENH_FAST_PANELS, "Fast panels", -1, "On: the right-hand panel slides twice as fast. Default On."},
-    {MO_ENH + ENH_FREE_HEADING, "Free heading", -1, "On: sliding along a wall no longer turns your view. Default On."},
-    {MO_ENH + ENH_SUBTITLES, "Cutscene subtitles", -1, "On: cutscenes show their text while the speech plays. Default On."},
-    {MO_ENH + ENH_SKILL_MESSAGES, "Skill messages", -1, "On: says which skill a skill point or a trainer raised, and to what. Default On."},
-    {MO_ENH + ENH_PERSPECTIVE, "Straight walls when looking up", -1, "On: in the original's 3D picture, floors, ceilings and walls stay straight when the view pitches. Default On."},
-    {MO_ENH + ENH_FULL_SPRITES, "Full-size sprites when looking up", -1, "On: in the original's 3D picture, creatures and objects keep their size when the view pitches. Default On."},
-    {MO_ENH + ENH_KEY_RING, "Key ring", -1, "On: a key that does not fit tries the other keys you carry, bags included, and uses the one that fits. Default On."},
-    {MO_ENH + ENH_TIDY_OBJECTS, "Fix: lost object slots", -1, "On: a stack too heavy to take part of no longer loses an object slot, and lost slots are freed. Changes play. Default On."},
-    {MO_ENH + ENH_RESTORE_AT_REST, "Fix: restore at rest", -1, "On: a restored game starts at rest, without the motion or fall it was saved in. Changes play. Default On."},
-    {MO_ENH + ENH_PLAIN_DEBRIS, "Fix: broken enchanted things", -1, "On: an enchanted object that breaks loses its spell, so its debris casts nothing. Changes play. Default On."},
-    {MO_ENH + ENH_ARMOUR_SPELLS, "Fix: armour spells", -1, "On: Resist Blows, Thick Skin and Iron Flesh add to your armour, as they were meant to. Changes play. Default On."},
-    {MO_ENH + ENH_TRUE_ENCHANTS, "Fix: enchantment names", -1, "On: a melee weapon's enchantment is named for what it does (Damage or Accuracy); the original names them the other way. Default On."},
+/* the menu, row by row (settings_list.h): view a row of the renderer's (its id is uwv_option's); preset and want: its
+   part in its tab's presets, and the text of an own row's default */
+static const struct { int id; const char *label, *hint; int view, preset; const char *want; } MENU_ROWS[] = {
+#define SL_TAB(name) {MO_HEAD, "#" name, "", 0, PRESET_NO, ""},
+#define SL_PAGE(id) {id, "", "", 0, PRESET_NO, ""},
+#define SL_OWN(id, preset, want, label, help) {id, label, help, 0, preset, want},
+#define SL_VIEWOWN(id, preset, want, label, help) {id, label, help, 1, preset, want},
+#define SL_VIEW(id, key, kind, lo, hi, step, dflt, shown, times, names, kept, preset, get, set, then, when, label, help) {id, label, help, 1, preset, NULL},
+#define SL_DIAL(name, key, kind, lo, hi, step, dflt, shown, times, names, preset, need, then, when, label, help) {MO_DIAL + name, label, help, 0, preset, NULL},
+#include "settings_list.h"
 };
 #define MENU_NROWS ((int)(sizeof MENU_ROWS / sizeof MENU_ROWS[0]))
 /* The Fog and smoke tab's rows, as the renderer has them (uwv_vol_row: 0 a heading, 1 a switch, 2 a slider, 3 a
@@ -2367,59 +1901,10 @@ static int spr_rows_build(int list, const char **lab, const char **val, const ch
     char v[128];
     if (!V.dll || !V.option) return 0;
     if (V.option(1990, 0, v, sizeof v)) any = 1;   /* (2026-12-23) the 128px pictures alone: the tab for its Item style row */
-    if (list && menu_n < menu_cap - 1 && V.option(1999, 0, v, sizeof v)) {   /* first: all of them at once */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_SPRALL, lab[menu_n] = "All redrawn pictures", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "Every item at once, in turn: all original, all redrawn (New), all made from 3D models (3D, where there is one). Each item also has its own row below.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1998, 0, v, sizeof v)) {   /* (2026-12-06) items lying as 3D meshes */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMS3D, lab[menu_n] = "Item style", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "Sprites uses your sprite settings. 128px sprites upgrades world and pack pictures. 3D mesh and Voxels change world items only. Missing art uses the usual sprite.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1997, 0, v, sizeof v)) {   /* (2026-12-06) and their size */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMS3DSIZE, lab[menu_n] = "World items 3D size", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "How large the 3D items lying on the floor are drawn: 1.0x to 2.5x, in steps of 0.1. Default 1.7x, about as long as the pictures.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1996, 0, v, sizeof v)) {   /* (2026-12-06) and their physics */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMS3DPHYS, lab[menu_n] = "World items 3D physics", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "On (with World items 3D): the 3D items fall, tumble, bounce and settle on the floor, slopes and steps, and a thrown one turns in the air. Only how they look: where the game has them stays the same. Default Off.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1995, 0, v, sizeof v)) {   /* (2026-12-09) the doll's armour */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_DOLLNEW, lab[menu_n] = "Doll armour", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default New.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1993, 0, v, sizeof v)) {   /* (2026-12-09) the doll's body and face */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_DOLLBODY, lab[menu_n] = "Doll bodies & faces", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default New.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1994, 0, v, sizeof v)) {   /* (2026-12-09) the plate set textured */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMSTEX, lab[menu_n] = "Textured plate set", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "On (with World items 3D): plate armour lying on the floor is drawn as its textured 3D model, looking like the armour on the inventory figure: worn or new as the item is, for your character's sex. Off: the plain 3D models. Default On.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1991, 0, v, sizeof v)) {   /* (2026-12-15) the new art, Off / 2x / 3x / 4x */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_NEWART, lab[menu_n] = "New sprites", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "The new item and creature pictures, at 2, 3 or 4 times the original's detail (the same size in the game). Anything without a new picture keeps its own; a creature too big for the room left keeps the original's. Off: the pictures as before. Default Off.";
-        menu_n++;
-    }
-    if (list && menu_n < menu_cap - 1 && V.option(1992, 0, v, sizeof v)) {   /* (2026-12-13, MCP prototype) 3D item textures */
-        snprintf(vbuf[menu_n], 128, "%s", v);
-        menu_ids[menu_n] = MO_ITEMSPTEX, lab[menu_n] = "3D item textures", val[menu_n] = vbuf[menu_n];
-        hint[menu_n] = "On (with World items 3D): items whose 3D model comes with its own texture picture are drawn with it. Off: every 3D model in its plain colours. The plate set has its own row. Default Off.";
-        menu_n++;
+    for (int i = 0, in = 0; list && i < MENU_NROWS && menu_n < menu_cap - 1; i++) {   /* the tab's own settings (settings_list.h) */
+        if (MENU_ROWS[i].id == MO_HEAD) in = !strcmp(MENU_ROWS[i].label, "#Sprites");
+        if (!in || !MENU_ROWS[i].view || !V.option(MENU_ROWS[i].id, 0, vbuf[menu_n], 128)) continue;
+        menu_ids[menu_n] = MENU_ROWS[i].id, lab[menu_n] = MENU_ROWS[i].label, val[menu_n] = vbuf[menu_n], hint[menu_n] = MENU_ROWS[i].hint, menu_n++;
     }
     for (int k = 0; k < 512; k++) {
         if (!V.option(1000 + k, 0, v, sizeof v)) continue;
@@ -2459,82 +1944,39 @@ static int menu_tab_of(int id)   /* the tab a row is on */
    Default with the rows it lists changed. A value ending in * is matched by its start (the rest is the machine's,
    "DLAA (1920 x 1080)", or a count), one beginning with * anywhere in the text. A row that is not shown now, or
    reads "Not on this card" or "Needs ...", is passed over. own: set by Default alone (the other presets leave it).
-   Not in any preset, as they need a restart or are the machine's: Display, Full screen, Renderer, Font, the two
-   device rows, Music and Sound on / off (the game's own panel), the HDR levels, the language model's file and where
-   it runs, the AI log's rows, and the rows that only tell. */
-typedef struct { int id; const char *want; int own; } PresetRow;
-static const PresetRow PR_DISPLAY[] = {
-    {MO_FOV, "85"}, {MO_SMOOTH, "On"}, {MO_FADE, "5 s"}, {MO_DOORSTEP, "On"}, {MO_DOORPICK, "On"}, {MO_DOORCUE, "On"},
-    {MO_FONTSIZE, "*(80%)"}, {MO_MENUFONT, "Smooth"}, {MO_MENUBG, "Solid colour"}, {MO_MENUFAST, "On"}, {MO_INVFAST, "On"}, {MO_CONVFAST, "On"}, {MO_SYSPTR, "System"}, {MO_CONVFONT, "Smooth"}, {MO_LOGFONT, "Smooth"},
-    {MO_CHARSHEET, "Full"}, {MO_DIAL + 96, "Off"},
-};
-static const PresetRow PR_GRAPHICS[] = {   /* (uwview.c's S, render.c's and render_vk.c's statics) */
-    {MO_DLSS, "On"}, {MO_DLSSMODE, "DLAA*"}, {MO_RT, "On"}, {MO_RR, "On"}, {MO_DLSS5, "On"}, {MO_STYLE, "B - Natural"},
-    {MO_D5INT, "100%"}, {MO_D5STR, "100%"}, {MO_BOUNCE, "On"}, {MO_SHADOWS, "On"}, {MO_TEXRES, "Original"},
-    {MO_MAPNORMAL, "As the textures"}, {MO_MAPAO, "As the textures"}, {MO_MAPHEIGHT, "As the textures"}, {MO_RELIEF, "On"},
-    {MO_NSTR, "0.75"}, {MO_TEXAO, "100%"}, {MO_TEXSHADOW, "Depth 8"}, {MO_LIGHTCOL, "CAT16"}, {MO_LIGHTFADE, "2 / 3 / 4 tiles"},
-    {MO_BREATH, "20%"}, {MO_ADAPT, "Automatic*"}, {MO_HDR, "On*"}, {MO_OVERLAP, "On"},
-    {MO_GXPATHS, "Off"}, {MO_GXRAISED, "On"}, {MO_GXWET, "0.50"}, {MO_GXCONTACT, "0.60"},
-};
-static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"}, {MO_GXWET, "0.00"}, {MO_GXCONTACT, "0.00"} };
+   Which rows a tab's presets set, and each one's default, is in settings_list.h (preset). */
+typedef struct { int id; const char *want; } PresetRow;
+static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"}, {MO_GXWET, "0.00"}, {MO_GXCONTACT, "0.00"}, {MO_GXSOFT, "Off"}, {MO_GXMIRROR, "Off"} };
 static const PresetRow PR_G_BALANCED[] = { {MO_DLSSMODE, "Quality*"}, {MO_TEXRES, "Upscaled 256"} };
 static const PresetRow PR_G_BEST[] = { {MO_RR, "On"}, {MO_TEXRES, "Upscaled 512"}, {MO_TEXSHADOW, "Depth 8"} };
-static const PresetRow PR_EFFECTS[] = {    /* (uwview.c's FX, on since 2026-12-01, and GL) */
-    {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"}, {MO_FOG, "High"}, {MO_CAMPSMOKE, "On"}, {MO_WATERMIST, "On"}, {MO_GLOWSTONES, "On"},
-    {MO_MOONLIGHT, "10% of a candle"}, {MO_ELEMLIGHT, "30% of a candle"}, {MO_GXGLOW, "0.50"}, {MO_GXSHIMMER, "1.00"},
-};
 static const PresetRow PR_E_OFF[] = { {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_FOG, "Off"}, {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"}, {MO_GXGLOW, "0.00"}, {MO_GXSHIMMER, "0.00"} };
 static const PresetRow PR_E_ON[] = { {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"} };
-/* (Positional sound and Acoustics last: the rows above them are shown only while those are on) */
-static const PresetRow PR_SOUND[] = {
-    {MO_MUSVOL, "100%", 1}, {MO_FXVOL, "100%", 1}, {MO_HRTF, "On"}, {MO_PANFIX, "Corrected"}, {MO_HEARRANGE, "Original (6 tiles)"},
-    {MO_ECHOQ, "High (4,096 rays)"},
-    {MO_ACWET, "80%"}, {MO_ACSIZE, "2.4 m a tile"}, {MO_ACOCCL, "100%"}, {MO_ACDETOUR, "On"}, {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"},   /* (as the game comes, settings.txt) */
-};
 static const PresetRow PR_S_ORIGINAL[] = { {MO_FXAUDIO, "Off"} };
 static const PresetRow PR_S_POSITIONAL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "On"} };
 static const PresetRow PR_S_FULL[] = { {MO_FXAUDIO, "On"}, {MO_ACOUSTICS, "High"}, {MO_HRTF, "On"} };
 /* (2026-11-28) the Footsteps tab: Footsteps by floor first (Footstep sounds needs it); Original: the 1992 game's two
    steps on every floor, echoing as on stone */
-static const PresetRow PR_FOOTSTEPS[] = {
-    {MO_FOOTSTEPS, "On"}, {MO_DIAL + 51, "Recorded"}, {MO_DIAL + 52, "congusbongus"}, {MO_DIAL + 53, "congusbongus (gravel)"},
-    {MO_DIAL + 54, "congusbongus (tiles)"}, {MO_DIAL + 55, "congusbongus"}, {MO_DIAL + 56, "congusbongus"}, {MO_DIAL + 57, "Kenney (carpet)"},
-    {MO_DIAL + 86, "On"}, {MO_DIAL + 87, "On"}, {MO_DIAL + 50, "On"}, {MO_STEPVOL, "50%"}, {MO_DIAL + 40, "60%"},
-    {MO_STEPECHO, "40%"}, {MO_FEETSPREAD, "Middle"}, {MO_DIAL + 49, "On"}, {MO_DIAL + 27, "Off"},
-};
-static const PresetRow PR_F_ORIGINAL[] = { {MO_FOOTSTEPS, "Off"}, {MO_DIAL + 51, "Original"}, {MO_DIAL + 50, "Off"} };
-static const PresetRow PR_CONTROLS[] = { {MO_MOUSE, "1.0"} };
-/* (the level first: the parts' rows are shown from their level up. With nothing in the settings the game starts at
-   Devious: main.c's smart-hunting on; every part on: cunning.c; 2 hunters a level: hunter.c; uwmindhost.c's tuning) */
-static const PresetRow PR_AI[] = {
-    {MO_AILEVEL, "Devious"}, {MO_AIFRIENDS, "On*"},
-    {MO_AIP0, "On*"}, {MO_AIP1, "On*"}, {MO_AIP2, "On*"}, {MO_AIP3, "On*"}, {MO_AIP4, "On*"}, {MO_AIP5, "On*"}, {MO_AIP6, "On"},
-    {MO_AIX0, "On*"}, {MO_AIX1, "On*"}, {MO_AIX2, "On*"}, {MO_AIX3, "On*"}, {MO_AIX4, "On*"}, {MO_AIX5, "On*"}, {MO_AIX6, "On*"},
-    {MO_AIX7, "On*"}, {MO_AIX8, "On*"}, {MO_AIX9, "On*"}, {MO_AIX10, "On*"}, {MO_AIX11, "On*"}, {MO_AIX12, "On*"}, {MO_AIX13, "On*"},
-    {MO_AIX14, "On*"}, {MO_AIX15, "On*"}, {MO_AIX16, "On*"},
-    {MO_HUNTERS, "2 a level*"}, {MO_AIBY, "Rules"}, {MO_LLMMODE, "Scoring"}, {MO_LLMRATE, "20 a second"}, {MO_LLMSTALE, "3.0 s"},
-    {MO_LLMIDLE, "10 min"},
-};
+static const PresetRow PR_F_ORIGINAL[] = { {MO_FOOTSTEPS, "Off"}, {MO_DIAL + D_FX_STEP_RECORDED, "Original"}, {MO_DIAL + D_FX_SOFT_FLOOR_ECHO, "Off"} };
 static const PresetRow PR_AI_ORIGINAL[] = { {MO_AILEVEL, "Original"} };
 static const PresetRow PR_AI_DEVIOUS[] = { {MO_AILEVEL, "Devious"} };
 static const PresetRow PR_AI_MONSTROUS[] = { {MO_AILEVEL, "Monstrous"} };
 #define PR(a) a, (int)(sizeof a / sizeof a[0])
 static const struct { const char *tab, *name; const PresetRow *rows; int n; } TAB_PRESETS[] = {   /* a tab's first: its Default */
-    {"Display", "Default", PR(PR_DISPLAY)},
-    {"Graphics", "Default", PR(PR_GRAPHICS)}, {"Graphics", "Fastest", PR(PR_G_FAST)}, {"Graphics", "Balanced", PR(PR_G_BALANCED)},
+    {"Display", "Default", NULL, 0},
+    {"Graphics", "Default", NULL, 0}, {"Graphics", "Fastest", PR(PR_G_FAST)}, {"Graphics", "Balanced", PR(PR_G_BALANCED)},
     {"Graphics", "Best picture", PR(PR_G_BEST)},
-    {"Effects", "Default", PR(PR_EFFECTS)}, {"Effects", "All off", PR(PR_E_OFF)}, {"Effects", "All on", PR(PR_E_ON)},
-    {"Sound", "Default", PR(PR_SOUND)}, {"Sound", "Original", PR(PR_S_ORIGINAL)}, {"Sound", "Positional", PR(PR_S_POSITIONAL)},
+    {"Effects", "Default", NULL, 0}, {"Effects", "All off", PR(PR_E_OFF)}, {"Effects", "All on", PR(PR_E_ON)},
+    {"Sound", "Default", NULL, 0}, {"Sound", "Original", PR(PR_S_ORIGINAL)}, {"Sound", "Positional", PR(PR_S_POSITIONAL)},
     {"Sound", "Full", PR(PR_S_FULL)},
-    {"Footsteps", "Default", PR(PR_FOOTSTEPS)}, {"Footsteps", "Original", PR(PR_F_ORIGINAL)},
-    {"Controls", "Default", PR(PR_CONTROLS)},
-    {"AI", "Default", PR(PR_AI)}, {"AI", "Original", PR(PR_AI_ORIGINAL)}, {"AI", "Devious", PR(PR_AI_DEVIOUS)},
+    {"Footsteps", "Default", NULL, 0}, {"Footsteps", "Original", PR(PR_F_ORIGINAL)},
+    {"Controls", "Default", NULL, 0},
+    {"AI", "Default", NULL, 0}, {"AI", "Original", PR(PR_AI_ORIGINAL)}, {"AI", "Devious", PR(PR_AI_DEVIOUS)},
     {"AI", "Monstrous", PR(PR_AI_MONSTROUS)},
 };
 #undef PR
 #define TAB_NPRESETS ((int)(sizeof TAB_PRESETS / sizeof TAB_PRESETS[0]))
 /* two tabs have their presets elsewhere: Fog and smoke the renderer's (uwv_vol_preset), Sound tuning one Default,
-   the dials' own (SOUND_DIALS' dflt) */
+   the dials' own (DIALS' dflt) */
 static int tab_is_vol(int t) { return t == menu_tab_of(MO_VOLPAGE); }
 static int tab_is_dials(int t) { return t == menu_tab_of(MO_ROOMINFO); }
 static int tab_preset_at(int t, int k)   /* tab t's k-th preset in TAB_PRESETS, -1 none */
@@ -2557,28 +1999,47 @@ static int tab_preset_count(int t)
     while (n < 32 && tab_preset_name(t, n)) n++;
     return n;
 }
-/* tab t's k-th preset as rows: Default's, each replaced by the preset's own where it has one; the count */
+/* what row i of MENU_ROWS shows at its default */
+static const char *row_default(int i)
+{
+    static char text[MENU_NROWS][48];
+    static const struct { int id; SetSpec s; } VS[] = {
+#define SL_VIEW(id, key, kind, lo, hi, step, dflt, shown, times, names, kept, ...) {id, {key, kind, lo, hi, step, dflt, shown, times, names, kept}},
+#include "settings_list.h"
+    };
+    int id = MENU_ROWS[i].id;
+    if (MENU_ROWS[i].want) return MENU_ROWS[i].want;
+    if (text[i][0]) return text[i];
+    if (id >= MO_DIAL && id < MO_DIAL + NDIALS) dial_words(id - MO_DIAL, (int)DIALS[id - MO_DIAL].s.dflt, text[i], sizeof text[i]);
+    else for (size_t k = 0; k < sizeof VS / sizeof VS[0]; k++) if (VS[k].id == id) set_text(&VS[k].s, VS[k].s.dflt, text[i], sizeof text[i]);
+    return text[i];
+}
+/* tab t's k-th preset as rows: every row of the tab that presets set, at its default or as the preset has it (PRESET_LAST's
+   after the others: the rows above them are shown only while those are on); the count */
 static int tab_preset_rows(int t, int k, PresetRow *out, int cap)
 {
-    int d = tab_preset_at(t, 0), p = tab_preset_at(t, k), n = 0;
-    if (d < 0 || p < 0) return 0;
-    for (int i = 0; i < TAB_PRESETS[d].n && n < cap; i++) {
-        PresetRow r = TAB_PRESETS[d].rows[i];
-        if (p != d) {
-            if (r.own) continue;
+    int p = tab_preset_at(t, k), n = 0;
+    if (p < 0) return 0;
+    for (int last = 0; last < 2; last++)
+        for (int i = 0, sec = -1; i < MENU_NROWS && n < cap; i++) {
+            PresetRow r = {MENU_ROWS[i].id, NULL};
+            if (r.id == MO_HEAD) sec++;
+            if (sec != t || MENU_ROWS[i].preset == PRESET_NO || (MENU_ROWS[i].preset == PRESET_LAST) != last) continue;
+            if (MENU_ROWS[i].preset == PRESET_DEFAULT && k) continue;
+            r.want = row_default(i);
             for (int j = 0; j < TAB_PRESETS[p].n; j++) if (TAB_PRESETS[p].rows[j].id == r.id) r = TAB_PRESETS[p].rows[j];
+            out[n++] = r;
         }
-        out[n++] = r;
-    }
     return n;
 }
-/* a row's value matches a preset's (a * at the end: its start; at the start: anywhere in it) */
+/* a row's value matches a preset's (a * at the end: its start; at the start: anywhere in it; what a row adds in brackets,
+   "On (working now)", is not part of it) */
 static int preset_text_is(const char *have, const char *want)
 {
     size_t l = strlen(want);
     if (want[0] == '*') return strstr(have, want + 1) != NULL;
     if (l && want[l - 1] == '*') return !strncmp(have, want, l - 1);
-    return !strcmp(have, want);
+    return !strncmp(have, want, l) && (!have[l] || !strncmp(have + l, " (", 2));
 }
 static int preset_text_none(const char *have) { return !strncmp(have, "Not on this card", 16) || !strncmp(have, "Needs ", 6); }
 /* the preset the open tab's rows match now (the rows as just built: val), -1 none: Custom. Never kept: worked out
@@ -2589,7 +2050,7 @@ static int tab_preset_now(int t, const char **val)
     if (tab_is_vol(t)) return n ? V.vol_preset(-1) : -1;
     if (tab_is_dials(t)) {
         dials_load();
-        for (int i = 0; i < SOUND_NDIALS; i++) if (dial_shown(i) && menu_tab_of(MO_DIAL + i) == t && dial_val[i] != SOUND_DIALS[i].dflt) return -1;
+        for (int i = 0; i < NDIALS; i++) if (dial_shown(i) && menu_tab_of(MO_DIAL + i) == t && dial_val[i] != (int)DIALS[i].s.dflt) return -1;
         return 0;
     }
     for (int k = 0; k < n; k++) {
@@ -2618,8 +2079,7 @@ static void tab_head_rows(int t, const char **lab, const char **val, const char 
 }
 static int menu_opt(int id)   /* the renderer's option of a row, -1 none */
 {
-    for (int i = 0; i < MENU_NROWS; i++) if (MENU_ROWS[i].id == id && id != MO_HEAD) return MENU_ROWS[i].opt;
-    return -1;
+    return id > MO_VIEW && id < MO_VIEW_END ? id : -1;
 }
 /* The Keys tab: a row for each command of our display (uwinput.c's CMD), its value the key it has. Enter (or a
    click) asks for the new key: the next key pressed is it, with Shift or Ctrl if one is held; Shift alone is taken
@@ -2841,7 +2301,7 @@ static int az_on(void)            /* the menu in A-Z order (our display, the row
 {
     if (display_mode == 1 || menu_page) return 0;
     dials_load();
-    return dials_read && dial_val[94] == 1;
+    return dials_read && dial_val[D_MENU_ORDER] == 1;
 }
 static int az_list(void) { return az_on() && az_tab < 0; }   /* the A-Z list itself (not a tab opened from it) */
 /* a tab that is a page of its own (the Keys, Fog and smoke, Sprites tabs): its one entry in the A-Z list */
@@ -2856,7 +2316,7 @@ static void az_tab_entry(int sec, const char **lab, const char **val, const char
    what the menu calls */
 static void menu_rows_pass(const char **lab, const char **val, const char **hint, char vbuf[][128])
 {
-    int sec = -1;   /* the section (the tab) the row is in */
+    int sec = -1, spr_sec = menu_tab_of(MO_SPRPAGE);   /* the section (the tab) the row is in; the Sprites tab */
     menu_n = 0;
     memset(tab_shown, 0, sizeof tab_shown);
     for (int i = 0; i < MENU_MAX; i++) vol_kind[i] = 0, vol_frac[i] = -1;
@@ -2905,8 +2365,9 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
             if (++sec < MENU_TABS && sec == menu_tab && !az_all) tab_head_rows(sec, lab, val, hint, vbuf);   /* (A-Z: az_rows_build's own entries) */
             continue;
         } else if (sec < 0 || sec >= MENU_TABS) continue;
-        else if (MENU_ROWS[i].opt >= 0) {
-            if (!V.option || !V.option(MENU_ROWS[i].opt, 0, vbuf[menu_n], 128)) continue;
+        else if (MENU_ROWS[i].view) {
+            if (sec == spr_sec) continue;   /* (the Sprites tab's: spr_rows_build lists them, when there are pictures) */
+            if (!V.option || !V.option(id, 0, vbuf[menu_n], 128)) continue;
             if (id == MO_HRTF) {   /* what the sound device made of it, so the player can see 3D sound is working */
                 int h = uwaudio_hrtf();
                 size_t l = strlen(vbuf[menu_n]);
@@ -2927,14 +2388,14 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
             float rt[3], mfp = 0, first = 0;
             if (!uwaudio_acoustics_on()) continue;
             char qv[16] = "";
-            if (!room_txt[0] || ms_now() - room_at >= 250 || !V.option || !V.option(64, 0, qv, sizeof qv) || strcmp(qv, "On")) {   /* (every frame with Quick menu drawing Off) */
+            if (!room_txt[0] || ms_now() - room_at >= 250 || !V.option || !V.option(MO_MENUFAST, 0, qv, sizeof qv) || strcmp(qv, "On")) {   /* (every frame with Quick menu drawing Off) */
                 room_at = ms_now();
                 if (uwaudio_room(rt, &mfp, &first)) snprintf(room_txt, sizeof room_txt, "rings %.1f / %.1f / %.1f s, %.1f m between walls", rt[0], rt[1], rt[2], mfp);
                 else snprintf(room_txt, sizeof room_txt, "%s", "(no room here)");
             }
             snprintf(vbuf[menu_n], 128, "%s", room_txt);
         }
-        else if (id >= MO_DIAL && id < MO_DIAL + SOUND_NDIALS) {
+        else if (id >= MO_DIAL && id < MO_DIAL + NDIALS) {
             if (!dial_shown(id - MO_DIAL)) continue;
             dial_text(id - MO_DIAL, vbuf[menu_n], 128);
         }
@@ -2960,15 +2421,6 @@ static void menu_rows_pass(const char **lab, const char **val, const char **hint
             continue;
         }
         else if (id == MO_FULL) snprintf(vbuf[menu_n], 128, "%s", live.fullscreen ? "On" : "Off");
-        else if (id == MO_RENDERER) {   /* (Windows with a renderer up: the two DLLs; the one wanted, and the one running) */
-#ifndef _WIN32
-            continue;
-#endif
-            if (!V.ok) continue;
-            int want = renderer_wanted();
-            snprintf(vbuf[menu_n], 128, "%s%s", want ? "Vulkan" : "Direct3D 12",
-                     want == view_vk ? "" : view_vk ? " (Vulkan now)" : " (Direct3D 12 now)");
-        }
         else if (id == MO_MUSIC) snprintf(vbuf[menu_n], 128, "%s", uwl_music_on() ? "On" : "Off");
         else if (id == MO_SOUND) snprintf(vbuf[menu_n], 128, "%s", uwl_fx_on() ? "On" : "Off");
         else if (id == MO_MUSVOL) volumes_load(), snprintf(vbuf[menu_n], 128, "%d%%", mus_vol);
@@ -3181,6 +2633,61 @@ static void menu_rows_dump(void)
     menu_tab = keep_tab, menu_sel = keep_sel;
     RLOG_I("front", "menu: every tab's rows and the A-Z list written to %s", path);
 }
+/* UWR_MENU_WALK=FILE (the checks): as the menu opens, every row that is a kept setting (the renderer's and the dials)
+   stepped up and down and put back: "row<TAB>tab<TAB>label<TAB>hint", then "up" and "down" with the values passed
+   through. tools\menuwalk.py runs it and compares */
+static void menu_walk_dump(void)
+{
+    static int done;
+    const char *path = getenv("UWR_MENU_WALK"), *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
+    static char vb[MENU_MAX][128];
+    FILE *f;
+    if (done || !menu_open || menu_page || !path || !*path) return;
+    done = 1;
+    if (!(f = fopen(path, "w"))) { RLOG_E("front", "cannot open %s: %s", path, rlog_errno()); return; }
+    int keep_tab = menu_tab, keep_sel = menu_sel;
+    menu_walk = 1;
+    menu_rows_pass(lab, val, hint, vb);
+    for (int t = 0, nt = menu_ntabs; t < nt; t++) {
+        int ids[MENU_MAX], n = 0;
+        const char *only = getenv("UWR_MENU_WALK_TABS");
+        if (only && *only && !strstr(only, tab_name(t))) continue;
+        menu_tab = t;
+        menu_rows_pass(lab, val, hint, vb);
+        if (getenv("UWR_MENU_WALK_DEFAULTS")) {   /* (the tab's Default settings chosen, then its rows as they stand) */
+            for (int r = 0; r < menu_n; r++) if (menu_ids[r] == MO_DEFAULTS) { menu_choose_step(r, 1); break; }
+            menu_rows_build(lab, val, hint, vb);   /* (with the Preset row's text) */
+            for (int r = 0; r < menu_n; r++) fprintf(f, "row\t%s\t%s\t%s\n", tab_name(t), lab[r], val[r] ? val[r] : "");
+            continue;
+        }
+        for (int r = 0; r < menu_n; r++)
+            if (menu_opt(menu_ids[r]) >= 0 || (menu_ids[r] >= MO_DIAL && menu_ids[r] < MO_DIAL + NDIALS)) ids[n++] = menu_ids[r];
+        for (int k = 0; k < n; k++) {
+            char first[128] = "", prev[128] = "";
+            for (int part = 0; part < 3; part++) {   /* 0 up, 1 down (each to its end, or round once), 2 back to the first value */
+                for (int s = 0; s < (part == 0 ? 13 : part == 1 ? 20 : 600); s++) {
+                    int r = 0;
+                    menu_rows_pass(lab, val, hint, vb);
+                    while (r < menu_n && menu_ids[r] != ids[k]) r++;
+                    if (r == menu_n) { fprintf(f, "gone\n"); break; }
+                    if (part == 0 && s == 0) {
+                        snprintf(first, sizeof first, "%s", val[r]);
+                        fprintf(f, "row\t%s\t%s\t%s\nup\t%s", tab_name(t), lab[r], hint[r], val[r]);
+                    } else if (part < 2) fprintf(f, "\t%s", val[r]);
+                    else if (!strcmp(val[r], first)) break;
+                    if (part < 2 && s && (!strcmp(val[r], prev) || !strcmp(val[r], first))) break;
+                    snprintf(prev, sizeof prev, "%s", val[r]);
+                    menu_choose_step(r, part == 1 || (part == 2 && s >= 300) ? -1 : 1);
+                }
+                fprintf(f, part == 0 ? "\ndown" : part == 1 ? "\n" : "");
+            }
+        }
+    }
+    menu_walk = 0, menu_tab = keep_tab, menu_sel = keep_sel;
+    if (fclose(f) != 0) RLOG_E("front", "cannot write %s: %s", path, rlog_errno());
+    RLOG_I("front", "menu: every setting's row walked: %s", path);
+    uwp_close();
+}
 /* the tabs: another one opened (its first row chosen), the next or the one before that shows a row, and the shown
    tabs' names given to whoever draws the menu (before the rows) */
 static void menu_tab_set(int t)
@@ -3310,7 +2817,6 @@ static void menu_close(void)
         printf("AI: first start: the language model kept: %s\n", port_mind_current());
         fflush(stdout);
     }
-    quit_armed = 0;
     port_pause(0);
 }
 /* Music / Sound on the original's own panel, made to toggle at once: its Ctrl shortcut opens the page with the
@@ -3333,44 +2839,8 @@ static void tab_preset_apply(int k);
 static int menu_step_tab_row(int id, int step)
 {
     char v[128];
-    if (id >= MO_VOL && id < MO_VOL + 1000) {   /* a row of the Fog and smoke tab: the renderer steps it */
+    if (id >= MO_VOL && id < MO_VIEW) {   /* a row of the Fog and smoke tab: the renderer steps it */
         if (vol_have()) V.vol_value(id - MO_VOL, step, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_ITEMS3DSIZE) {   /* the Sprites tab: World items 3D size, Left smaller, Right / Enter larger */
-        if (V.option) V.option(1997, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_ITEMSTEX) {   /* the Sprites tab: Textured plate set on or off */
-        if (V.option) V.option(1994, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_NEWART) {   /* (2026-12-15) the Sprites tab: New sprites, Off / 2x / 3x / 4x */
-        if (V.option) V.option(1991, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_ITEMSPTEX) {   /* (2026-12-13) the Sprites tab: 3D item textures on or off */
-        if (V.option) V.option(1992, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_DOLLBODY) {   /* the Sprites tab: the doll's body and face, New or Original */
-        if (V.option) V.option(1993, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_DOLLNEW) {   /* the Sprites tab: the doll's armour, New or Original */
-        if (V.option) V.option(1995, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_ITEMS3DPHYS) {   /* the Sprites tab: World items 3D physics on or off */
-        if (V.option) V.option(1996, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_ITEMS3D) {   /* the Sprites tab: World items 3D on or off */
-        if (V.option) V.option(1998, step ? step : 1, v, sizeof v);
-        return 1;
-    }
-    if (id == MO_SPRALL) {   /* the Sprites tab's first row: every picture on, or all off */
-        if (V.option) V.option(1999, step ? step : 1, v, sizeof v);
         return 1;
     }
     if (id >= MO_SPR && id < MO_SPR + 512) {   /* a row of the Sprites tab: the other picture, at once */
@@ -3476,16 +2946,16 @@ static int menu_step_page_row(int id, int step)
     }
     if (id == MO_ROOMINFO) return 1;   /* (read-only) */
     if (id == MO_CARDMUSIC || id == MO_CARDSPEECH) { card_step(id == MO_CARDSPEECH, step); return 1; }
-    if (id == MO_DIAL + 94) {   /* Menu order: the other order, its own row chosen again there (on the Display tab) */
+    if (id == MO_DIAL + D_MENU_ORDER) {   /* Menu order: the other order, its own row chosen again there (on the Display tab) */
         const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
         static char vb[MENU_MAX][128];
-        dial_step(94, step);
+        dial_step(D_MENU_ORDER, step);
         az_tab = -1, az_find[0] = 0, menu_tab = menu_tab_of(id), menu_sel = 0;
         menu_rows_build(lab, val, hint, vb);
         for (int i = 0; i < menu_n; i++) if (menu_ids[i] == id) menu_sel = i;
         return 1;
     }
-    if (id >= MO_DIAL && id < MO_DIAL + SOUND_NDIALS) { dial_step(id - MO_DIAL, step); return 1; }
+    if (id >= MO_DIAL && id < MO_DIAL + NDIALS) { dial_step(id - MO_DIAL, step); return 1; }
     if (id >= MO_ENH && id < MO_ENH + ENH_COUNT) {   /* an enhancement: at once, and kept in uw1port.cfg */
         uint32_t keep = 0, bit = 1u << (id - MO_ENH);
         enhance_on ^= bit;
@@ -3581,9 +3051,6 @@ static void menu_step_own_row(int id, int step)
         plat_set_display(!live.fullscreen, live.scale, live.aspect, live.integer_scale);
         if (plat_home()) port_config_set(plat_home(), "fullscreen", live.fullscreen ? "1" : "0");
         break;
-    case MO_RENDERER:                       /* the other renderer, from the next start (UWPORT_RENDERER still wins) */
-        if (plat_home()) port_config_set(plat_home(), "renderer", renderer_wanted() ? "d3d12" : "vulkan");
-        break;
     case MO_SAVE: menu_page = 1, menu_sel = 0, slots_read(); break;   /* our save page (the original's panel no more) */
     case MO_LOAD: menu_page = 2, menu_sel = 0, slots_read(); break;   /* our load page */
     case MO_NEW: {   /* back to the start (the title, the introduction, the menu: a new character): the program started
@@ -3674,16 +3141,13 @@ static void tab_preset_apply(int k)
     tab_last[t] = k + 1;
     if (tab_is_vol(t)) { V.vol_preset(k); return; }
     if (tab_is_dials(t)) {
-        int again = 0, any = 0;
+        int then = -1;
         dials_load();
-        for (int i = 0; i < SOUND_NDIALS; i++) {
-            if (!dial_shown(i) || menu_tab_of(MO_DIAL + i) != t || dial_val[i] == SOUND_DIALS[i].dflt) continue;   /* (its own tab's dials) */
-            dial_val[i] = SOUND_DIALS[i].dflt, any = 1;
-            fx_setting_save(SOUND_DIALS[i].key, dial_val[i]);
-            if (i == 34 || i == 35 || i == 38 || i == 47 || i == 48 || i == 68) again = 1;   /* (the Roland's own reverb, the echoes' ray tracer, the limiter: started again, as dial_step) */
+        for (int i = 0; i < NDIALS; i++) {
+            int d = dial_shown(i) && menu_tab_of(MO_DIAL + i) == t ? dial_set(i, (int)DIALS[i].s.dflt) : -1;   /* (its own tab's dials) */
+            if (d == DT_RESTART || (d == DT_TUNE && then != DT_RESTART)) then = d;
         }
-        if (again) fx_restart_soon();
-        else if (any) fx_acoustics_tune();
+        dial_changed(then);
         return;
     }
     nr = tab_preset_rows(t, k, rows, 64);
@@ -3737,15 +3201,15 @@ static int menu_event(int kind, int c, int down, int x, int y)
         if (az_key(c)) return 1;   /* the A-Z list: a letter typed to find a row, Backspace */
         if (!menu_page && vol_key(c)) return 1;   /* a slider's row: a number typed in; a row that only Enter acts on */
         if (!menu_page && (c == 0x0F || c == 0x149 || c == 0x151)) {   /* Tab, PgDn: the next tab; Shift+Tab, PgUp: the one before */
-            if (az_on()) { if (az_tab >= 0) quit_armed = 0, az_back(); return 1; }   /* (A-Z: from a tab opened back to the list) */
-            quit_armed = 0, menu_tab_go(c == 0x149 || (c == 0x0F && menu_shift) ? -1 : 1);
+            if (az_on()) { if (az_tab >= 0) az_back(); return 1; }   /* (A-Z: from a tab opened back to the list) */
+            menu_tab_go(c == 0x149 || (c == 0x0F && menu_shift) ? -1 : 1);
             return 1;
         }
         if (c == 0x01 && az_on() && az_tab >= 0) az_back();                       /* Esc, A-Z: a tab opened back to the list */
         else if (c == 0x01 && az_list() && az_find[0]) az_find[0] = 0, menu_sel = 0;   /* then the letters typed cleared */
         else if (c == 0x01) { if (menu_page) menu_page = 0, menu_sel = 0; else menu_close(); }   /* Esc: a page back to the options */
-        else if (c == 0x148) quit_armed = 0, menu_sel = (menu_sel + menu_n - 1) % (menu_n ? menu_n : 1), menu_sel_fix(-1);   /* up (never onto a heading) */
-        else if (c == 0x150) quit_armed = 0, menu_sel = (menu_sel + 1) % (menu_n ? menu_n : 1), menu_sel_fix(1);            /* down */
+        else if (c == 0x148) menu_sel = (menu_sel + menu_n - 1) % (menu_n ? menu_n : 1), menu_sel_fix(-1);   /* up (never onto a heading) */
+        else if (c == 0x150) menu_sel = (menu_sel + 1) % (menu_n ? menu_n : 1), menu_sel_fix(1);            /* down */
         else if (c == 0x14B) menu_choose_step(menu_sel, -1);                                /* left: less */
         else if (c == 0x14D) menu_choose_step(menu_sel, 1);                                 /* right: more */
         else if (c == 0x1C || c == 0x11C || c == 0x39) {                                    /* Enter, Space */
@@ -3763,8 +3227,8 @@ static int menu_event(int kind, int c, int down, int x, int y)
     }
     if (!menu_page && kind == UWI_BUTTON && down && c == PLAT_BUTTON_LEFT) {   /* a left press on a tab's name opens it */
         int t = soft_menu_up() ? (soft_menu->tab_at ? soft_menu->tab_at(x, y) : -1) : V.menu_tab_at ? V.menu_tab_at(x, y) : -1;
-        if (t >= 0 && t < tab_nvis && az_on()) { if (tab_vis[t] < 0 && az_tab >= 0) quit_armed = 0, az_back(); return 1; }   /* (A-Z: its "A-Z" back to the list) */
-        if (t >= 0 && t < tab_nvis) { quit_armed = 0, vol_edit_on = 0, menu_tab_set(tab_vis[t]); return 1; }
+        if (t >= 0 && t < tab_nvis && az_on()) { if (tab_vis[t] < 0 && az_tab >= 0) az_back(); return 1; }   /* (A-Z: its "A-Z" back to the list) */
+        if (t >= 0 && t < tab_nvis) { vol_edit_on = 0, menu_tab_set(tab_vis[t]); return 1; }
     }
     if (!menu_page && vol_mouse(kind, c, down, x, y)) return 1;   /* the sliders (the Fog and smoke tab's) */
     /* the scrollbar's (the renderer's: a press on its track or thumb scrolls and drags, the release ends the drag) */
@@ -3909,8 +3373,8 @@ static void display_init(void)
    PageDown look up / down, Space jumps, E uses, L looks, Q casts the shelf, Z sleeps, K tracks, M the map; and these,
    ours (uwinput's our_action, acting on the press only): Ctrl+L the AI log, Shift+L full bright, F5 / F9 our save and
    load pages, P a screenshot, Shift+P a video, . and Shift+O the objects' shadows, C fight mode (a left click then
-   attacks), I our panel, R the runes and , the character (the interface first), ' DLSS 5, ; ray tracing, ] DLSS 5's
-   style, F6 the normal maps; Tab our panel (the original's interface in its display) */
+   attacks), I our panel, R the runes and , the character (the interface first), ' DLSS, ; ray tracing, F6 the normal
+   maps; Tab our panel (the original's interface in its display) */
 /* The quick save keys (2026-12-04, work\PLAN-quicksave.md, quicksave.h): the game's own save or load of the slot last
    saved to or loaded from (uwinv.c's uwi_quick_slot: DoSaveRest's own word, whoever asked it), through the very path
    our save and load pages take (the same description, UWI_OP_SAVE / UWI_OP_LOAD), only where F5 would open the save
@@ -3924,7 +3388,7 @@ static void quick_save_load(int load)
     QsState st = {0};
     char d[48], note[96];
     dials_load();
-    st.on = dials_read ? dial_val[98] : SOUND_DIALS[98].dflt;
+    st.on = DV(D_QUICKSAVE_KEYS);
     st.menu_ok = ((V.ok && V.menu_rows && full_live) || soft_live()) && !menu_open && !settings_open();
     st.screen = screen_now(), st.conv = uwc_shown();
     if (m.slot >= 1 && m.slot <= 4) {
@@ -4007,9 +3471,8 @@ static void our_action(int a, int down)
         break;
     case UWI_A_SHADOWS: if (V.toggle) V.toggle(5); break;
     case UWI_A_PANEL: inv_toggle(); break;
-    case UWI_A_DLSS5: if (V.toggle) V.toggle(0); break;
+    case UWI_A_DLSS: if (V.toggle) V.toggle(0); break;
     case UWI_A_RT: if (V.toggle) V.toggle(1); break;
-    case UWI_A_STYLE: if (V.toggle) V.toggle(2); break;
     case UWI_A_NORMALS: if (V.toggle) V.toggle(3); break;
     /* R and ,: our panel (the Esc menu's Display row is the only way to the original's interface). R our rune page, , the character sheet;
        pressed again on that page, the panel closes */
@@ -4409,7 +3872,7 @@ static void autorun_watch(void)
     was = uwi_autorun();
 }
 /* the key card's word: the row Key card on */
-static int kc_on(void) { return dials_read ? dial_val[99] : SOUND_DIALS[99].dflt; }
+static int kc_on(void) { return DV(D_KEYCARD); }
 /* the card may show: our display's play, the 3D view live, nothing over it (the menu, the settings screen, the
    inventory, the original's interface, a conversation) */
 static int kc_in_play(void)
@@ -4810,8 +4273,8 @@ static void keycard_first(void)
 /* a command the card leaves out now: its row Off */
 static int kc_shown(const char *id)
 {
-    if (!strcmp(id, "quicksave") || !strcmp(id, "quickload")) return dials_read ? dial_val[98] : SOUND_DIALS[98].dflt;
-    if (!strcmp(id, "autorun")) return dials_read ? dial_val[100] : SOUND_DIALS[100].dflt;
+    if (!strcmp(id, "quicksave") || !strcmp(id, "quickload")) return DV(D_QUICKSAVE_KEYS);
+    if (!strcmp(id, "autorun")) return DV(D_AUTORUN);
     if (!strcmp(id, "journal")) return port_journal_on();   /* (the row Conversation journal Off: T does nothing) */
     return 1;
 }
@@ -4850,7 +4313,7 @@ static const unsigned char *view_hud_layer(const uint32_t *src, int sw, int sh)
         }
     }
     layer = V.hud(src, sw, sh);   /* full-screen play: the HUD only */
-    if (layer && dials_read && dial_val[96] && !menu_open && !inv_open && hud_minimap_fn) view_minimap();
+    if (layer && dials_read && dial_val[D_MINIMAP] && !menu_open && !inv_open && hud_minimap_fn) view_minimap();
     if (layer) log_draw();
     if (layer) keycard_draw();   /* (2026-12-04: the key card and the Auto-run note, over the rest) */
     return layer;
@@ -4878,7 +4341,7 @@ static void view_host_pointer(void)
                                                dialog; split in our panel (Shift + a click, ask_begin) */
     /* (2026-12-04: only while our panel is shown, full_show: the map (M) opened with the panel up drew no pointer at
        all, the game told not to draw its own and our panel not drawn on that screen; the user's report) */
-    host_pointer = 0, port_host_pointer = display_mode == 0 && inv_open && full_show() ? 2 : 0;   /* our panel draws the pointer and the thing on it (the top is the original's screen: its cursor would show twice) */
+    port_host_pointer = display_mode == 0 && inv_open && full_show() ? 2 : 0;   /* our panel draws the pointer and the thing on it (the top is the original's screen: its cursor would show twice) */
     if (display_mode == 0 && !sys_ptr_on && !uwp_cursor_hidden() && focused && !offscreen() && !settings_open()) {
         int cpx, cpy, crw, crh;
         if (uwp_pointer_pos(&cpx, &cpy) && uwp_window_size(&crw, &crh) && cpx >= 0 && cpy >= 0 && cpx < crw && cpy < crh)
@@ -4934,6 +4397,7 @@ static void view_menu_draw(void)
     const char *lab[MENU_MAX], *val[MENU_MAX], *hint[MENU_MAX];
     static char vbuf[MENU_MAX][128];
     menu_rows_dump();   /* (UWR_MENU_ROWS_DUMP: the checks) */
+    menu_walk_dump();   /* (UWR_MENU_WALK: the checks) */
     uint64_t t0 = plat_counter();
     menu_rows_build(lab, val, hint, vbuf);
     const char *title = menu_title();   /* (after the rows: the A-Z list may have gone back from an empty tab) */
@@ -5015,7 +4479,7 @@ static void view_window_shot(void)
         int i;
         for (i = 0; i < V.cw * V.ch; i++) rgbp[i * 3] = rgba[i * 4], rgbp[i * 3 + 1] = rgba[i * 4 + 1], rgbp[i * 3 + 2] = rgba[i * 4 + 2];
         if (plat_write_png_rgb(live.window_shot_path, rgbp, V.cw, V.ch) == 0)
-            RLOG_I("front", "wrote %s (%dx%d, the window, %s)", live.window_shot_path, V.cw, V.ch, view_vk ? "Vulkan" : "D3D12");
+            RLOG_I("front", "wrote %s (%dx%d, the window)", live.window_shot_path, V.cw, V.ch);
         else RLOG_E("front", "cannot write the window shot %s", live.window_shot_path);
     } else if (rgba && rgbp) RLOG_E("front", "the renderer gave no picture for the window shot %s", live.window_shot_path);
     free(rgba), free(rgbp);
@@ -5066,7 +4530,7 @@ static void view_present(const uint32_t *src, int sw, int sh)
     view_timing(t0, t1, t2);
     if (!frame_ok) {
         if (++V.failed >= 3) {
-            RLOG_E("front", "the %s renderer failed three frames in a row: GDI from now on", view_vk ? "Vulkan" : "D3D12");
+            RLOG_E("front", "our renderer failed three frames in a row: the original's picture from now on");
             if (inv_open) inv_toggle();   /* (2026-12-15 review) the renderer given up with our panel open: shut (nothing of ours left to draw or hit) */
             V.shutdown();
             uwp_lib_close(V.dll);
@@ -5132,7 +4596,7 @@ static void fx_audio_start(int again)
     }
     snprintf(bin, sizeof bin, "%sbin", base), uwf_our_data(data, sizeof data);
     uwaudio_game_dir(plat_data_root());
-    fx_pan_fix = uwaudio_setting(data, "fx_pan_fix", 1);
+    fx_pan_fix = uwaudio_setting(data, "fx_pan_fix", (int)set_default("fx_pan_fix"));
     volumes_load();
     uwaudio_volume(hush_on ? 0 : fx_vol / 100.0f);   /* (a level's build under way stays silent) */
     RLOG_I("fx", "starting the positional sound (OpenAL, the acoustics, the Roland's effects)");
@@ -5145,7 +4609,7 @@ static void fx_pan_fix_read(void)   /* the menu's "Effects' sides" changed: take
     const char *base = plat_base_dir();
     if (!base) return;
     uwf_our_data(data, sizeof data);
-    fx_pan_fix = uwaudio_setting(data, "fx_pan_fix", 1);
+    fx_pan_fix = uwaudio_setting(data, "fx_pan_fix", (int)set_default("fx_pan_fix"));
 }
 /* the level for the sound (the acoustics plan's Tasks 2 and 4): taken from the renderer whenever it built a level
    (its epoch moved) or the audio was started again, the textures turned into their materials (uwacmat.c: the walls',
@@ -5286,15 +4750,15 @@ static void fx_pump1(void)
     uwaudio_stand_down(cards_run[0] >= 0 && cards_run[0] != 6);   /* (this run's music card is not the Roland: its own effects) */
     port_fx_control(uwaudio_taken(), fx_pan_fix);
     dials_load();
-    port_fx_interrupts(display_mode == 1 ? 1 : dial_val[26]);   /* (the original's display: its effects take the music's channels) */
-    port_pause_music(dial_val[28]);     /* (the "Music in the menu" row: on unless turned off) */
-    port_music_clean_set(dial_val[37]);   /* (the "Music volume, clean" row) */
+    port_fx_interrupts(display_mode == 1 ? 1 : dial_val[D_FX_MUSIC_INTERRUPT]);   /* (the original's display: its effects take the music's channels) */
+    port_pause_music(dial_val[D_MENU_MUSIC]);     /* (the "Music in the menu" row: on unless turned off) */
+    port_music_clean_set(dial_val[D_MUSIC_CLEAN_VOLUME]);   /* (the "Music volume, clean" row) */
     {   /* the heat shimmer (the "Heat shimmer" row): the hot air near the eye, from the renderer, to the sound */
         static float heat[96 * 5];
-        int nh = dial_val[39] > 0 && V.dll && V.heat_spots ? V.heat_spots(heat, 96) : 0;
-        uwaudio_heat(heat, nh, (float)dial_val[39] / 100.0f);
+        int nh = dial_val[D_FX_HEAT_SHIMMER] > 0 && V.dll && V.heat_spots ? V.heat_spots(heat, 96) : 0;
+        uwaudio_heat(heat, nh, (float)dial_val[D_FX_HEAT_SHIMMER] / 100.0f);
     }
-    uwp_music_room(dial_val[29], dial_val[30]);   /* (the "Effects interrupt music" row: 0 unless turned on) */
+    uwp_music_room(dial_val[D_MUSIC_BUFFER_MS], dial_val[D_MUSIC_THREAD_HIGH]);   /* (the "Effects interrupt music" row: 0 unless turned on) */
     {   /* the music's stream (Exhume's audio.c): the times the device found it empty, into the log once a minute
            when there were more, and at the end */
         extern unsigned audio_underruns(void);
@@ -5332,7 +4796,7 @@ const uint32_t *uwf_frame(int *swp, int *shp)
     const uint32_t *src = L.rgb;
     fx_pump();
     dials_load();   /* (2026-12-04) the journal records in our display with its row On (the original's: nothing of ours) */
-    port_journal_set(display_mode != 1 && (dials_read ? dial_val[97] : SOUND_DIALS[97].dflt));
+    port_journal_set(display_mode != 1 && (DV(D_JOURNAL)));
     for (i = 0; i < 256; i++) {
         const uint8_t *c = L.pal + 3 * i;
         L.lut[i] = (uint32_t)((c[0] << 2) | (c[0] >> 4)) << 16 | (uint32_t)((c[1] << 2) | (c[1] >> 4)) << 8

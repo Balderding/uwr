@@ -1,7 +1,6 @@
 # uwr: what this package holds from others, and where each licence is
 
-This file goes into the Windows and the Linux packages as THIRD-PARTY-NOTICES.md (tools/mkrelease.py,
-tools/mkrelease_linux.py). Paths are inside the package, from its top folder (the game's folder, once copied there).
+This file goes into the Windows and the Linux packages as THIRD-PARTY-NOTICES.md (tools/release.py). Paths are inside the package, from its top folder (the game's folder, once copied there).
 Where a line names one system, that file is in that system's package only.
 
 Nothing of Ultima Underworld itself is in the package: uwr reads the player's own copy. Ultima Underworld belongs to
@@ -14,9 +13,17 @@ pictures. None of the game's own picture files are here. They are not under the 
 follow belongs to the owners of Ultima Underworld. If the owners ask, the pictures will be taken out. The game plays the
 same without them: delete the folder, or choose Sprites in the Esc menu (Sprites tab, Item style).
 
+## The redrawn doors and wall pictures
+
+uwr/newsprites/: 13 doors, 16 pictures of buttons, levers and pull rings, and 10 of writings and gravestones, drawn anew
+for uwr with AI tools after the look of the game's own small pictures. None of the game's own picture files are here.
+They are not under the MIT licence: the look they follow belongs to the owners of Ultima Underworld. If the owners ask,
+the pictures will be taken out. The game plays the same without them: delete the folder, or choose Original at Door art
+and Wall art in the Esc menu (Sprites tab).
+
 ## uwr's own code (MIT)
 
-uwr.exe (Windows), uwr-linux and libuwview.so (Linux), uwview.dll, uwview_vk.dll, uwr-vulkan.exe and uw_nvngx.dll
+uwr.exe (Windows), uwr-linux and libuwview.so (Linux), uwview.dll
 (Windows), uwr.sh (Linux). Licence: LICENSE.txt. Source: https://github.com/Balderding/uwr
 
 ## Underworld Exhumed (MIT): the rules core, in uwr.exe / uwr-linux
@@ -113,6 +120,10 @@ CeCILL v2.1 (http://cecill.info/licences/Licence_CeCILL-C_V1-en.html). laigter/r
 
 freefonts/: Selawik, DejaVu Sans, Gelasio, Carlito, Caladea and Inconsolata, each with its licence beside it
 (freefonts/license-*.txt).
+
+## Kenney's Particle Pack (CC0): the pictures of sparks, mist and puffs of smoke
+By Kenney Vleugels (www.kenney.nl), in the public domain (http://creativecommons.org/publicdomain/zero/1.0/). Eight of its pictures,
+made smaller, are built into the program (src/particle_pics.h, made by tools/particlepics.py).
 
 ## The recorded footsteps (CC BY 3.0 and CC0)
 
