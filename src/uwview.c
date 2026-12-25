@@ -2217,7 +2217,11 @@ static void hud_readout_draw(unsigned *d, int uw, int uh, int s)
 }
 
 /* ---- our own HUD art (tools\hud_art.py cuts them into the headers) ---- */
+/* (the art headers hud_gargoyle.h and hud_panel.h stay on this machine, never on GitHub: tools/originals.py; the
+   parts that draw them, not used now, are left out where the files are missing) */
+#if __has_include("hud_gargoyle.h")
 #include "hud_gargoyle.h"
+#endif
 static int hud_eyes, hud_pow = -1;   /* the game's eyes (PANELS.C setting[SCR_EYES]: 1..3 while they blink after a
                                          blow, 1 the creature healthy, 3 near death; 0 at rest) and the blow's charge
                                          (COMBAT.C play_pow 0..100 while a swing charges, -1 none) */
@@ -2254,6 +2258,7 @@ static void hud_over(unsigned *px, float r, float g, float b, float a)
     nr = nr > 255 ? 255 : nr, ng = ng > 255 ? 255 : ng, nb = nb > 255 ? 255 : nb;
     *px = (unsigned)(oa * 255 + 0.5f) << 24 | (unsigned)nr | (unsigned)ng << 8 | (unsigned)nb << 16;
 }
+#ifdef GARG_W
 /* the gargoyle bar (flush with the top of the screen, centred, its eye holes showing the enemy's
    health): 168 * s wide (its own pixels at 1080 rows), its top on the screen's top. A
    blow that lands lights its eye holes, a little spilling onto the brow, in the struck creature's health, as the
@@ -2290,6 +2295,7 @@ __attribute__((unused)) static void hud_gargoyle(unsigned *d, int uw, int uh, in
         }
     }
 }
+#endif
 /* the bottom panel (the swing indicator a glowing light on top, the side tanks health and mana, the left shelf the
    active spells, the right shelf the runes, the paper area the text box, a heading strip in the compass's place in
    the middle): stone and brass across the bottom's middle with a glass tank at each end, 232 * s wide (928 at
@@ -2297,7 +2303,13 @@ __attribute__((unused)) static void hud_gargoyle(unsigned *d, int uw, int uh, in
    light in the housing on top (hud_swing_light), the liquid in the tanks (tank_liquid), the heading strip in the middle
    plaque (hud_heading), the active spells in the left plaque and the runes in the right (pnl_icons), our message lines
    on the parchment, always shown (uwv_log). Its parts by the source picture's 1024 x 318 pixels. */
+#if __has_include("hud_panel.h")
 #include "hud_panel.h"
+#define PNL_ART 1
+#else
+#define PNL_W 1024
+#define PNL_H 318
+#endif
 #define PNL_SRCW 1024
 #define PNL_SRCH 318
 static int pnl_x, pnl_y, pnl_w, pnl_h;   /* the panel in the layer's pixels this frame (uwv_hud; pnl_w 0: none) */
@@ -2356,6 +2368,7 @@ static int tank_liquid(int sx, int sy, float tm, float *rgb)
     }
     return 1;
 }
+#ifdef PNL_ART
 /* the bottom panel drawn into d, its tanks' liquid in them (kept, not drawn now: pnl_w stays 0) */
 __attribute__((unused)) static void pnl_draw(unsigned *d, int uw, int uh)
 {
@@ -2378,6 +2391,7 @@ __attribute__((unused)) static void pnl_draw(unsigned *d, int uw, int uh)
         }
     }
 }
+#endif
 
 /* the swing indicator built into the housing on the panel's top (source x 430-602, rows 42-82): a lens, a capsule
    across its middle, dark at rest; as a blow charges (play_pow 0..100) it lights from a dim ember to orange and at full
