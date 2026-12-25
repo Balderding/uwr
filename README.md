@@ -30,7 +30,8 @@ are listed in [SOURCES.md](SOURCES.md).
 ## What it looks like
 
 The same places in the same game: the original 1992 display on the left of each pair, ours on the right with
-ray tracing, upscaled textures, relief maps and the effects on. Click a picture for its full size (7824 x 5156).
+ray tracing, relief maps, redrawn art and the effects on (December 2026). Some of the newest work shown is not in the
+download yet. Click a picture for its full size (7824 x 5156).
 
 ![The original next to uwr: level 1](docs/images/uwr-collage-1.jpg)
 
