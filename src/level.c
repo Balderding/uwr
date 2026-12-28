@@ -724,6 +724,10 @@ static bool sprite_put(Mesh *m, Shelf *s, int k, const Image *img, bool small, i
     else if (!pic_shelve(m, s, img, &x, &y)) return false;
     m->sprite_x[k] = (u16)x, m->sprite_y[k] = (u16)y;
     m->sprite_w[k] = (u16)img->w, m->sprite_h[k] = (u16)img->h, m->sprite_div[k] = (u8)div;
+    int low = 0;
+    for (bool clear = div > 1; clear && low < img->h; low += clear)
+        for (int i = 0; i < img->w && clear; i++) clear = img->rgba[((size_t)(img->h - 1 - low) * img->w + i) * 4 + 3] < 128;
+    m->sprite_low[k] = (u8)(low < img->h ? low : 0);
     return true;
 }
 /* (2026-12-15) creature kind k's frame fr's picture: the original's (div 1, data\sprites\creatures) or the new art's at div x
@@ -746,9 +750,44 @@ static bool crit_place(Mesh *m, int k, Shelf *s) {
     return true;
 }
 /* every wanted kind, from the shelf s on: false when they do not all fit */
+typedef struct { u16 height, width; u8 kind, frame; } FrameSlot;
+static int taller_first(const void *a, const void *b) {
+    const FrameSlot *x = a, *y = b;
+    if (x->height != y->height) return y->height - x->height;
+    if (x->width != y->width) return y->width - x->width;
+    if (x->kind != y->kind) return x->kind - y->kind;
+    return x->frame - y->frame;
+}
+/* Keep the fast path and its layout. Only retry when a tall frame has wasted
+   enough space beside shorter frames to force a whole kind back to stock. */
 static bool crit_place_all(Mesh *m, const bool *want, Shelf *s) {
-    for (int k = 0; k < 64; k++)
-        if (want[k] && !crit_place(m, k, s)) return false;
+    Shelf t = *s;
+    int k;
+    for (k = 0; k < 64; k++) if (want[k] && !crit_place(m, k, &t)) break;
+    if (k == 64) { *s = t; return true; }
+    int count = 0;
+    for (k = 0; k < 64; k++) if (want[k]) count += m->crit[k].nframes;
+    size_t mark = arena_mark();
+    FrameSlot *frames = arena_alloc(sizeof(*frames) * count);
+    int n = 0;
+    for (k = 0; k < 64; k++) if (want[k]) {
+        int d = MAX(m->crit[k].div, 1);
+        for (int f = 0; f < m->crit[k].nframes; f++) {
+            int w = m->crit[k].w[f], h = m->crit[k].h[f];
+            if (w && h) frames[n++] = (FrameSlot){h * d, w * d, k, f};
+        }
+    }
+    qsort(frames, n, sizeof(*frames), taller_first);
+    t = *s;
+    for (int i = 0; i < n; i++) {
+        FrameSlot p = frames[i];
+        int x, y;
+        if (!shelf_place(&t, p.width, p.height, &x, &y)) { arena_reset(mark); return false; }
+        m->crit[p.kind].fx[p.frame] = (u16)x;
+        m->crit[p.kind].fy[p.frame] = (u16)y;
+    }
+    arena_reset(mark);
+    *s = t;
     return true;
 }
 static void sprite_normal(Mesh *m, const char *picture, int x0, int y0, int w, int h) {
@@ -794,6 +833,30 @@ static void wall_picture(Mesh *m, Shelf *s, const char *data_dir, const char *di
     arena_reset(mark);
 }
 
+/* In the two plank doors the upper boards butt against one another.
+ * Back just their upper seams with shaded vertical grain in the atlas.
+ * Keep the lower gaps, lock and source pictures unchanged. Coordinates
+ * are in the original 32 by 64 picture for both resolutions. */
+static void door_upper_boards(Mesh *m, int k, int x0, int y0, int d) {
+    if (k != 0 && k != 1) return;
+    int end = (k == 0 ? 27 : 29) * d;  /* bottom of the upper brace */
+    for (int y = 13*d; y < end; y++) {
+        u8 *row = m->atlas + ((size_t)(y0+y)*ATLAS_SIZE+x0)*4;
+        for (int x = d; x < 32*d; x++) {
+            u8 *pixel = row + x*4;
+            if (pixel[3] > 127) continue;
+            /* Sample the board interior away from the black outline.
+             * A narrow contact shadow leaves the upright joints visible. */
+            int offset = x % d;
+            int source = x >= 29*d ? 27*d + offset : x - 3*d;
+            if (source < d || row[source*4+3] <= 127) source = 4*d;
+            int shade = offset == d/2 ? 24 : 52;
+            for (int c = 0; c < 3; c++) pixel[c] = (u8)(row[source*4+c] * shade / 100);
+            pixel[3] = 255;
+        }
+    }
+}
+
 /* door picture k redrawn (data\newsprites\doors), a whole 2-8 times the original's size both ways, onto the shelves. The
    original's is still read below: the opening and the door's edges are always its own */
 static void door_picture(Mesh *m, Shelf *s, const char *data_dir, int k) {
@@ -806,8 +869,26 @@ static void door_picture(Mesh *m, Shelf *s, const char *data_dir, int k) {
     snprintf(ours, sizeof ours, "%s\\newsprites\\doors\\%03d.png", data_dir, k);
     if (png_exists(ours) && png_read(path, &o) && o.w == 32 && o.h == 64 && png_read(ours, &img)) {
         int d = img.w / o.w;
-        if (d >= 2 && d <= 8 && img.w == o.w * d && img.h == o.h * d && pic_shelve(m, s, &img, &x, &y))
+        if (d >= 2 && d <= 8 && img.w == o.w * d && img.h == o.h * d && pic_shelve(m, s, &img, &x, &y)) {
+            door_upper_boards(m, k, x, y, d);
             m->door_div[k] = (u8)d, m->door_x[k] = (u16)x, m->door_y[k] = (u16)y;
+        } else logf_("level: %s is not its original's size, or has no room: the original's\n", ours);
+    }
+    arena_reset(mark);
+}
+
+/* effect picture k redrawn (data\newsprites\animo), a whole 2-8 times the original's size both ways, onto the shelves */
+static void effect_picture(Mesh *m, Shelf *s, const char *data_dir, int k) {
+    char path[600], ours[600];
+    Image o, img;
+    int x, y;
+    size_t mark = arena_mark();
+    snprintf(path, sizeof path, "%s\\ui\\animo\\%03d.png", data_dir, k);
+    snprintf(ours, sizeof ours, "%s\\newsprites\\animo\\%03d.png", data_dir, k);
+    if (png_exists(ours) && png_read(path, &o) && o.w > 0 && o.h > 0 && o.w <= 32 && o.h <= 32 && png_read(ours, &img)) {
+        int d = img.w / o.w;
+        if (d >= 2 && d <= 8 && img.w == o.w * d && img.h == o.h * d && pic_shelve(m, s, &img, &x, &y))
+            m->animo_div[k] = (u8)d, m->animo_x[k] = (u16)x, m->animo_y[k] = (u16)y;
         else logf_("level: %s is not its original's size, or has no room: the original's\n", ours);
     }
     arena_reset(mark);
@@ -818,10 +899,12 @@ bool level_relief = true;
 u8 level_lava[64 * 64];
 u8 level_new_sprite[512];
 int level_items_hd;
-int level_wall_art = 1;
-int level_door_art = 1;
+int level_wall_art = 0;   /* the original art unless the player picks ours (the user, 2026-12-28); the two below too */
+int level_door_art = 0;
+int level_effect_art = 0;
 int level_newart;   /* (2026-12-15) 0 off, 2-4: see level.h */
 extern int world_items_ptex;   /* (world.c) the Esc row 3D item textures */
+extern int world_items_3d;   /* (world.c) 3: the Blender weapons */
 extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the items' own 3D meshes and their pictures) */
 
 /* (2026-12-13, MCP prototype: 3D item textures) item k's own texture's path: models3d/objects/NNN.png, else the first
@@ -829,6 +912,10 @@ extern char world_items_dir[600];   /* (world.c: data/models3d/objects, the item
 static int level_ptex_path(int k, char *out, size_t n) {
     char p[700], line[700], lib[600] = "";
     FILE *f;
+    if (world_items_3d == 3) {   /* (the Blender weapons: theirs or none) */
+        snprintf(out, n, "%s/blender/%03d.png", world_items_dir, k);
+        return png_exists(out);
+    }
     snprintf(out, n, "%s/%03d.png", world_items_dir, k);
     if (png_exists(out)) return 1;
     snprintf(p, sizeof p, "%s/%03d.obj", world_items_dir, k);
@@ -864,7 +951,7 @@ static void level_item_textures(Mesh *m, Shelf *s) {
     char path[700];
     int sexes = 0, items = 0;
     if (!world_items_dir[0]) return;
-    for (int i = 0; i < 2 * ITEX_N; i++) {
+    for (int i = 0; i < 2 * ITEX_N && world_items_3d != 3; i++) {
         size_t mark = arena_mark();
         const int it = i / 2, sex = i % 2;
         Image img[4];
@@ -886,7 +973,7 @@ static void level_item_textures(Mesh *m, Shelf *s) {
         else if (found) logf_("level: textured item %03d: not all 4 of its %s pictures (NNN_%c_0..3) could be used: its flat model\n", itex_item(it), sex ? "female" : "male", "mf"[sex]);
         arena_reset(mark);
     }
-    for (int k = 0; k < 0x140 && world_items_ptex; k++) {
+    for (int k = 0; k < 0x140 && (world_items_ptex || world_items_3d == 3); k++) {
         size_t mark = arena_mark();
         Image img;
         int x, y;
@@ -1234,8 +1321,11 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
         for (int j = 0; j < 6; j++) door_picture(m, &shelf, data_dir, lv->doors[j]);
         door_picture(m, &shelf, data_dir, 12);
     }
+    if (level_effect_art) for (int k = 0; k < 63; k++) effect_picture(m, &shelf, data_dir, k);   /* (63: the particles' dot) */
     lm_t[lm_n++] = clock();
-    level_item_textures(m, &shelf);
+    /* The 128px sprite style never draws a mesh (the Blender weapons' does). Switching into or out of
+       this style rebuilds the atlas (item_style_changed). */
+    if (!level_items_hd || world_items_3d == 3) level_item_textures(m, &shelf);
     /* the creatures on this level: anim.txt and their frames, onto the shelves after the items */
     {
         bool want[64] = {0};
@@ -1435,6 +1525,7 @@ bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], i
             int x0 = k * 32, y0 = DOOR_ROW;
             pic_put(m, &img, x0, y0);
             sprite_normal(m, path, x0, y0, img.w, img.h);
+            if (img.w == 32 && img.h == 64) door_upper_boards(m, k, x0, y0, 1);
             m->door_w[k] = (u8)img.w, m->door_h[k] = (u8)img.h;
             /* the door itself: the pictures' top 12-13 rows and a column at a side are see-through (the frame
              * fills them): its opaque box */

@@ -1946,9 +1946,11 @@ static int menu_tab_of(int id)   /* the tab a row is on */
    reads "Not on this card" or "Needs ...", is passed over. own: set by Default alone (the other presets leave it).
    Which rows a tab's presets set, and each one's default, is in settings_list.h (preset). */
 typedef struct { int id; const char *want; } PresetRow;
-static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_BOUNCE, "Off"}, {MO_SHADOWS, "Off"}, {MO_TEXSHADOW, "Off"}, {MO_GXWET, "0.00"}, {MO_GXCONTACT, "0.00"}, {MO_GXSOFT, "Off"}, {MO_GXMIRROR, "Off"} };
+static const PresetRow PR_G_FAST[] = { {MO_DLSSMODE, "Performance*"}, {MO_TEXSHADOW, "Off"}, {MO_GXWET, "0.00"}, {MO_GXSOFT, "Off"} };
 static const PresetRow PR_G_BALANCED[] = { {MO_DLSSMODE, "Quality*"}, {MO_TEXRES, "Upscaled 256"} };
-static const PresetRow PR_G_BEST[] = { {MO_RR, "On"}, {MO_TEXRES, "Upscaled 512"}, {MO_TEXSHADOW, "Depth 8"} };
+static const PresetRow PR_G_BEST[] = { {MO_TEXRES, "Upscaled 512"}, {MO_TEXSHADOW, "Depth 8"} };
+static const PresetRow PR_R_FAST[] = { {MO_BOUNCE, "Off"}, {MO_GXPATHS, "Off"}, {MO_SHADOWS, "Off"}, {MO_GXCONTACT, "0.00"}, {MO_GXMIRROR, "Off"}, {MO_TRLAVA, "Off"}, {MO_TRSMOKE, "Off"} };
+static const PresetRow PR_R_BEST[] = { {MO_GXPATHS, "8 bounces"} };
 static const PresetRow PR_E_OFF[] = { {MO_PARTICLES, "Off"}, {MO_DECALS, "Off"}, {MO_WATER, "Off"}, {MO_FOG, "Off"}, {MO_CAMPSMOKE, "Off"}, {MO_WATERMIST, "Off"}, {MO_GLOWSTONES, "Off"}, {MO_MOONLIGHT, "Off"}, {MO_ELEMLIGHT, "Off"}, {MO_GXGLOW, "0.00"}, {MO_GXSHIMMER, "0.00"} };
 static const PresetRow PR_E_ON[] = { {MO_PARTICLES, "On"}, {MO_DECALS, "On"}, {MO_WATER, "On"} };
 static const PresetRow PR_S_ORIGINAL[] = { {MO_FXAUDIO, "Off"} };
@@ -1965,6 +1967,7 @@ static const struct { const char *tab, *name; const PresetRow *rows; int n; } TA
     {"Display", "Default", NULL, 0},
     {"Graphics", "Default", NULL, 0}, {"Graphics", "Fastest", PR(PR_G_FAST)}, {"Graphics", "Balanced", PR(PR_G_BALANCED)},
     {"Graphics", "Best picture", PR(PR_G_BEST)},
+    {"Raytracing", "Default", NULL, 0}, {"Raytracing", "Fastest", PR(PR_R_FAST)}, {"Raytracing", "Best picture", PR(PR_R_BEST)},
     {"Effects", "Default", NULL, 0}, {"Effects", "All off", PR(PR_E_OFF)}, {"Effects", "All on", PR(PR_E_ON)},
     {"Sound", "Default", NULL, 0}, {"Sound", "Original", PR(PR_S_ORIGINAL)}, {"Sound", "Positional", PR(PR_S_POSITIONAL)},
     {"Sound", "Full", PR(PR_S_FULL)},

@@ -15,7 +15,7 @@ import gamerun, menuguide
 SUMS = os.path.join(HERE, 'tests', 'level_sums.txt')
 SHIPPED = os.path.join(HERE, 'tools', 'public', 'settings.txt')
 LEVELS = (((1, 32, 5), (2, 32, 32), (3, 9, 33)), ((4, 32, 32), (5, 32, 12), (6, 32, 32)), ((7, 32, 32), (8, 37, 20)))   # level, tile
-TABS = ('Graphics', 'Game,Display,Effects,Controls', 'Sound;', 'Footsteps,Sound tuning')   # (Sound; : the tab Sound alone)
+TABS = ('Graphics', 'Raytracing', 'Game,Display,Effects,Controls', 'Sound;', 'Footsteps,Sound tuning')   # (Sound; : the tab Sound alone)
 ONE_VALUE = ('Resolution',)   # (a new resolution waits for Apply)
 
 

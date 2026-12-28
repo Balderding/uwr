@@ -33,5 +33,8 @@ cbuffer C : register(b0) {
     float4 heat[16];    // what is hot (fires, lava), nearest first: position, w its radius (tiles)
     float4 gfx3;        // 2026-12-24: x how far a texel is averaged over the pixel it fills (0 not), y 1: creatures, objects and
                         // fires in the reflections, z 1: the pictures' shadows face the light, w 1: fine noise against bands
+    float4 traced;      // 2026-12-28: x the Raytracing tab's switches, a bit each (below), yzw the eye the frame before
 };
+static const uint T_PICK = 1, T_LAVA = 2, T_SMOKE = 4, T_PROBES = 8, T_MOTION = 16;   // (render.h TRACED_, the same)
+bool traced_on(uint bit) { return ((uint)traced.x & bit) != 0; }
 static const float NEAR_Z = 0.02, FAR_Z = 200.0;

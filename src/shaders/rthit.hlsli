@@ -27,6 +27,7 @@ float reach_window_seen(float3 p) {
         if (k == NO_LIGHT) break;
         if (k == NO_LIGHT - 1) continue;
         if (k == 0 && lights[0].col.w > 1.5 && rtlim.w < 0) { r = 1; continue; }
+        if (length(p.xz - (k == 0 && lights[0].col.w > 1.5 ? lights[0].col.xz : lights[k].pr.xz)) >= LIGHT_CUT) continue;
         if (k == 0 && lights[0].col.w > 1.5) {
             float R = SHADES[(uint)(lights[0].col.w - 2) & 7].w * LIGHT_REACH;   // its level's reach (the original's), as it lights
             if (hdrout.w > 0.5) r = max(r, fade_window(length(p.xz - lights[0].col.xz) * 3.0 * LIGHT_REACH / R));
@@ -34,12 +35,36 @@ float reach_window_seen(float3 p) {
             continue;
         }
         float d = length(lights[k].pr.xyz - p) / max(lights[k].pr.w, 1e-3);
-        const bool fade = hdrout.w > 0.5;   // (the user's fade, common.hlsli light_fade: over at 4/3 of the range)
+        const bool fade = hdrout.w > 0.5;   // (the user's fade, falloff.hlsli: over at 4/3 of the range)
         if ((fade ? d * LIGHT_REACH >= FADE_END : d >= 1) || r >= 1) continue;
         float w = fade ? fade_window(d * 3.0 * LIGHT_REACH) : 1 - smoothstep(0.6, 1.0, d);
         if (w > r && lit_by(p, lights[k].pr.xyz)) r = w;
     }
     return r;
+}
+
+// one of the placed lights that reach hp, standing for all of them, through one shadow ray. T_PICK: picked as often as it
+// gives light there, so that the strong ones carry the picture (less grain); else each as often as another
+float3 one_placed(float3 hp, float3 hl, float3 n, inout uint seed) {
+    float3 Ld, src, best = 0, from = 0;
+    float d, all = 0, w = 0;
+    uint count = 0;
+    [branch] if (traced_on(T_PICK)) {
+        [loop] for (uint m = 1; m <= 8; m++) {
+            uint k = light_at(hl, m);
+            if (k == NO_LIGHT) break;
+            float3 e = light_term(k, hp, n, n, Ld, d, seed, src);
+            float g = lum(e);
+            if (g < 1e-5) continue;
+            all += g;
+            if (rnd(seed) * all < g) best = e, from = src, w = g;
+        }
+        return w > 0 && lit_by(hl, from) ? best * (all / w) : 0;
+    }
+    [loop] for (uint c = 1; c <= 8; c++) { if (light_at(hl, c) == NO_LIGHT) break; count++; }
+    if (count == 0) return 0;
+    best = light_term(light_at(hl, 1 + min(count - 1, (uint)(rnd(seed) * count))), hp, n, n, Ld, d, seed, src);
+    return lum(best) > 1e-5 && lit_by(hl, src) ? best * count : 0;
 }
 
 // the light reaching the surface at hp (facing n): the lights through shadow rays, and what has bounced there already
@@ -54,17 +79,7 @@ float3 light_in(float3 hp, float3 n, StructuredBuffer<float4> pr, float bounce, 
             float3 e = light_term(0, hp, n, n, Ld, d, seed, src);
             if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e;
         }
-        uint count = 0;
-        [loop] for (uint m = 1; m <= 8; m++) {
-            if (light_at(hl, m) == NO_LIGHT) break;
-            count++;
-        }
-        if (count > 0) {
-            uint k = light_at(hl, 1 + min(count - 1, (uint)(rnd(seed) * count)));
-            float3 src;
-            float3 e = light_term(k, hp, n, n, Ld, d, seed, src);
-            if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e * count;
-        }
+        inc += one_placed(hp, hl, n, seed);
     } else {
         [loop] for (uint m = 0; m <= 8; m++) {
             uint k = light_at(hl, m);
@@ -133,13 +148,7 @@ float3 path_light(float3 P, float3 dir, StructuredBuffer<float4> pr, float bounc
             float3 e = light_term(0, hp, n0, n0, Ld, d, seed, src);
             if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e;
         }
-        uint count = 0;
-        [loop] for (uint m = 1; m <= 8; m++) { if (light_at(hl, m) == NO_LIGHT) break; count++; }
-        if (count > 0) {
-            uint k = light_at(hl, 1 + min(count - 1, (uint)(rnd(seed) * count)));
-            float3 e = light_term(k, hp, n0, n0, Ld, d, seed, src);
-            if (lum(e) > 1e-5 && lit_by(hl, src)) inc += e * count;
-        }
+        inc += one_placed(hp, hl, n0, seed);
         if (v0.col.a > 1.25 && v0.col.a < 1.35) inc += 2.0;   // lava: its own light
         if (b == n - 1) inc += bounce_at(pr, hp + n0 * 0.05, n0) * bounce * reach_window_seen(hl);
         sum += thr * min(inc, 8.0);   // (a cap: a lone bright path is a speck the cleaner smears)

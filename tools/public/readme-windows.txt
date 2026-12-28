@@ -41,8 +41,14 @@ keybindings.txt, and every one of them can be changed in the Esc menu's Keys tab
 
 New in this preview
 -------------------
+- The original art is back as the way the game comes: every creature, item, door and wall picture is your own copy's,
+  with relief (normal maps), joint shadows and drop shadows made from it on the first start. The redrawn pictures of
+  the last previews are no longer in the package.
+- Raytracing: a new tab in the Esc menu, with the ray tracing rows together and five new switches.
+- Lights: every light now has the same even falloff, and ends at six tiles as in the original.
+- Path tracing is on, with 2 bounces. It is the slowest effect: on a slower graphics card turn it Off (Raytracing tab).
+New in the preview of 2026-12-24:
 Each has its own row in the Esc menu, and all are on:
-- Door art and Wall art (Sprites): redrawn doors, buttons, levers, pull rings, writings and gravestones.
 - Things in reflections (Graphics): creatures, objects, doors and fires show in water and wet stone.
 - Steady shadows (Graphics): the shadow of a creature or object no longer changes as you walk round it.
 - Texture smoothing and Smooth gradients (Graphics): slightly calmer stone, and fewer rings where light fades to black.
@@ -60,10 +66,6 @@ Six new graphics effects, each with its own row in the Esc menu:
 - Path tracing (Graphics): every pixel's light followed through 2, 4 or 8 bounces. Off unless you turn it on; the
   slowest. Needs ray tracing and DLSS Ray Reconstruction.
 The first five are on. On a slower graphics card, choose the Graphics tab's preset Fastest, and Raised stone Off.
-New in the first preview of 2026-12-23:
-- New item pictures: 113 items (weapons, armour, food, keys, plants and more) are redrawn at up to 128 x 128, on the
-  floor and in your pack. They are on as this package comes. If you keep the uwr\settings.txt you already have,
-  turn them on in the Esc menu: Sprites tab, Item style, 128px sprites. Sprites there gives the 1992 pictures.
 New in the preview of 2026-12-22:
 - Your settings file is safe: a settings.txt that could not be read for a moment was written again with one line
   in it, and every other choice was lost. It is now left alone, and a crash while saving keeps the old file.
@@ -110,8 +112,8 @@ Also new: the tools in the source no longer name folders of one machine (for any
 
 The Esc menu
 ------------
-The menu has a tab for each group of options: Game, Display, Graphics, Effects, Fog and smoke, Sound, Sound tuning,
-Controls, Keys and AI (Tab or Page Down: the next tab; Shift+Tab or Page Up: the one before). Each tab has a Preset row
+The menu has a tab for each group of options: Game, Display, Graphics, Raytracing, Effects, Fog and smoke, Sound,
+Footsteps, Sound tuning, Controls, Keys, AI and Enhancements (Tab or Page Down: the next tab; Shift+Tab or Page Up: the one before). Each tab has a Preset row
 and a Default settings row; change any row and the preset reads Custom. The line at the foot of the menu says
 what the row under the pointer does. Every row is explained in esc-menu.md.
 The Display row is the one switch between everything of ours and the 1992 game as it was.

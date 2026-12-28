@@ -36,33 +36,10 @@ static void glow_start(void)
                                       .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &im}};
         vkUpdateDescriptorSets(V.dev, i ? 2 : 1, w, 0, NULL);   /* (set 0's picture: each frame's, glow_draw) */
     }
-    VkShaderModule vs = shader(PRESENT_VS_SPV, sizeof PRESENT_VS_SPV);
-    VkShaderModule fs[2] = {shader(BLOOM_DOWN_SPV, sizeof BLOOM_DOWN_SPV), shader(BLOOM_BLUR_SPV, sizeof BLOOM_BLUR_SPV)};
-    bool ok = vs && fs[0] && fs[1];
-    for (int i = 0; i < 2 && ok; i++) {
-        VkPipelineShaderStageCreateInfo st[2] = {{VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_VERTEX_BIT, .module = vs, .pName = "vs"},
-                                                 {VK_STRUCTURE_TYPE_PIPELINE_SHADER_STAGE_CREATE_INFO, .stage = VK_SHADER_STAGE_FRAGMENT_BIT, .module = fs[i], .pName = i ? "ps_blur" : "ps_down"}};
-        VkPipelineVertexInputStateCreateInfo vi = {VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_STATE_CREATE_INFO};
-        VkPipelineInputAssemblyStateCreateInfo ia = {VK_STRUCTURE_TYPE_PIPELINE_INPUT_ASSEMBLY_STATE_CREATE_INFO, .topology = VK_PRIMITIVE_TOPOLOGY_TRIANGLE_LIST};
-        VkPipelineViewportStateCreateInfo vp = {VK_STRUCTURE_TYPE_PIPELINE_VIEWPORT_STATE_CREATE_INFO, .viewportCount = 1, .scissorCount = 1};
-        VkPipelineRasterizationStateCreateInfo rs = {VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_STATE_CREATE_INFO, .polygonMode = VK_POLYGON_MODE_FILL,
-                                                     .cullMode = VK_CULL_MODE_NONE, .frontFace = VK_FRONT_FACE_CLOCKWISE, .lineWidth = 1};
-        VkPipelineMultisampleStateCreateInfo ms = {VK_STRUCTURE_TYPE_PIPELINE_MULTISAMPLE_STATE_CREATE_INFO, .rasterizationSamples = VK_SAMPLE_COUNT_1_BIT};
-        VkPipelineColorBlendAttachmentState ba = {.colorWriteMask = 0xF};
-        VkPipelineColorBlendStateCreateInfo cbs = {VK_STRUCTURE_TYPE_PIPELINE_COLOR_BLEND_STATE_CREATE_INFO, .attachmentCount = 1, .pAttachments = &ba};
-        VkDynamicState dyn[2] = {VK_DYNAMIC_STATE_VIEWPORT, VK_DYNAMIC_STATE_SCISSOR};
-        VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dyn};
-        VkFormat fmt = VK_FORMAT_R16G16B16A16_SFLOAT;
-        VkPipelineRenderingCreateInfo ri = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = 1, .pColorAttachmentFormats = &fmt};
-        VkGraphicsPipelineCreateInfo gi = {VK_STRUCTURE_TYPE_GRAPHICS_PIPELINE_CREATE_INFO, .pNext = &ri, .stageCount = 2, .pStages = st,
-                                           .pVertexInputState = &vi, .pInputAssemblyState = &ia, .pViewportState = &vp, .pRasterizationState = &rs,
-                                           .pMultisampleState = &ms, .pColorBlendState = &cbs, .pDynamicState = &ds, .layout = V.pl};
-        ok = vkCreateGraphicsPipelines(V.dev, VK_NULL_HANDLE, 1, &gi, NULL, &GW.pipe[i]) == VK_SUCCESS;
-    }
-    if (vs) vkDestroyShaderModule(V.dev, vs, NULL);
-    for (int i = 0; i < 2; i++) if (fs[i]) vkDestroyShaderModule(V.dev, fs[i], NULL);
-    GW.ok = ok;
-    if (!ok) logf_("render: the glow's passes failed (no glow)\n");
+    GW.pipe[0] = pass_pipe(BLOOM_DOWN_SPV, sizeof BLOOM_DOWN_SPV, "ps_down", VK_FORMAT_R16G16B16A16_SFLOAT, V.pl);
+    GW.pipe[1] = pass_pipe(BLOOM_BLUR_SPV, sizeof BLOOM_BLUR_SPV, "ps_blur", VK_FORMAT_R16G16B16A16_SFLOAT, V.pl);
+    GW.ok = GW.pipe[0] && GW.pipe[1];
+    if (!GW.ok) logf_("render: the glow's passes failed (no glow)\n");
 }
 /* src: the picture the present pass will show */
 static void glow_draw(const Img *src)
@@ -72,23 +49,7 @@ static void glow_draw(const Img *src)
                               .descriptorType = VK_DESCRIPTOR_TYPE_SAMPLED_IMAGE, .pImageInfo = &im};
     vkUpdateDescriptorSets(V.dev, 1, &w, 0, NULL);
     VkExtent2D e = {(uint32_t)(V.cfg.w + 7) / 8, (uint32_t)(V.cfg.h + 7) / 8};
-    for (int i = 0; i < 2; i++) {
-        barrier(GW.img[i].img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
-        VkRenderingAttachmentInfo ca = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = GW.img[i].view,
-                                        .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_DONT_CARE,
-                                        .storeOp = VK_ATTACHMENT_STORE_OP_STORE};
-        VkRenderingInfo ri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, e}, .layerCount = 1, .colorAttachmentCount = 1, .pColorAttachments = &ca};
-        VkViewport vp = {0, 0, (float)e.width, (float)e.height, 0, 1};
-        VkRect2D sc = {{0, 0}, e};
-        vkCmdBeginRendering(V.cmd, &ri);
-        vkCmdSetViewport(V.cmd, 0, 1, &vp);
-        vkCmdSetScissor(V.cmd, 0, 1, &sc);
-        vkCmdBindPipeline(V.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, GW.pipe[i]);
-        vkCmdBindDescriptorSets(V.cmd, VK_PIPELINE_BIND_POINT_GRAPHICS, V.pl, 0, 1, &GW.set[i], 0, NULL);
-        vkCmdDraw(V.cmd, 3, 1, 0, 0);
-        vkCmdEndRendering(V.cmd);
-        barrier(GW.img[i].img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
-    }
+    for (int i = 0; i < 2; i++) pass_draw(&GW.img[i], e, GW.pipe[i], V.pl, GW.set[i]);
 }
 static void glow_stop(void)
 {

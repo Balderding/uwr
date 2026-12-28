@@ -155,7 +155,9 @@ Everything goes through `uwr.py` at the repository's root (Python 3.12 or newer)
   compiles the shaders. It checks the shader struct layouts first.
 - **A game folder:** `uwr.py try` copies the installed game (`UWR_GAME` in `uwr.local`) to `work\game-NAME` with that build's
   programs; `uwr.py install` puts them in the installed game and keeps what they replace in `build\backup`.
-- **The release's zips:** `tools\release.py`, run by `uwr.py release`.
+- **The art:** `art\KIND\NNN.png`, listed in `art\list.txt`: `tools\art.py`, run by `uwr.py art`.
+- **A release:** `tools\publish.py`, run by `uwr.py release DATE`: builds, checks, packs (`tools\release.py`), starts both; `--online` publishes.
+- **Nothing of the original game goes on GitHub (the rule, 2026-12-25):** `tools\originals.py` looks at every push (the pre-push hook, `--hook REPO`), every snapshot and every zip. Never `git push --no-verify`.
 - **Log:** `uwr.log` is in `<home>\logs\` (home is the game's user folder, `dist\uwr\uwr\home` in the release folder).
   It is rotated to `uwr.1.log` once past 5 MB. Not written for off-screen runs (`UWPORT_OFFSCREEN`) or when the
   program's output is already a file or pipe.

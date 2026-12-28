@@ -114,7 +114,9 @@ void lights_tiles(const Level *lv, const Light *l, int n, u32 *out) {
             }
             for (int i = 0; i < n; i++) {
                 float dx = l[i].pos[0] - (x + 0.5f), dz = l[i].pos[2] - (z + 0.5f);
-                float d2 = dx * dx + dz * dz, reach = l[i].range * 1.3334f + 0.75f;   /* (the lights' fade ends at 4/3 of the range: common.hlsli light_fade) */
+                float d2 = dx * dx + dz * dz, reach = l[i].range * 1.3334f;   /* (the lights' fade ends at 4/3 of the range: falloff.hlsli) */
+                if (l[i].kind != LIGHT_ORB) reach = MIN(reach, LIGHT_CUT);   /* (the moving orb: its range is widened to its whole run) */
+                reach += 0.75f;
                 if (d2 > reach * reach) continue;
                 bool seen = false;
                 float score;

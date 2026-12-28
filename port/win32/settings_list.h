@@ -109,20 +109,6 @@ SL_VIEWOWN(MO_DLSS, PRESET_ALL, "On", "DLSS Super Resolution", "NVIDIA DLSS make
 SL_VIEWOWN(MO_DLSSMODE, PRESET_ALL, "DLAA", "DLSS mode", "The size drawn before DLSS enlarges it. DLAA: full size, the best picture. The others: smaller and faster.")
 SL_VIEW(MO_OVERLAP, "frame_overlap", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, render_overlap(), render_set_overlap(v != 0), (void)0, 1,
         "Frame overlap", "On: while the graphics card draws one picture the game already prepares the next, so every screen runs faster. Off: the game waits for each picture to be finished before it starts the next, as before. Default On.")
-SL_VIEWOWN(MO_RT, PRESET_ALL, "On", "Ray tracing", "On: light and shadows are worked out by tracing rays of light, on graphics cards that can do it.")
-SL_VIEWOWN(MO_RR, PRESET_ALL, "On", "DLSS Ray Reconstruction", "NVIDIA's cleaner for the grain in ray-traced light; it also enlarges the picture. Needs DLSS and Ray tracing.")
-SL_VIEW(MO_BOUNCE, "bounce", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, S.bounce > 0, S.bounce = v > 0 ? 1.0f : 0, (void)0, 1,
-        "Bounced light", "On: light bounces off walls and floors into the shadows, so they are less dark. Off: no bounced light.")
-SL_VIEW(MO_GXPATHS, "gfx_paths", SK_CHOICE, 0, 0, 0, 0, "", 1, "Off|2 bounces|4 bounces|8 bounces", "0|2|4|8", PRESET_ALL, GX.paths, GX.paths = v, (void)0, 1,
-        "Path tracing", "Every pixel's light is followed through 2, 4 or 8 bounces, each lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. Needs Ray tracing and DLSS Ray Reconstruction. Default Off.")
-SL_VIEW(MO_RBOUNCES, "rt_bounces", SK_CHOICE, 0, 0, 0, 1, "", 1, "As many as build up|1|2|3|4", "0|1|2|3|4", PRESET_DEFAULT, S.bounces, S.bounces = v, (void)0, 1,
-        "Light bounces", "How many times bounced light bounces again: 1 to 4, or As many as build up (the light probes feed back). Default 1.")
-SL_VIEW(MO_RRAYLEN, "rt_ray_length", SK_NUM, 2, 32, 1, 8, "%.2f tiles", 1, "", "", PRESET_DEFAULT, S.ray_length, S.ray_length = v, (void)0, 1,
-        "Bounce ray reach", "How far a bounced light ray goes: 2 to 32 tiles. Longer finds more light, a little slower. Default 8.")
-SL_VIEW(MO_SHADOWS, "object_shadows", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, render_object_shadows(), render_set_object_shadows(v != 0), (void)0, 1,
-        "Object shadows (.)", "On: objects and creatures cast shadows (needs Ray tracing). The . key switches it too.")
-SL_VIEW(MO_GXSTEADY, "gfx_steady_shadows", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, GX.steady, GX.steady = v != 0, (void)0, 1,
-        "Steady shadows", "On: creatures and objects cast their shadow as if they faced the light, so it stays full and still while you walk round them. Off: a shadow turns with you. Needs Ray tracing and Object shadows. Default On.")
 SL_VIEW(MO_TEXRES, "texture_res", SK_CHOICE, 0, 0, 0, 0, "", 1, "Original|Upscaled 256|Upscaled 512", "0|256|512", PRESET_ALL, tex_res, tex_res = v, hires_apply(), 1,
         "Textures", "The pictures on walls and floors: Original, or sharper copies enlarged to 256 or 512 pixels in the same colours.")
 SL_VIEW(MO_GXSOFT, "gfx_texture_smooth", SK_NUM, 0, 2, 0.25f, 1, "%.2f", 1, "0=Off", "", PRESET_ALL, GX.texsoft, GX.texsoft = v, (void)0, 1,
@@ -141,10 +127,6 @@ SL_VIEW(MO_GXRAISED, "gfx_raised", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1"
         "Raised stone", "On: the stones of walls and floors stand out as real shapes. Off: flat walls and floors, as the original's, with only the light picking out the bumps. The level is built again. Default On.")
 SL_VIEW(MO_GXWET, "gfx_wet", SK_NUM, 0, 1, 0.1f, 0.5f, "%.2f", 1, "", "", PRESET_ALL, GX.wet, GX.wet = v, (void)0, 1,
         "Wet stone and metal", "Stone near water is wet, and metal things on the ground shine: both mirror the light round them. Away from water stone is dry, with a faint polish (the reflections need Ray tracing): 0.00 (none) to 1.00. Default 0.50.")
-SL_VIEW(MO_GXMIRROR, "gfx_mirror_things", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, GX.mirror, GX.mirror = v != 0, (void)0, 1,
-        "Things in reflections", "On: creatures, objects, doors and fires are seen in water, wet stone and shining metal. Off: only the bare walls are. Needs Ray tracing and Object shadows. Default On.")
-SL_VIEW(MO_GXCONTACT, "gfx_contact", SK_NUM, 0, 1, 0.1f, 0.6f, "%.2f", 1, "", "", PRESET_ALL, GX.contact, GX.contact = v, (void)0, 1,
-        "Contact shadows", "The floor and walls darken where an object or a creature stands close to them: 0.00 (none) to 1.00. Needs Ray tracing and Object shadows. Default 0.60.")
 SL_VIEW(MO_RSHEEN, "sheen", SK_NUM, 0, 1, 0.05f, 0, "%.2f", 1, "", "", PRESET_DEFAULT, S.sheen, S.sheen = v, (void)0, 1,
         "Stone sheen", "A shine on the stone walls and floors: 0.00 (none, the default) to 1.00.")
 SL_VIEW(MO_TEXAO, "texture_ao_strength", SK_NUM, 0, 2, 0.25f, 1, "%d%%", 100, "0=Off", "", PRESET_ALL, S.texture_ao, S.texture_ao = v, (void)0, 1,
@@ -176,22 +158,56 @@ SL_VIEWOWN(MO_HDR, PRESET_ALL, "On", "HDR output", "On an HDR monitor (HDR on in
 SL_VIEWOWN(MO_HDRPEAK, PRESET_NO, "", "HDR peak brightness", "The brightest that HDR highlights go: The monitor's (what it reports), or 400 to 4000 nits in steps of 100.")
 SL_VIEWOWN(MO_HDRPAPER, PRESET_NO, "", "HDR paper white", "How bright plain white and the interface are in HDR: 80 to 500 nits, in steps of 10. Default 200.")
 
+SL_TAB("Raytracing")
+SL_VIEWOWN(MO_RT, PRESET_ALL, "On", "Ray tracing", "On: light and shadows are worked out by tracing rays of light, on graphics cards that can do it.")
+SL_VIEWOWN(MO_RR, PRESET_ALL, "On", "DLSS Ray Reconstruction", "NVIDIA's cleaner for the grain in ray-traced light; it also enlarges the picture. Needs DLSS and Ray tracing.")
+SL_VIEW(MO_BOUNCE, "bounce", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, S.bounce > 0, S.bounce = v > 0 ? 1.0f : 0, (void)0, 1,
+        "Bounced light", "On: light bounces off walls and floors into the shadows, so they are less dark. Off: no bounced light.")
+SL_VIEW(MO_GXPATHS, "gfx_paths", SK_CHOICE, 0, 0, 0, 2, "", 1, "Off|2 bounces|4 bounces|8 bounces", "0|2|4|8", PRESET_ALL, GX.paths, GX.paths = v, (void)0, 1,
+        "Path tracing", "Every pixel's light is followed through 2, 4 or 8 bounces, each lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. Needs Ray tracing and DLSS Ray Reconstruction. Default 2 bounces.")
+SL_VIEW(MO_RBOUNCES, "rt_bounces", SK_CHOICE, 0, 0, 0, 2, "", 1, "As many as build up|1|2|3|4", "0|1|2|3|4", PRESET_DEFAULT, S.bounces, S.bounces = v, (void)0, 1,
+        "Light bounces", "How many times bounced light bounces again: 1 to 4, or As many as build up (the light probes feed back). Default 2.")
+SL_VIEW(MO_RRAYLEN, "rt_ray_length", SK_NUM, 2, 32, 1, 8, "%.2f tiles", 1, "", "", PRESET_DEFAULT, S.ray_length, S.ray_length = v, (void)0, 1,
+        "Bounce ray reach", "How far a bounced light ray goes: 2 to 32 tiles. Longer finds more light, a little slower. Default 8.")
+SL_VIEW(MO_SHADOWS, "object_shadows", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, render_object_shadows(), render_set_object_shadows(v != 0), (void)0, 1,
+        "Object shadows (.)", "On: objects and creatures cast shadows (needs Ray tracing). The . key switches it too.")
+SL_VIEW(MO_GXSTEADY, "gfx_steady_shadows", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, GX.steady, GX.steady = v != 0, (void)0, 1,
+        "Steady shadows", "On: creatures and objects cast their shadow as if they faced the light, so it stays full and still while you walk round them. Off: a shadow turns with you. Needs Ray tracing and Object shadows. Default On.")
+SL_VIEW(MO_GXCONTACT, "gfx_contact", SK_NUM, 0, 1, 0.1f, 0.6f, "%.2f", 1, "", "", PRESET_ALL, GX.contact, GX.contact = v, (void)0, 1,
+        "Contact shadows", "The floor and walls darken where an object or a creature stands close to them: 0.00 (none) to 1.00. Needs Ray tracing and Object shadows. Default 0.60.")
+SL_VIEW(MO_GXMIRROR, "gfx_mirror_things", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, GX.mirror, GX.mirror = v != 0, (void)0, 1,
+        "Things in reflections", "On: creatures, objects, doors and fires are seen in water, wet stone and shining metal. Off: only the bare walls are. Needs Ray tracing and Object shadows. Default On.")
+SL_VIEW(MO_GXCLEAN, "gfx_clean", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, GX.clean, GX.clean = v != 0, (void)0, 1,
+        "Light cleaning", "On: the grain of traced shadows, bounced light and reflections is smoothed away; textures stay sharp. Off: the grain shows. With Ray Reconstruction on, that does it instead. Needs Ray tracing. Default On.")
+SL_VIEW(MO_TRPICK, "rt_sampling", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, (GX.traced & TRACED_PICK) != 0, GX.traced = v != 0 ? GX.traced | TRACED_PICK : GX.traced & ~(unsigned)TRACED_PICK, cam_reset = true, 1,
+        "Strong lights first", "On: bounced light is looked for at the lights that give most, so there is less grain where several fires burn. Off: every light has the same chance. Needs Ray tracing. Default On.")
+SL_VIEW(MO_TRLAVA, "rt_emission", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, (GX.traced & TRACED_LAVA) != 0, GX.traced = v != 0 ? GX.traced | TRACED_LAVA : GX.traced & ~(unsigned)TRACED_LAVA, cam_reset = true, 1,
+        "Lava light and walls", "On: walls, creatures and objects stand in the way of the light of lava. Off: it shines through them. Needs Ray tracing. Default On.")
+SL_VIEW(MO_TRSMOKE, "rt_volumes", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, (GX.traced & TRACED_SMOKE) != 0, GX.traced = v != 0 ? GX.traced | TRACED_SMOKE : GX.traced & ~(unsigned)TRACED_SMOKE, cam_reset = true, 1,
+        "Light through smoke", "On: light is dimmed by all the fog and smoke on its way. Off: by the nearest three tiles of it. Needs Fog and smoke. Default On.")
+SL_VIEW(MO_TRPROBES, "rt_indirect", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, (GX.traced & TRACED_PROBES) != 0, GX.traced = v != 0 ? GX.traced | TRACED_PROBES : GX.traced & ~(unsigned)TRACED_PROBES, cam_reset = true, 1,
+        "Bounced light and corners", "On: bounced light does not leak round corners, pillars and steps. Off: a little of it does. Needs Ray tracing and Bounced light. Default On.")
+SL_VIEW(MO_TRMOTION, "rt_motion", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_ALL, (GX.traced & TRACED_MOTION) != 0, GX.traced = v != 0 ? GX.traced | TRACED_MOTION : GX.traced & ~(unsigned)TRACED_MOTION, cam_reset = true, 1,
+        "Steady pictures when turning", "On: DLSS is told how creatures and objects turned with you, so their edges smear less while you move. Off: only how they moved. Default On.")
+
 SL_TAB("Sprites")
 SL_VIEWOWN(MO_SPRALL, PRESET_NO, "", "All redrawn pictures", "Every item at once, in turn: all original, all redrawn (New), all made from 3D models (3D, where there is one). Each item also has its own row below.")
-SL_VIEW(MO_ITEMS3D, "world_items_3d", SK_CHOICE, 0, 0, 0, 0, "", 1, "Sprites|128px sprites|3D mesh|Voxels", "0|3|1|2", PRESET_NO, item_style_get(), item_style_set((int)v), item_style_changed(), 1,
-        "Item style", "Sprites uses your sprite settings. 128px sprites upgrades world and pack pictures. 3D mesh and Voxels change world items only. Missing art uses the usual sprite.")
+SL_VIEW(MO_ITEMS3D, "world_items_3d", SK_CHOICE, 0, 0, 0, 0, "", 1, "Sprites|128px sprites|Blender weapons|3D mesh|Voxels", "0|3|4|1|2", PRESET_NO, item_style_get(), item_style_set((int)v), item_style_changed(), 1,
+        "Item style", "Sprites uses your sprite settings. 128px sprites upgrades world and pack pictures. Blender weapons: the same, with weapons on the ground in 3D. 3D mesh and Voxels change world items only. Missing art uses the usual sprite.")
 SL_VIEW(MO_ITEMS3DSIZE, "world_items_3d_size", SK_NUM, 1, 2.5f, 0.1f, 1.7f, "%.1fx", 1, "", "", PRESET_NO, world_items_3d_size, world_items_3d_size = v, (void)0, world_item_mesh_any(),
         "World items 3D size", "How large the 3D items lying on the floor are drawn: 1.0x to 2.5x, in steps of 0.1. Default 1.7x, about as long as the pictures.")
 SL_VIEW(MO_ITEMS3DPHYS, "world_items_3d_phys", SK_SWITCH, 0, 1, 1, 0, "", 1, "Off|On", "0|1", PRESET_NO, world_items_3d_phys, world_items_3d_phys = v != 0, world_items_reset(), world_item_mesh_any(),
         "World items 3D physics", "On (with World items 3D): the 3D items fall, tumble, bounce and settle on the floor, slopes and steps, and a thrown one turns in the air. Only how they look: where the game has them stays the same. Default Off.")
-SL_VIEW(MO_DOLLNEW, "doll_new", SK_SWITCH, 0, 1, 1, 1, "", 1, "Original|New", "0|1", PRESET_NO, uwv_doll_new, uwv_doll_new = v != 0, (void)0, 1,
-        "Doll armour", "The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default New.")
-SL_VIEW(MO_DOLLBODY, "doll_body", SK_SWITCH, 0, 1, 1, 1, "", 1, "Original|New", "0|1", PRESET_NO, uwv_doll_body, uwv_doll_body = v != 0, (void)0, 1,
-        "Doll bodies & faces", "The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default New.")
-SL_VIEW(MO_WALLART, "wall_art", SK_SWITCH, 0, 1, 1, 1, "", 1, "Original|New", "0|1", PRESET_NO, level_wall_art, level_wall_art = v != 0, lv_number = 0, 1,
-        "Wall art", "The buttons, levers, pull rings, writings and gravestones on the walls. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default New.")
-SL_VIEW(MO_DOORART, "door_art", SK_SWITCH, 0, 1, 1, 1, "", 1, "Original|New", "0|1", PRESET_NO, level_door_art, level_door_art = v != 0, lv_number = 0, 1,
-        "Door art", "The doors. New: our redrawn pictures, with much more detail; a door's size, its hinges and how it opens stay the same. Original: the game's own. Default New.")
+SL_VIEW(MO_DOLLNEW, "doll_new", SK_SWITCH, 0, 1, 1, 0, "", 1, "Original|New", "0|1", PRESET_NO, uwv_doll_new, uwv_doll_new = v != 0, (void)0, 1,
+        "Doll armour", "The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default Original.")
+SL_VIEW(MO_DOLLBODY, "doll_body", SK_SWITCH, 0, 1, 1, 0, "", 1, "Original|New", "0|1", PRESET_NO, uwv_doll_body, uwv_doll_body = v != 0, (void)0, 1,
+        "Doll bodies & faces", "The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default Original.")
+SL_VIEW(MO_WALLART, "wall_art", SK_SWITCH, 0, 1, 1, 0, "", 1, "Original|New", "0|1", PRESET_NO, level_wall_art, level_wall_art = v != 0, lv_number = 0, 1,
+        "Wall art", "The buttons, levers, pull rings, writings and gravestones on the walls. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default Original.")
+SL_VIEW(MO_DOORART, "door_art", SK_SWITCH, 0, 1, 1, 0, "", 1, "Original|New", "0|1", PRESET_NO, level_door_art, level_door_art = v != 0, lv_number = 0, 1,
+        "Door art", "The doors. New: our redrawn pictures, with much more detail; a door's size, its hinges and how it opens stay the same. Original: the game's own. Default Original.")
+SL_VIEW(MO_EFFECTART, "effect_art", SK_SWITCH, 0, 1, 1, 0, "", 1, "Original|New", "0|1", PRESET_NO, level_effect_art, level_effect_art = v != 0, lv_number = 0, 1,
+        "Effect art", "Blood, splashes, fountains, explosions and spells. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default Original.")
 SL_VIEW(MO_ITEMSTEX, "world_items_tex", SK_SWITCH, 0, 1, 1, 1, "", 1, "Off|On", "0|1", PRESET_NO, world_items_tex, world_items_tex = v != 0, world_items_reset(), world_item_tex_any(),
         "Textured plate set", "On (with World items 3D): plate armour lying on the floor is drawn as its textured 3D model, looking like the armour on the inventory figure: worn or new as the item is, for your character's sex. Off: the plain 3D models. Default On.")
 SL_VIEW(MO_NEWART, "newart", SK_CHOICE, 0, 0, 0, 0, "", 1, "Off|2x|3x|4x", "0|2|3|4", PRESET_NO, level_newart, level_newart = ui_newart = (int)v, lv_number = 0, 1,

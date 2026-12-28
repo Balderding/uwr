@@ -7,6 +7,10 @@
 #define SPRITE_SCALE (1.0f / 48.0f) /* tiles a picture pixel */
 /* the same for object picture k: one of ours at twice the detail (Mesh.sprite_div 2) has pixels half as large */
 static inline float sprite_unit(const Mesh *m, int k) { return m->sprite_div[k] > 1 ? SPRITE_SCALE / (float)m->sprite_div[k] : SPRITE_SCALE; }
+/* how far below its place object picture k is drawn (tiles): one of ours has up to 5 of the original's pixels clear under
+   it, and hung that far over its shadow (the user). What is drawn of it stands on the
+   floor, half a pixel over it (the user's choice): the floor's stones are raised, and hid a skull's teeth */
+static inline float sprite_sink(const Mesh *m, int k) { return m->sprite_div[k] > 1 ? (float)m->sprite_low[k] * sprite_unit(m, k) - SPRITE_SCALE / 2 : 0; }
 #define MAX_SPRITE_VERTS (6 * 4096)
 
 /* is an object drawn as a picture (an item lying about, not a door, trap, trigger, creature or wall decoration) */
@@ -16,7 +20,7 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
 extern int world_glow_things;   /* 1: a glowing rock and an orb are drawn glowing (uwview.c, the Esc row Glowing stones) */
 /* (2026-12-06) items lying about as 3D meshes: world_items_3d 1 (the Esc row World items 3D, Off by default) draws
    item k from world_items_dir\NNN.obj (data\models3d\objects) in place of its card, where there is one */
-extern int world_items_3d; /* 0 sprite, 1 mesh, 2 baked voxel surface (NNN_vox.obj) */
+extern int world_items_3d; /* 0 sprite, 1 mesh, 2 baked voxel surface (NNN_vox.obj), 3 the Blender weapons (blender/NNN.obj) */
 extern float world_items_3d_size;   /* their size: 1 = a unit a pixel of the 32 x 32 picture; 1.7 by default (MCP's review: as long as the card) */
 extern char world_items_dir[600];
 int world_item_mesh_any(void);   /* 1 when any item (0-0x13F) has a mesh */
@@ -56,6 +60,7 @@ typedef struct {
     float open;
 } Door;
 #define DOOR_WIDTH 0.5f
+#define DOOR_VERTS 864   /* up to 696 for the cut leaf, plus its frame */
 /* the door's quads (colour alpha 5: world quads) into out; returns the vertex count */
 int world_door_quads(const Level *lv, const Mesh *m, const Door *d, Vertex *out, int cap);
 /* the same door through the original's models (models.h: the frame model 1 in the tile's wall texture, the leaf

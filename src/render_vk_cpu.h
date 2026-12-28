@@ -51,6 +51,7 @@ typedef struct {
     float gfx2[4];      /* the heat shimmer, how many heat sources, the time (s) */
     float heat[16][4];  /* what is hot: position, radius (tiles) */
     float gfx3[4];      /* the textures' smoothing, things in reflections, steady shadows, fine noise */
+    float traced[4];    /* the Raytracing tab's switches (TRACED_ bits), the eye the frame before */
 } Constants;
 
 /* a light as the shaders take it (common.hlsli GLight) */
@@ -126,9 +127,12 @@ static float flame_breath(float t, float seed) {
     return b < -1 ? -1 : b > 0.6f ? 0.6f : b;
 }
 static void render_flame(GpuLight *g, const float base[3], float D, float Q, float Tmax, float seed, const float vel[2], float t,
-                         float scale) {
+                         float scale, bool steady) {
     float f = 1.5f / sqrtf(D), L = 0.235f * powf(Q, 0.4f) - 1.02f * D;
     if (L < 2.0f * D) L = 2.0f * D;
+    /* The emission centroid of the unmodulated column (puff_glow over a cycle).
+       Anchor the light to the fuel, before the flame breathes. */
+    const float center = 0.44f * L / TILE_M;
     /* its slow breath (flame_breath): the flame shorter, dimmer and cooler in a sag, the other way in a flare */
     float br = g_breath_depth * (D >= 0.4f ? 1.5f : D < 0.03f ? 0.25f : 1.0f) * flame_breath(t, seed);
     L *= 1.0f + 0.5f * br, Tmax += 150.0f * br, scale *= 1.0f + br;
@@ -171,6 +175,18 @@ static void render_flame(GpuLight *g, const float base[3], float D, float Q, flo
         sum += w;
         for (int c = 0; c < 3; c++) csum[c] += w * g->pcol[j][c];
     }
+    /* The flame and its coloured flux still animate. In Steady shadows mode,
+       the direct, bounce and fog rays share one stable emitter instead of
+       chasing a different rising puff on each sample. Preserve the shader's
+       soft-shadow sampling and the live position of a carried torch. */
+    if (steady && sum > 1e-6f) {
+        for (int j = 0; j < NPUFF; j++) {
+            for (int c = 0; c < 3; c++) {
+                g->puff[j][c] = base[c] + (c == 1 ? center : 0);
+                g->pcol[j][c] = csum[c] / sum;
+            }
+        }
+    }
     g->info[0] = NPUFF, g->info[1] = sum;
     for (int c = 0; c < 3; c++) g->col[c] = csum[c];   /* (the sum, for anything that takes the light as a point) */
 }
@@ -196,6 +212,7 @@ static void gfx_constants(Constants *c, const Look *look, float secs) {
     c->gfx2[0] = look->shimmer, c->gfx2[1] = (float)g_heat_n, c->gfx2[2] = fmodf(secs, 628.3185f), c->gfx2[3] = level_relief ? 1.0f : 0.0f;
     memcpy(c->heat, g_heat, sizeof c->heat);
     c->gfx3[0] = look->texsoft, c->gfx3[1] = look->mirror ? 1.0f : 0.0f, c->gfx3[2] = look->steady ? 1.0f : 0.0f, c->gfx3[3] = look->dither ? 1.0f : 0.0f;
+    c->traced[0] = (float)look->traced;
 }
 
 /* world: x east, y up, z north. view: right, up, forward rows; depth = distance along forward.

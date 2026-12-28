@@ -62,10 +62,12 @@ typedef struct {
     u8 *saoatlas;     /* ATLAS_SIZE x atlas_h R8: the pictures' occlusion maps (NAME_o.png), the same places (1: none) */
     u8 grid[64 * 64 * 4]; /* per tile, for the shadow rays: type, floor height (steps), the floor's terrain (0, 1 water, 2 lava), how damp the water near it makes it (0..255) */
     int normal_maps;  /* how many were read */
+    u8 animo_div[64]; u16 animo_x[64], animo_y[64];   /* div 2-8: redrawn at that many times the detail (data\newsprites\animo), its place; 0: the original's, in its cell */
     u8 animo_w[64], animo_h[64];  /* ANIMO.GR's frames' sizes (0 = none), at cell ANIMO_CELL + frame */
     u16 sprite_w[512], sprite_h[512];/* the object pictures' sizes (0 = none); picture k is at (sprite_x, sprite_y) */
     u8 sprite_div[512];              /* 2: picture k is one of ours at twice the detail (data\newsprites\objects, over 16 a
                                       * side): drawn at half a pixel's size, so it stands in the original's place */
+    u8 sprite_low[512];              /* one of ours: the clear rows under what is drawn of it (its own pixels); 0: the original's */
     u16 sprite_x[512], sprite_y[512];/* (2026-12-06) picture k's place in the atlas: its 32 x 32 cell as above, or for one
                                       * wider or taller than 32 a place on the shelves */
     u8 door_w[16], door_h[16];       /* the door pictures (DOORS.GR): picture k at (k * 32, DOOR_ROW) */
@@ -134,6 +136,7 @@ extern u8 level_new_sprite[512];
  * original both ways (else the original's). Over every other picture of ours. Presentation only. */
 extern int level_newart;
 extern int level_door_art; /* 1: the doors redrawn (data\newsprites\doors) */
+extern int level_effect_art; /* 1: the effects (blood, splashes, explosions, spells) redrawn (data\newsprites\animo) */
 extern int level_wall_art; /* 1: the switches, writings and gravestones redrawn (data\newsprites\flat_objects, wall_objects) */
 extern int level_items_hd; /* prefer 128px object art without changing creature scale */
 bool level_mesh(const Level *lv, const char *data_dir, const float (*orbs)[6], int norbs, Mesh *m);

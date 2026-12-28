@@ -2,7 +2,7 @@
 makes both). The player copies everything in it into their own game folder, beside UW.EXE.
 
 Only files named here go in: our programs, the libraries they use with their licences, our texts, the recorded footsteps, the measured
-heads and the pictures approved in tools/public/item-pictures.md5 and wall-pictures.md5 (doors, switches, writings, gravestones). Nothing of the game's own, no ROMs, nobody's saves or settings.
+heads and the pictures that art/list.txt calls public. Nothing of the game's own, no ROMs, nobody's saves or settings.
 It stops when something is missing, when a notice for others' work is missing, when anything looks like a game file, a ROM, a model or
 a picture that is not on the list, and when the zip is there already.
 
@@ -12,7 +12,7 @@ the SDKs in UWR_TOOLS; UWR_AREA names the Windows build; UWR_RELEASE_OUT: anothe
 import hashlib, os, re, subprocess, sys, zipfile
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from uwr_paths import ROOT, TOOLS, setting
-import keylist
+import art, keylist
 
 if len(sys.argv) != 4 or sys.argv[1] not in ('windows', 'linux'): sys.exit(__doc__)
 SYSTEM, DATE, PUBLIC = sys.argv[1:]
@@ -93,14 +93,16 @@ text('VERSION.txt', 'uwr, %s (%s)\nBuilt from uwr %s (public repository snapshot
      % (NAME, SYSTEM.capitalize(), rev(ROOT), PUBLIC, rev(os.path.join(ROOT, 'underworld-exhumed'))))
 # others' work, never without its section in the notices
 notices = files['THIRD-PARTY-NOTICES.md'].decode('utf-8')
-for title in ('## The redrawn item pictures', '## The redrawn doors and wall pictures', '## The recorded footsteps', '## The SADIE II heads'):
+L = art.listed()
+public = [n for n in L if L[n][0] == 'public']   # (none since 2026-12-28: they follow the original's art, so the download has none)
+for title in ('## The recorded footsteps', '## The SADIE II heads') + (('## The redrawn pictures',) if public else ()):
     if title not in notices: stop('THIRD-PARTY-NOTICES-package.md has no section "%s"' % title)
-pictures = {}   # name in the zip: the approved picture's md5
-for name, folder in (('item-pictures.md5', 'uwr/newart/8x/objects/'), ('wall-pictures.md5', 'uwr/newsprites/')):
-    pictures.update((folder + f, md5) for md5, f in (l.split() for l in read(PUB, name).splitlines() if l.strip()))
-for rel, md5 in pictures.items():
-    put(rel, GAME, *rel.split('/'))
-    if hashlib.md5(files[rel]).hexdigest() != md5: stop('%s is not the approved picture' % rel)
+pictures = set()
+for p, rel in art.places(public):   # (art/list.txt says which: the user's yes)
+    n = os.path.relpath(p, art.ART).replace(os.sep, '/')
+    put(rel, p)
+    if hashlib.md5(files[rel]).hexdigest() != L[n][1]: stop('art/%s is not the approved picture' % n)
+    pictures.add(rel)
 steps = os.path.join(ROOT, 'sounds', 'steps')
 for d, _, fs in os.walk(steps):
     for f in fs:
@@ -118,7 +120,7 @@ for rel in files:
 # nothing that is not ours to give
 BAD = ('.ark', '.gr', '.tr', '.byt', '.pak', '.voc', '.xmi', '.rom', '.gguf', '.png', '.jpg', '.sav', '.bmp', '.dat', '.sofa') + (('.exe', '.dll') if LINUX else ('.so',))
 GAMES = ('uw.exe', 'uwsound.exe', 'uinstall.exe', 'lha.exe', 'install.olb')
-may = set(pictures) | {'uwr/hrtf/' + h for h in HEADS}
+may = pictures | {'uwr/hrtf/' + h for h in HEADS}
 for rel, b in files.items():
     if (rel.lower().endswith(BAD) and rel not in may) or rel.lower().rsplit('/', 1)[-1] in GAMES: stop('%s must not go in' % rel)
     if b'@PREVIEW@' in b or b'@PROGRAM@' in b: stop('%s has a name not filled in' % rel)

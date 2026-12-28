@@ -6,6 +6,7 @@
 // slowly), 5 a campfire's smoke (thinning out steadily as it rises and widens, lit from below by its fire while young;
 // it spreads under the ceiling).
 #pragma pack_matrix(row_major)
+#include "falloff.hlsli"
 cbuffer PC : register(b0) {
     float4x4 vp;     // the scene's view-projection (jittered as the scene's)
     float4 eye;      // xyz; w the exposure
@@ -83,7 +84,7 @@ VO vs(uint id : SV_VertexID) {
         o.col = float4(col * fade * 3.0 * eye.w, 0);
     } else {               // lit: the player's light by its distance, and a little ambient
         float d = distance(p.pos, torch.xyz);
-        float l = 0.06 + saturate(1 - d / max(torch.w, 0.5)) * 1.0;
+        float l = 0.06 + (distance(p.pos.xz, torch.xz) < LIGHT_CUT ? falloff(d, torch.w, 2.2) : 0);
         float a = (p.kind > 4.5 ? 0.4 : p.kind > 3.5 ? 0.16 : p.kind > 2.5 ? 0.45 : 0.9) * fade;
         float3 own = p.kind > 4.5 ? float3(1.0, 0.5, 0.2) * 0.6 * pow(1 - f, 3) : 0;   // its fire's light from below
         o.col = float4(col * (torchc.rgb * l + 0.04 + own) * eye.w * a, a);

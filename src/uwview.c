@@ -51,12 +51,12 @@
 
 /* Saved values 0 and 1 retain their original meanings. */
 static void item_style_set(int style) {
-    world_items_3d = style == 1 || style == 2 ? style : 0;
-    level_items_hd = ui_items_hd = style == 3;
+    world_items_3d = style == 1 || style == 2 ? style : style == 4 ? 3 : 0;
+    level_items_hd = ui_items_hd = style == 3 || style == 4;   /* (4: the Blender weapons, all else as the 128px sprites) */
 }
 /* 2026-12-23: the graphics effects, each its own Esc row */
-static struct { float glow, wet, contact, shimmer; int paths, raised; float texsoft; bool dither, mirror, steady; } GX = {0.5f, 0.5f, 0.6f, 1.0f, 0, 1, 1.0f, true, true, true};
-static int item_style_get(void) { return level_items_hd ? 3 : world_items_3d; }
+static struct { float glow, wet, contact, shimmer; int paths, raised; float texsoft; bool dither, mirror, steady, clean; unsigned traced; } GX = {0.5f, 0.5f, 0.6f, 1.0f, 2, 1, 1.0f, true, true, true, true, 31};
+static int item_style_get(void) { return world_items_3d == 3 ? 4 : level_items_hd ? 3 : world_items_3d; }
 
 static bool started;
 int uwv_conv_fast_flag = 1;   /* Quick conversation drawing (uwconv_draw.c reads it; settings.txt conv_fast) */
@@ -64,7 +64,7 @@ static void uwv_conv_fast(int on) { uwv_conv_fast_flag = on != 0; }
 static int uwv_conv_fast_on(void) { return uwv_conv_fast_flag; }
 static int inv_gpu = 1;   /* settings.txt inv_gpu (the row Quick inventory drawing): the inventory panel laid on by the GPU */
 static wchar_t dlss_dir[MAX_PATH], log_dir[MAX_PATH];
-static char root[MAX_PATH];             /* the folder with dlss\: uo-new, or the game's own folder (dist\UW1) */
+static char root[MAX_PATH];             /* the game's own folder (it has uwr\), else the repository (dlss\ above a build) */
 static int lv_number;                   /* the level the scene holds (below) */
 static bool cam_reset;
 static int out_w, out_h;               /* the output's size */
@@ -102,8 +102,8 @@ int uwv_conv_font_original;             /* uwconv_draw.c's text: settings.txt co
 /* the inventory's character sheet (uwinv_draw.c): settings.txt char_sheet, full (1, the default:
  * our first engine's sheet, every number the rules use) or original (0: the game's statistics page) */
 int uwv_sheet_full = 1;
-int uwv_doll_new = 1;   /* (2026-12-09) the doll's armour: our redrawn pictures where there are (uwinv_draw.c doll_draw) */
-int uwv_doll_body = 1;  /* (2026-12-09) the doll's body and the character sheet's face: ours where there are (uwinv_draw.c) */
+int uwv_doll_new = 0;   /* (2026-12-09) the doll's armour: our redrawn pictures where there are (uwinv_draw.c doll_draw) */
+int uwv_doll_body = 0;  /* (2026-12-09) the doll's body and the character sheet's face: ours where there are (uwinv_draw.c) */
 /* our message box's text (uwv_log; smaller and easier to read): settings.txt log_font, smooth (0,
  * the default: smoothtext.c) or original (1: the game's letters, as it was) */
 static int log_font_original;
@@ -271,9 +271,14 @@ static void find_dirs(void)
             *cut = 0;
         }
         char probe[MAX_PATH + 16];
-        snprintf(probe, sizeof probe, "%s/dlss", p);
         struct stat st;
-        if (!stat(probe, &st) && S_ISDIR(st.st_mode)) {
+        /* uwr/ beside us: the game's own folder, with dlss/ or without */
+        snprintf(probe, sizeof probe, "%s/uwr", p);
+        bool home = !up && !stat(probe, &st) && S_ISDIR(st.st_mode);
+        snprintf(probe, sizeof probe, "%s/dlss", p);
+        bool have = !stat(probe, &st) && S_ISDIR(st.st_mode);
+        if (home && !have) { snprintf(root, sizeof root, "%s", p); return; }
+        if (have) {
             snprintf(root, sizeof root, "%s", p);
             /* (a path with letters the program's locale cannot widen: no DLSS, said once; the rest goes on) */
             if (swprintf(dlss_dir, MAX_PATH, L"%s/dlss", p) < 0 || swprintf(log_dir, MAX_PATH, L"%s/logs", p) < 0) {
@@ -298,12 +303,16 @@ static void find_dirs(void)
         *cut = 0;
         wchar_t probe[MAX_PATH];
         _snwprintf(probe, MAX_PATH, L"%ls\\dlss\\nvngx_dlss.dll", p);
-        if (GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES) {
+        bool have = GetFileAttributesW(probe) != INVALID_FILE_ATTRIBUTES;
+        /* uwr\ beside us: the game's own folder, with dlss\ or without */
+        _snwprintf(probe, MAX_PATH, L"%ls\\uwr", p);
+        DWORD at = up ? INVALID_FILE_ATTRIBUTES : GetFileAttributesW(probe);
+        if (have || (at != INVALID_FILE_ATTRIBUTES && at & FILE_ATTRIBUTE_DIRECTORY)) {
             /* (2026-12-15 review) the ANSI code page, not UTF-8: root goes to fopen and the *A calls, as the port's own
                GetModuleFileNameA paths do (a folder with a non-ASCII letter was not found) */
             WideCharToMultiByte(CP_ACP, 0, p, -1, root, MAX_PATH, NULL, NULL);
-            _snwprintf(dlss_dir, MAX_PATH, L"%ls\\dlss", p);
-            _snwprintf(log_dir, MAX_PATH, L"%ls\\logs", p);
+            dlss_dir[0] = log_dir[0] = 0;
+            if (have) _snwprintf(dlss_dir, MAX_PATH, L"%ls\\dlss", p), _snwprintf(log_dir, MAX_PATH, L"%ls\\logs", p);
             return;
         }
     }
@@ -335,9 +344,9 @@ UWV_API int uwv_init(void *hwnd, int w, int h)
             st_load_font_dir(fd);
         }
         ui_set_font(1);   /* the interface's font: smooth (Segoe UI) unless settings.txt ui_font says otherwise */
-        /* (2026-12-01, the user: everything on at the start) every redrawn item picture New unless settings.txt
-           says sprite_new_NNN 0; an item without a picture of ours keeps the original's (level.c, ui.c ui_pic) */
-        memset(level_new_sprite, 1, sizeof level_new_sprite), memset(ui_new_sprite, 1, sizeof ui_new_sprite);
+        /* (2026-12-01, the user: everything on at the start) (2026-12-28: the original art; ours only where settings.txt
+           says sprite_new_NNN 1); an item without a picture of ours keeps the original's (level.c, ui.c ui_pic) */
+        memset(level_new_sprite, 0, sizeof level_new_sprite), memset(ui_new_sprite, 0, sizeof ui_new_sprite);   /* (the original art: the user, 2026-12-28) */
         views_default();
         read_settings(p);
         {   /* UWVIEW_SETTINGS=FILE (the checks): the options a check changed, read over the folder's */
@@ -1117,7 +1126,7 @@ UWV_API int uwv_seen(unsigned char out[64 * 64])
     float tx = lens_tx > 0 ? lens_tx : 1.0f;
     float half = atanf(tx) + 0.05f;         /* the lens's half width, and a little: a tile at the edge counts */
     float cos_half = cosf(half > 3.1f ? 3.1f : half);
-    float r = reach[light_level & 7] + 0.5f;
+    float r = fminf(reach[light_level & 7] + 0.5f, LIGHT_CUT);
     bool bright = render_fullbright();
     int cx = (int)floorf(ex), cz = (int)floorf(ez);
     for (int z = cz - 24; z <= cz + 24; z++)
@@ -1774,9 +1783,9 @@ static void things_update(void)
         if (nburning != last_n) RLOG_I("view", "%d burning things give light", nburning), last_n = nburning;
     }
     memcpy(world_items_eye, cam.pos, sizeof world_items_eye);   /* (the 3D items near the eye as meshes) */
-    /* (room kept: 128 doors of 84 vertices; and 4096 cards' worth for the original's models, the animations and the
+    /* (room kept: the level's doors; and 4096 cards' worth for the original's models, the animations and the
        creatures after, however many 3D items there are) */
-    int n = world_sprites(&lv, &m, lights, nlights, cards, RENDER_MAX_SPRITE_VERTS - 84 * 128 - 6 * 4096);
+    int n = world_sprites(&lv, &m, lights, nlights, cards, RENDER_MAX_SPRITE_VERTS - DOOR_VERTS * ndoors - 6 * 4096);
     n += door_quads(cards + n, RENDER_MAX_SPRITE_VERTS - n);
     n += world_model_quads(&lv, &m, cards + n, RENDER_MAX_SPRITE_VERTS - n);   /* the original's 3D models: the shrine's ankh, benches, boulders... */
     n += animo_cards(cards + n, RENDER_MAX_SPRITE_VERTS - n);
@@ -1850,7 +1859,8 @@ UWV_API int uwv_pick(float fx, float fy, int *out, int max)
                 } else if (world_item_shown(o) && o->item < MAX_SPRITES && m.sprite_w[o->item]) {
                     float hw = m.sprite_w[o->item] * sprite_unit(&m, o->item) * 0.5f;
                     world_object_pos(&lv, tx2, tz, o, pos);
-                    t = pick_card(cam.pos, d, pos, -hw, hw, 0, m.sprite_h[o->item] * sprite_unit(&m, o->item));
+                    float low = sprite_sink(&m, o->item);
+                    t = pick_card(cam.pos, d, pos, -hw, hw, 0, m.sprite_h[o->item] * sprite_unit(&m, o->item) - low);
                 } else if (i > 1 && i < 256 && o->item >= 0x40 && o->item < 0x80) {   /* a creature (creature_cards) */
                     size_t off = 0x4000 + (size_t)i * 27;
                     u32 pw = rd16(b + off + 2), home = rd16(b + off + 0x16);
@@ -1876,13 +1886,13 @@ UWV_API int uwv_pick(float fx, float fy, int *out, int max)
      * pick frame has the leaf alone, the frame in the wall's colour: otherwise the doors are hard to
      * target). Not a secret door (it would give itself away). The use and its reach stay the original's. */
     {
-        static Vertex dv[1024];
+        static Vertex dv[DOOR_VERTS];
         for (int k = 0; k < ndoors && nh < 64; k++) {
             const Door *dr = &doors[k];
             int item = lv.obj[dr->obj].item;
             if ((dr->item & 7) == 7 || (item != 0x1CF && (item < 0x140 || item > 0x14F))) continue;
             if (fabsf(dr->tx + 0.5f - cam.pos[0]) > 6.0f || fabsf(dr->tz + 0.5f - cam.pos[2]) > 6.0f) continue;
-            int nv = models_ready() ? world_door_model_quads(&lv, &m, dr, &lv.obj[dr->obj], dv, 1024) : world_door_quads(&lv, &m, dr, dv, 1024);
+            int nv = models_ready() ? world_door_model_quads(&lv, &m, dr, &lv.obj[dr->obj], dv, DOOR_VERTS) : world_door_quads(&lv, &m, dr, dv, DOOR_VERTS);
             float best = -1;
             for (int v = 0; v + 2 < nv; v += 3) {   /* the ray against each triangle, either face */
                 const float *p0 = dv[v].pos, *p1 = dv[v + 1].pos, *p2 = dv[v + 2].pos;
@@ -3230,11 +3240,12 @@ static int spr_all_option(int step, char *value, int n)
 UWV_API float uwv_fov(void) { return S.fov * 3.14159265f / 180.0f; }
 /* The renderer's rows of settings_list.h: for each its description (SetSpec), and how its value is read, set and put in
  * force. A row's value lives where the renderer uses it; the list says where. */
-static bool item_style_changed(void)   /* (Item style: the pictures' atlas made again only when the 128px ones come or go) */
+static bool item_style_changed(void)   /* (Item style: the pictures' atlas made again only when the 128px ones or the Blender weapons' come or go) */
 {
     static int hd = -1;
-    if (hd != level_items_hd) lv_number = 0;
-    hd = level_items_hd;
+    int now = level_items_hd + (world_items_3d == 3);
+    if (hd != now) lv_number = 0;
+    hd = now;
     world_items_reset();
     return true;
 }
@@ -3595,6 +3606,7 @@ static void frame_compare_fx(Look *look)
         if (!strcmp(cf, "smooth")) look->texsoft = 0;
         if (!strcmp(cf, "mirror")) look->mirror = false;
         if (!strcmp(cf, "steady")) look->steady = false;
+        if (!strcmp(cf, "clean")) look->clean = false;
     }
     if (cf && *cf && (cmp_phase == 1 || cmp_phase == 2)) {
         int on = cmp_phase == 1;
@@ -3673,7 +3685,7 @@ static void frame_torch(void)
             if (!render_fullbright() && !eyes) render_blackbody(1700.0f + (flick - 1.0f) * 900.0f, rgb);
             render_set_torch_colour(rgb);
         }
-        render_set_torch_original(lv_number > 0, tp, eye, light_level, flick, 2.2f * S.gamma);   /* 3 tiles (common.hlsli TORCH_REACH) + the hand's offset */
+        render_set_torch_original(lv_number > 0, tp, eye, light_level, flick, 2.2f * S.gamma);   /* its level's reach: common.hlsli SHADES */
         (void)CURVRAD;
     }
 }
@@ -3769,7 +3781,7 @@ UWV_API int uwv_frame(const unsigned char *ui_rgba)
         else RLOG_E("view", "the comparison's interface layer: out of memory (the live one used)");
     }
     render_set_ui(cmp_phase && cmp_phase < 3 && cmp_ui ? cmp_ui : ui_rgba);
-    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow, GX.glow, GX.wet, GX.contact, GX.shimmer, GX.texsoft, GX.dither, GX.mirror, GX.steady, GX.paths};
+    Look look = {S.gamma, S.normal_maps != 0, S.normal_strength, S.bounce, S.sheen, S.ray_length, S.bounces, S.sprite_strength, S.sprite_ao, S.sprite_height, S.texture_ao, S.texture_shadow, GX.glow, GX.wet, GX.contact, GX.shimmer, GX.texsoft, GX.dither, GX.mirror, GX.steady, GX.clean, GX.traced, GX.paths};
     frame_heat();
     frame_compare_fx(&look);
     fx_frame();

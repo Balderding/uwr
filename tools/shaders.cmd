@@ -14,6 +14,9 @@ set SPV=-spirv -fspv-target-env=vulkan1.3 -fvk-use-dx-layout -fvk-b-shift 0 0 -f
 %DXC% %SPV% -D VKPANEL -T ps_6_0 -E ps -Fh %1\present_ps_spv.h -Vn PRESENT_PS_SPV %SH%\present.hlsl || exit /b 1
 %DXC% %SPV% -T ps_6_0 -E ps_down -Fh %1\bloom_down_spv.h -Vn BLOOM_DOWN_SPV %SH%\bloom.hlsl || exit /b 1
 %DXC% %SPV% -T ps_6_0 -E ps_blur -Fh %1\bloom_blur_spv.h -Vn BLOOM_BLUR_SPV %SH%\bloom.hlsl || exit /b 1
+%DXC% %SPV% -T ps_6_0 -E ps_gather -Fh %1\clean_gather_spv.h -Vn CLEAN_GATHER_SPV %SH%\clean.hlsl || exit /b 1
+%DXC% %SPV% -T ps_6_0 -E ps_smooth -Fh %1\clean_smooth_spv.h -Vn CLEAN_SMOOTH_SPV %SH%\clean.hlsl || exit /b 1
+%DXC% %SPV% -T ps_6_0 -E ps_last -Fh %1\clean_last_spv.h -Vn CLEAN_LAST_SPV %SH%\clean.hlsl || exit /b 1
 rem the scene without ray tracing (M2). No -fvk-invert-y: render_vk.c draws it with a negative-height viewport
 %DXC% %SPV% -T vs_6_0 -E vs -Fh %1\scene_vs_spv.h -Vn SCENE_VS_SPV %SH%\scene.hlsl || exit /b 1
 %DXC% %SPV% -T ps_6_0 -E ps -Fh %1\scene_ps_spv.h -Vn SCENE_PS_SPV %SH%\scene.hlsl || exit /b 1

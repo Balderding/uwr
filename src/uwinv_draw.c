@@ -546,7 +546,7 @@ static void blit_cache(int h, int dx, int dy)
    (BODIES.GR female x 5 + body), then display positions 1..5 in its order (legs, head, torso, gloves, boots) at
    InvDisplay's places, each ours (at 1/N of its pixel, N = its size / the original's) or the original's. The Esc menu's Sprites tab switches it
    (uwv_doll_new, settings.txt doll_new). */
-extern int uwv_doll_new;   /* uwview.c, settings.txt doll_new: 1 ours (default), 0 the original's */
+extern int uwv_doll_new;   /* uwview.c, settings.txt doll_new: 1 ours, 0 the original's (default) */
 /* InvDisplay's picture corners (x, y counted up from the screen's bottom) for the body (0) and positions 1..5 */
 static const int DOLL_AT[6][2] = {{0x104, 0xBC}, {0x10C, 0xAF}, {0x10B, 0xBD}, {0x106, 0xB0}, {0x105, 0x9D}, {0x10A, 0x85}};
 #define DOLL_X0 0x104   /* the screen box the figure can cover: the body's and the five pieces' pictures */

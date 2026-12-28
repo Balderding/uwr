@@ -42,10 +42,13 @@ passed over.
 | Tab | Presets | What each one sets |
 | --- | --- | --- |
 | Display | Default | Field of view 85, Smooth motion On, Message fade 5 s, the three door rows On, Font size 80%, Menu text, Conversation text and Message text Smooth, Menu background Solid colour, Quick menu drawing On, Quick inventory drawing On, Quick conversation drawing On, Pointer in menus System, Character sheet Full, Mini-map Off. |
-| Graphics | Default | DLSS Super Resolution On in DLAA mode, Ray tracing On, Ray Reconstruction On, Bounced light On, Object shadows On, Textures Original, the three map detail rows As the textures, Normal maps On at strength 0.75, Joint shadows 100%, Relief shadows Depth 8, Light colour CAT16, Light fade 2 / 3 / 4 tiles, Fire breathing 20%, Light adaptation Automatic, HDR output On, Frame overlap On, Path tracing Off, Raised stone On, Wet stone and metal 0.50, Contact shadows 0.60, Texture smoothing 1.00, Smooth gradients On, Things in reflections On, Steady shadows On. |
-| | Fastest | As Default, but DLSS mode Performance, Bounced light Off, Object shadows Off, Relief shadows Off, Wet stone and metal 0.00, Contact shadows 0.00, Texture smoothing Off, Things in reflections Off. |
+| Graphics | Default | DLSS Super Resolution On in DLAA mode, Textures Original, the three map detail rows As the textures, Normal maps On at strength 0.75, Joint shadows 100%, Relief shadows Depth 8, Light colour CAT16, Light fade 2 / 3 / 4 tiles, Fire breathing 20%, Light adaptation Automatic, HDR output On, Frame overlap On, Raised stone On, Wet stone and metal 0.50, Texture smoothing 1.00, Smooth gradients On. |
+| | Fastest | As Default, but DLSS mode Performance, Relief shadows Off, Wet stone and metal 0.00, Texture smoothing Off. |
 | | Balanced | As Default, but DLSS mode Quality and Textures Upscaled 256. |
-| | Best picture | As Default (DLAA), but DLSS Ray Reconstruction On, Textures Upscaled 512 and Relief shadows Depth 8. |
+| | Best picture | As Default (DLAA), but Textures Upscaled 512 and Relief shadows Depth 8. |
+| Raytracing | Default | Ray tracing, Ray Reconstruction, Bounced light, Object shadows, Steady shadows, Things in reflections, Light cleaning and the tab's five last rows On; Path tracing 2 bounces, Contact shadows 0.60. |
+| | Fastest | As Default, but Bounced light, Path tracing, Object shadows, Things in reflections, Lava light and walls and Light through smoke Off, Contact shadows 0.00. |
+| | Best picture | As Default, but Path tracing 8 bounces. |
 | Sprites | (no presets) | Each row is switched on its own. |
 | Effects | Default | Particles, Decals and Water On, Fog and light shafts High; Campfire smoke, Water fog and Glowing stones On; Moonstone light 10%, Fire elemental light 30%, Glow 0.50, Heat shimmer 1.00. |
 | | All off | Every row of the tab Off. |
@@ -100,7 +103,7 @@ ray-tracing rows; the sound-tuning rows for Steam Audio appear only while Acoust
 rows marked Monstrous appear only at that level, and the model tuning rows only while a language model decides. Each table below says what a row needs.
 
 **Defaults.** "Default" below is the value the game uses when your settings file says nothing; since 2026-12-01
-every on/off feature is On (Ray Reconstruction, the redrawn sprites, the
+every on/off feature is On (Ray Reconstruction, the
 Enhancements tab for a new player) and the rest are the author's own choices (Particles, Decals, Water and Fog on, Positional sound and Acoustics High,
 Normal map strength 0.75, Relief shadows at Depth 8, and the sound and footstep levels below). The public
 download also comes with a settings file that turns ray tracing with DLSS Ray Reconstruction and HDR on from the
@@ -190,13 +193,6 @@ Rows marked "card" are shown only when the graphics card and its driver can do w
 | **DLSS Super Resolution** | On (default) / Off | NVIDIA DLSS makes the picture sharp and steady. It can also draw the view smaller and enlarge it, which is faster (see DLSS mode). Off draws plainly at full size. | Card; otherwise the row reads "Not on this card". |
 | **DLSS mode** | DLAA (default), Quality, Balanced, Performance, Ultra Performance | The size the view is drawn at before DLSS enlarges it; the row shows that size in pixels. DLAA draws at full size and only cleans the picture: the best picture. Each mode after it draws smaller and runs faster. | DLSS on. |
 | **Frame overlap** | On (default) / Off | On: while the graphics card draws one picture, the game already prepares the next (its interface, the inventory, this menu), so every screen gets the time back. Off: the game waits for each picture to be finished before it starts on the next, as before. (Added 2026-11-22.) |
-| **Ray tracing** | On (default) / Off | Light and shadows are worked out by tracing rays of light through the dungeon on the graphics card. | Card; otherwise "Not on this card". |
-| **DLSS Ray Reconstruction** | On (default) / Off | Ray-traced light is grainy before it is cleaned. This is NVIDIA's cleaner (a "denoiser") for it; it cleans and enlarges the picture in one go, in place of Super Resolution. | Ray tracing and DLSS both on; the row tells you which one is missing. |
-| **Bounced light** | On (default) / Off | Light that hits a wall or floor bounces on into the shadows, so they are less dark. | |
-| **Light bounces** | As many as build up / 1 (default) / 2 / 3 / 4 | How many times bounced light bounces again. Above 1 the light probes feed their light back. | Card with ray tracing |
-| **Bounce ray reach** | 2.00 to 32.00 tiles, steps of 1. Default 8.00 tiles | How far a bounced light ray goes. Longer finds more light and costs a little more. | Card with ray tracing |
-| **Object shadows (.)** | On (default) / Off | Objects and creatures cast shadows. The `.` key switches it in the game too. | Ray tracing. |
-| **Steady shadows** | On (default) / Off | Creatures and objects cast their shadow as if they faced the light, so it stays full and still while you walk round them. Off: a shadow turns with you. | Ray tracing and Object shadows. |
 | **Textures** | Original (default) / Upscaled 256 / Upscaled 512 | The pictures on walls and floors: the game's own, or sharper copies enlarged to 256 or 512 pixels a side, in the same colours. | |
 | **Texture smoothing** | Off, or 0.25 to 2.00, steps of 0.25. Default 1.00 | Walls, floors and pictures are averaged over the screen pixel they are seen through. Their squares stay sharp up close, and slanted or far stone stops crawling. Higher is softer. | |
 | **Normal map detail** | As the textures (default) / Original / 256 / 512 | A normal map tells the light which way each point of a surface faces, which gives flat stone its bumps. This row picks how detailed those maps are: the same as the Textures row, the 64-pixel ones, or those made from the 256 or 512 pixel textures. | |
@@ -206,11 +202,8 @@ Rows marked "card" are shown only when the graphics card and its driver can do w
 | **Normal map strength** | 0.25 to 4.00, steps of 0.25. Default 0.75 | How deep the stone's bumps look. | Normal maps on. |
 | **Stone sheen** | 0.00 to 1.00, steps of 0.05. Default 0.00 | A shine on the stone walls and floors. 0 is none. | |
 | **Joint shadows (AO)** | Off, or 25% to 200%, steps of 25. Default 100% | Darkens the joints and hollows between the stones of walls and floors, where little light would reach ("ambient occlusion", AO). Higher is darker. | |
-| **Path tracing** | Off (default) / 2 bounces / 4 bounces / 8 bounces | Follows every pixel's light through that many bounces, each one lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. | Ray tracing and DLSS Ray Reconstruction. |
 | **Raised stone** | On (default) / Off | On, the stones of walls and floors stand out as real shapes. Off, walls and floors are flat, as in the original, and only the light picks out the bumps. The level is built again when you switch it. | |
 | **Wet stone and metal** | 0.00 to 1.00, steps of 0.1. Default 0.50 | Stone near water is wet, and metal things on the ground shine: both mirror the light round them. Away from water stone is dry, with a faint polish. | Ray tracing for the reflections. |
-| **Things in reflections** | On (default) / Off | Creatures, objects, doors and fires are seen in water, wet stone and shining metal. Off: only the bare walls are. | Ray tracing and Object shadows. |
-| **Contact shadows** | 0.00 to 1.00, steps of 0.1. Default 0.60 | The floor and walls darken where an object or a creature stands close to them. | Ray tracing and Object shadows. |
 | **Relief shadows** | Off, or Depth 1 to Depth 8, steps of 1. Default Depth 8 | The stones cast small shadows of their own across walls and floors, away from each light. A higher depth treats the stone's relief as deeper, so the shadows are stronger. | |
 | **Sprite normal strength** | 0.00 to 1.00, steps of 0.05. Default 0.50 | How strongly the objects' and creatures' pictures are lit by their normal maps. 0 is flat. | |
 | **Sprite joint shadows** | 0.00 to 1.00, steps of 0.05. Default 0.50 | How dark the objects' and creatures' occlusion maps make their creases. 0 is none. | |
@@ -227,25 +220,49 @@ Rows marked "card" are shown only when the graphics card and its driver can do w
 | **HDR peak brightness** | The monitor's (default), or 400 to 4000 nits in steps of 100 | The brightest the highlights go. "The monitor's" uses the figure the monitor reports. (A nit is the unit of screen brightness.) | HDR. |
 | **HDR paper white** | 80 to 500 nits, steps of 10. Default 200 | How bright plain white is in HDR: the picture's normal range and the interface. | HDR. |
 
+## Raytracing
+
+How light is traced through the dungeon (a tab of its own since 2026-12-28). It needs a graphics card with ray tracing.
+
+| Row | Values | What it does | Needs |
+| --- | --- | --- | --- |
+| **Ray tracing** | On (default) / Off | Light and shadows are worked out by tracing rays of light through the dungeon on the graphics card. | Card; otherwise "Not on this card". |
+| **DLSS Ray Reconstruction** | On (default) / Off | Ray-traced light is grainy before it is cleaned. This is NVIDIA's cleaner (a "denoiser") for it; it cleans and enlarges the picture in one go, in place of Super Resolution. | Ray tracing and DLSS both on; the row tells you which one is missing. |
+| **Bounced light** | On (default) / Off | Light that hits a wall or floor bounces on into the shadows, so they are less dark. | |
+| **Path tracing** | Off / 2 bounces (default) / 4 bounces / 8 bounces | Follows every pixel's light through that many bounces, each one lit for real, in place of one bounce and an estimate. The most lifelike light, and the slowest. | Ray tracing and DLSS Ray Reconstruction. |
+| **Light bounces** | As many as build up / 1 / 2 (default) / 3 / 4 | How many times bounced light bounces again. Above 1 the light probes feed their light back. | Card with ray tracing |
+| **Bounce ray reach** | 2.00 to 32.00 tiles, steps of 1. Default 8.00 tiles | How far a bounced light ray goes. Longer finds more light and costs a little more. | Card with ray tracing |
+| **Object shadows (.)** | On (default) / Off | Objects and creatures cast shadows. The `.` key switches it in the game too. | Ray tracing. |
+| **Steady shadows** | On (default) / Off | Creatures and objects cast their shadow as if they faced the light, so it stays full and still while you walk round them. Off: a shadow turns with you. | Ray tracing and Object shadows. |
+| **Contact shadows** | 0.00 to 1.00, steps of 0.1. Default 0.60 | The floor and walls darken where an object or a creature stands close to them. | Ray tracing and Object shadows. |
+| **Things in reflections** | On (default) / Off | Creatures, objects, doors and fires are seen in water, wet stone and shining metal. Off: only the bare walls are. | Ray tracing and Object shadows. |
+| **Light cleaning** | On (default) / Off | The grain of traced shadows, bounced light and reflections is smoothed away; textures stay sharp. Off: the grain shows. With Ray Reconstruction on, that does it instead. | Ray tracing. |
+| **Strong lights first** | On (default) / Off | Bounced light is looked for at the lights that give most, so there is less grain where several fires burn. Off: every light has the same chance. | Ray tracing |
+| **Lava light and walls** | On (default) / Off | Walls, creatures and objects stand in the way of the light of lava. Off: it shines through them. | Ray tracing |
+| **Light through smoke** | On (default) / Off | Light is dimmed by all the fog and smoke on its way. Off: by the nearest three tiles of it. | Fog and smoke |
+| **Bounced light and corners** | On (default) / Off | Bounced light does not leak round corners, pillars and steps. Off: a little of it does. | Ray tracing and Bounced light |
+| **Steady pictures when turning** | On (default) / Off | DLSS is told how creatures and objects turned with you, so their edges smear less while you move. Off: only how they moved. | DLSS |
+
 ## Sprites
 
 Items whose picture has been redrawn have a row here, named after the item (Hand axe, Battle axe ...). The tab is
-only there when at least one redrawn picture is installed (the 128px pictures count: they come with the download), and an item without one has no row.
+only there when at least one redrawn picture is installed (the 128px pictures count; the download has none), and an item without one has no row.
 
 | Row | Values | What it does |
 | --- | --- | --- |
 | **All redrawn pictures** | All original / All new / All 3D / a mix | Steps every item at once: all original, then all redrawn (New), then all made from 3D models (3D) where there is one, the rest New. From a mix it goes to all New. Without any 3D pictures it is New and Original only. (Added 2026-11-20; 3D 2026-12-06.) |
-| **Item style** | Sprites (default) / 128px sprites / 3D mesh / Voxels | How items look. Sprites: pictures, as the rows below choose them. 128px sprites: pictures of 128 x 128 (`uwr\newart\8x\objects\NNN.png`, for items whose original is 16 x 16; for another shape, the original's size times a whole number from 2 to 8), in the world and in your pack. 3D mesh: an item lying on the floor that has a 3D model (`uwr\models3d\objects\NNN.obj`) is drawn as that model, lying flat and lit as the room. Voxels: the same with its block model (`NNN_vox.obj`). 3D mesh and Voxels change only items lying in the world; your pack, the character panel and the crosshair keep the pictures. An item without the art for the style, and things that glow, keep their usual picture. (Until 2026-12-18 this row was World items 3D, Off / On.) |
+| **Item style** | Sprites (default) / 128px sprites / Blender weapons / 3D mesh / Voxels | How items look. Sprites: pictures, as the rows below choose them. 128px sprites: pictures of 128 x 128 (`uwr\newart\8x\objects\NNN.png`, for items whose original is 16 x 16; for another shape, the original's size times a whole number from 2 to 8), in the world and in your pack. 3D mesh: an item lying on the floor that has a 3D model (`uwr\models3d\objects\NNN.obj`) is drawn as that model, lying flat and lit as the room. Voxels: the same with its block model (`NNN_vox.obj`). 3D mesh and Voxels change only items lying in the world; your pack, the character panel and the crosshair keep the pictures. An item without the art for the style, and things that glow, keep their usual picture. (Until 2026-12-18 this row was World items 3D, Off / On.) |
 | **World items 3D size** | 1.0 to 2.5x, steps of 0.1. Default 1.7x | How large those 3D items are drawn; at 1.7x one is about as long as the item's picture. (Added 2026-12-06.) |
 | **World items 3D physics** | On / Off (default) | On (with Item style 3D mesh or Voxels): those 3D items fall, tumble, bounce and settle on the floor, slopes and steps; one thrown turns in the air while the game moves it, then drops and comes to rest. Only how they look: where the game has an item, what you can reach and pick up, stays the original's. A level is entered with its items already at rest. (Added 2026-12-06.) |
-| **Doll armour** | Original / New (default) | The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default New. |
-| **Doll bodies & faces** | Original / New (default) | The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default New. |
-| **Wall art** | Original / New (default) | The buttons, levers, pull rings, writings and gravestones on the walls. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default New. |
-| **Door art** | Original / New (default) | The doors. New: our redrawn pictures, with much more detail; a door's size, its hinges and how it opens stay the same. Original: the game's own. Default New. |
+| **Doll armour** | Original (default) / New | The armour worn on the figure in the inventory (Tab). New: our redrawn pictures, with more detail, where there are some (the rest stay the original's). Original: the game's own. Default Original. |
+| **Doll bodies & faces** | Original (default) / New | The figure in the inventory (Tab) and the face on the character sheet. New: our redrawn bodies and faces, with much more detail, where there are some. Original: the game's own. Default Original. |
+| **Wall art** | Original (default) / New | The buttons, levers, pull rings, writings and gravestones on the walls. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default Original. |
+| **Door art** | Original (default) / New | The doors. New: our redrawn pictures, with much more detail; a door's size, its hinges and how it opens stay the same. Original: the game's own. Default Original. |
+| **Effect art** | Original (default) / New | Blood, splashes, fountains, explosions and spells. New: our redrawn pictures, with more detail, where there are some. Original: the game's own. Default Original. |
 | **Textured plate set** | On (default) / Off | On (with World items 3D): plate armour lying on the floor is drawn as its textured 3D model, looking like the armour on the inventory figure: worn or new as the item is, for your character's sex. Off: the plain 3D models. Default On. |
 | **3D item textures** | On / Off (default) | On (with Item style 3D mesh): an item whose model `NNN.obj` has a texture coordinate on every corner and its own picture (`NNN.png` beside it, or the `map_Kd` its `.mtl` names; at most 256 a side) is drawn with that picture. Off, or without either: the model's plain colours as before. The plate armour has its own row (Textured plate set). Prototype, not shipped yet. (Added 2026-12-13.) |
 | **New sprites** | Off (default) / 2x / 3x / 4x | The new item and creature pictures (`data/newart/<k>x/objects/NNN.png`, `data/newart/<k>x/creatures/NN/pP_FFF.png`), each exactly k times its original both ways, drawn at the original's size with k times the detail, in the world and in the inventory. Anything without a new picture keeps its own; a creature kind is new only when every frame has one, and keeps the original's when it does not fit in the atlas (3x and 4x on a level with many kinds). Over the per-item rows below. Prototype, not shipped yet. (Added 2026-12-15.) |
-| **(the item's name)** | Original / New (default since 2026-12-01) / 3D | The item's picture where it lies in the world, in your pack, in the hand, shoulder and ring holes of the character panel, and when you hold it on the crosshair. Original is the game's own 16 x 16 picture. New is the redrawn one, drawn at twice the detail in the same space. 3D is one made from a 3D model of the item, offered only for items that have one. It changes at once. |
+| **(the item's name)** | Original (default since 2026-12-28) / New / 3D | The item's picture where it lies in the world, in your pack, in the hand, shoulder and ring holes of the character panel, and when you hold it on the crosshair. Original is the game's own 16 x 16 picture. New is the redrawn one, drawn at twice the detail in the same space. 3D is one made from a 3D model of the item, offered only for items that have one. It changes at once. |
 
 The redrawn pictures are PNG files in the folder `uwr\newsprites\objects`, named by the item's number (`000.png` is
 the hand axe); the 3D-made ones are in `uwr\newsprites3d\objects`, named the same way. A picture may be up to 32 x 32 pixels; one larger than 16 x 16 is shown at half size, so it takes the

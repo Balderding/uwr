@@ -93,7 +93,7 @@ int md_slider(int mx, int my, int row, float *frac)
 /* the tabs: a strip of names under the title, the open one marked in gold; the rows given to md_rows are the open
  * tab's. md_tabs gives the names before md_rows (n 0: no strip, as the save and load pages); the names' boxes as last
  * drawn (overlay pixels) are kept for the pointer (md_tab_at). Names that do not fit one line go on to a second. */
-#define MD_TABS 12
+#define MD_TABS 16   /* (as uwfront.c MENU_TABS) */
 static char md_tab_name[MD_TABS][32];
 static int md_tab_n, md_tab_open, md_tab_box[MD_TABS][4];   /* x, y, w, h (w 0: not drawn) */
 void md_tabs(const char *const *names, int n, int open)

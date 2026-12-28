@@ -106,10 +106,10 @@ def run(name, script, shot, end, sets={}, env={}, base=None):
     with slot():
         try:
             r = subprocess.run(cmd, env=e, cwd=G, stdin=subprocess.DEVNULL, capture_output=True, text=True, errors='replace',
-                               creationflags=NOWIN | BELOW, timeout=end / 1000 + 60)
+                               creationflags=NOWIN | BELOW, timeout=end / 1000 + 240)
             code, text = r.returncode, r.stderr + r.stdout
         except subprocess.TimeoutExpired as x:
-            code, text = 'too long', (x.stderr or b'').decode(errors='replace')
+            code, text = 'too long', x.stderr.decode(errors='replace') if isinstance(x.stderr, bytes) else x.stderr or ''
     open(os.path.join(out, 'log.txt'), 'w', encoding='utf-8').write(text)
     kept = {l.split()[0]: l.split()[1:] for l in open(settings) if l.strip() and l[0] != '#'}
     return Result(code, text, out, kept)

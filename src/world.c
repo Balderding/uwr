@@ -36,9 +36,11 @@ typedef struct {
 } ItemMesh;
 /* [0]: the flat mesh NNN.obj, [1]: (2026-12-09) the textured one NNN_tex.obj (the male pictures), [2]: (MCP) the
    female pictures' own NNN_tex_f.obj (the female doll's outline differs too much to share one mesh) */
-static ItemMesh *item_mesh[4][0x140];
-static signed char item_mesh_tried[4][0x140];
-static time_t item_mesh_mtime[4][0x140], item_mesh_checked[4][0x140];   /* (a file replaced: that item read again) */
+#define MESH_VOXELS 3
+#define MESH_BLENDER 4   /* (2026-12-25) blender/NNN.obj, the weapons modelled in Blender, with blender/NNN.png where there is one */
+static ItemMesh *item_mesh[5][0x140];
+static signed char item_mesh_tried[5][0x140];
+static time_t item_mesh_mtime[5][0x140], item_mesh_checked[5][0x140];   /* (a file replaced: that item read again) */
 #define ITEM_MESH_MAX_TRI 4096
 static void item_mesh_free(ItemMesh *im)
 {
@@ -46,7 +48,7 @@ static void item_mesh_free(ItemMesh *im)
 }
 static void item_mesh_path(char *path, size_t n, int k, int tex)
 {
-    snprintf(path, n, tex == 3 ? "%s/%03d_vox.obj" : tex == 2 ? "%s/%03d_tex_f.obj" : tex ? "%s/%03d_tex.obj" : "%s/%03d.obj", world_items_dir, k);
+    snprintf(path, n, tex == MESH_BLENDER ? "%s/blender/%03d.obj" : tex == MESH_VOXELS ? "%s/%03d_vox.obj" : tex == 2 ? "%s/%03d_tex_f.obj" : tex ? "%s/%03d_tex.obj" : "%s/%03d.obj", world_items_dir, k);
 }
 static ItemMesh *item_mesh_read(int k, int tex)
 {
@@ -63,7 +65,7 @@ static ItemMesh *item_mesh_read(int k, int tex)
         struct stat st;
         item_mesh_mtime[tex][k] = stat(path, &st) ? 0 : st.st_mtime;
     }
-    if (tex == 3) tex = 0;  /* baked voxel surfaces use palette colours, never plate UVs */
+    if (tex >= MESH_VOXELS) tex = 0;  /* (read as a flat mesh is: its colours, and a vt where it has one) */
     im = calloc(1, sizeof *im);
     if (!im) { fclose(f); return NULL; }
     im->p = malloc(sizeof *im->p * ITEM_MESH_MAX_TRI), im->c = malloc(sizeof *im->c * ITEM_MESH_MAX_TRI);
@@ -179,12 +181,12 @@ static ItemMesh *item_mesh_get(int k, int tex)
     if (!item_mesh_tried[tex][k]) item_mesh_tried[tex][k] = 1, item_mesh[tex][k] = item_mesh_read(k, tex), item_mesh_checked[tex][k] = now;
     return item_mesh[tex][k];
 }
-static ItemMesh *item_mesh_of(int k) { return item_mesh_get(k, world_items_3d == 2 ? 3 : 0); }
+static ItemMesh *item_mesh_of(int k) { return item_mesh_get(k, world_items_3d == 3 ? MESH_BLENDER : world_items_3d == 2 ? MESH_VOXELS : 0); }
 int world_item_mesh_any(void)
 {
     for (int k = 0; k < 0x140; k++)
         if (item_mesh_of(k)) return 1;
-    return world_items_3d != 2 && world_item_tex_any();
+    return world_items_3d < 2 && world_item_tex_any();
 }
 int world_item_tex_any(void)
 {
@@ -235,7 +237,7 @@ static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const fl
     int ti = itex_index(k);
     float rect[4] = {0, 0, 0, 0};
     int sx = 0;
-    if (world_items_3d != 2 && world_items_tex && m && ti >= 0 &&   /* (each sex on its own: a female with no _f_ set never borrows the male's, nor back) */
+    if (world_items_3d == 1 && world_items_tex && m && ti >= 0 &&   /* (each sex on its own: a female with no _f_ set never borrows the male's, nor back) */
         (world_player_female ? m->itex_ok[ti][1] && (im = item_mesh_get(k, 2)) != NULL && (sx = 1)
                              : m->itex_ok[ti][0] && (im = item_mesh_get(k, 1)) != NULL)) {
         int c = (quality >> 4) & 3;
@@ -245,7 +247,7 @@ static int item_mesh_place(const Mesh *m, int k, int quality, int slot, const fl
         /* (2026-12-13, MCP prototype) the Esc row 3D item textures on: an item whose NNN.obj has a vt on every corner and
            whose own picture is in m's atlas (level.c level_item_ptex; never the plate set's 5) drawn with it, lit as the
            plate set's; Off, or either missing: its colours exactly as before */
-        if (world_items_3d != 2 && world_items_ptex && m && im && im->uv && m->ptex_ok[k])
+        if ((world_items_3d == 3 || (world_items_3d == 1 && world_items_ptex)) && m && im && im->uv && m->ptex_ok[k])
             rect[0] = m->ptex_x[k], rect[1] = m->ptex_y[k], rect[2] = m->ptex_w[k], rect[3] = m->ptex_h[k];
     }
     const float s = SPRITE_SCALE * 0.5f * world_items_3d_size, lift = 0.002f;
@@ -385,7 +387,11 @@ static int card(const Mesh *m, Vertex *out, const float pos[3], int k, int w, in
 int world_animo_card(const Mesh *m, int frame, const float pos[3], Vertex *out, bool glow) {
     if (frame < 0 || frame >= 64 || !m->animo_w[frame]) return 0;
     /* glow: self-lit (kind 4, as a burning torch on a wall): sparks, explosions, spell effects */
-    return card(m, out, pos, ANIMO_CELL + frame, m->animo_w[frame], m->animo_h[frame], SPRITE_SCALE, glow ? 4 : 3);
+    int d = MAX(m->animo_div[frame], 1);
+    int n = card(m, out, pos, ANIMO_CELL + frame, m->animo_w[frame] * d, m->animo_h[frame] * d, SPRITE_SCALE / (float)d, glow ? 4 : 3);
+    if (m->animo_div[frame])   /* redrawn: on the shelves, not in its cell */
+        for (int i = 0; i < n; i++) out[i].rect[0] = m->animo_x[frame], out[i].rect[1] = m->animo_y[frame];
+    return n;
 }
 
 int world_item_card(const Mesh *m, int item, const float pos[3], Vertex *out) {
@@ -616,6 +622,9 @@ int world_creature_card_mv(const Mesh *m, int k, int fr, const float pos[3], con
 }
 
 int world_glow_things = 1;
+/* the sprouting grass (0xC1): blades drawn at several depths of one upright picture, so all but the nearest threw their
+   shadows from the air (the user). Kind 3.22: lit as any object, no shadow */
+#define ITEM_GRASS 0xC1
 /* a thing of metal lying in the world: weapons (not the cudgel), mail and plate, crowns, rings, coins, keys (scene.hlsl's
    kind 3.15: it shines and mirrors, the Esc row Wet stone and metal) */
 static bool world_item_metal(int id) {
@@ -670,7 +679,8 @@ int world_sprites(const Level *lv, const Mesh *m, const Light *l, int nl, Vertex
                         if (mv) { n += mv; i = o->next; continue; }
                         if (near && item_mesh_of(pic)) fell_back++;   /* (it has a mesh: no room for it) */
                     }
-                    n += card(m, out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : world_item_metal(o->item) ? 3.15f : 3);
+                    n += card(m, out + n, pos, pic, m->sprite_w[pic], m->sprite_h[pic], sprite_unit(m, pic), glow ? 4 : glass ? 3.3f : o->item == ITEM_GRASS ? 3.22f : world_item_metal(o->item) ? 3.15f : 3);
+                    for (int k = n - 6; k < n; k++) out[k].nrm[1] -= sprite_sink(m, pic);
                     if (o->item == 0xAD)   /* the ankh's picture brighter, gold (its pixels are dark) */
                         for (int k = n - 6; k < n; k++) out[k].color[0] = 2.2f, out[k].color[1] = 1.9f, out[k].color[2] = 1.1f;
                 }
@@ -747,6 +757,278 @@ static void inst_init(ModelInst *mi, int model, const float pos[3], float turn) 
     for (int i = 0; i < MCOL_NCOLS(cols[0]) && i < 3; i++) mi->vars[i] = cols[1 + i];
 }
 
+/* the keyhole's pixels: the clear ones at the lock (the free side's first KEY_X columns) that no way leads from to the
+ * picture's edge without crossing drawn ones, in a patch of at most KEY_MAX (a gap between planks is a longer one) */
+#define KEY_X 7
+#define KEY_MAX 24
+static void leaf_keyhole(const bool on[64][32], bool key[64][32]) {
+    bool seen[64][32] = {0};
+    memset(key, 0, 64 * 32 * sizeof(bool));
+    for (int s = 0; s < 64 * 32; s++) {
+        short q[64 * 32];
+        int n = 0;
+        bool in = true;
+        if (on[s / 32][s % 32] || seen[s / 32][s % 32]) continue;
+        q[n++] = (short)s, seen[s / 32][s % 32] = true;
+        for (int i = 0; i < n; i++) {
+            static const int DX[4] = {1, -1, 0, 0}, DY[4] = {0, 0, 1, -1};
+            int x = q[i] % 32, y = q[i] / 32;
+            if (x >= KEY_X) in = false;
+            for (int k = 0; k < 4; k++) {
+                int a = x + DX[k], b = y + DY[k];
+                if (a < 0 || b < 0 || a >= 32 || b >= 64) { in = false; continue; }
+                if (!on[b][a] && !seen[b][a]) seen[b][a] = true, q[n++] = (short)(b * 32 + a);
+            }
+        }
+        if (in && n <= KEY_MAX) for (int i = 0; i < n; i++) key[q[i] / 32][q[i] % 32] = true;
+    }
+}
+/* Locate the six-pixel cross from the picture, independent of its height. */
+static bool leaf_cross(const bool key[64][32], int *cx, int *cy) {
+    int n = 0, x = 0, y = 0;
+    for (int j = 0; j < 64; j++) for (int i = 0; i < KEY_X; i++)
+        if (key[j][i]) { if (!n) x = i, y = j; n++; }
+    *cx = x; *cy = y;
+    return n == 6 && y < 61 && x > 0 && key[y+1][x-1] && key[y+1][x] && key[y+1][x+1]
+           && key[y+2][x] && key[y+3][x];
+}
+/* The leaf as a solid. The original's (model 14) is its picture twice, 1/32 of a tile apart, and a box's flat edge round
+ * them: the pictures are cut out (a clear column at a side, gaps between planks, hinges that stand out), so the edge
+ * stood free of the wood, with the far picture showing between. Here the picture's drawn part fills the opening, and
+ * each border of it, the gaps' and the keyhole's too, has a side as deep as the leaf, in the picture's own wood or iron
+ * from a pixel in (its border is a dark outline); the keyhole's are plain dark (the plate's bright steel in so small a
+ * hole looked like bits of metal in it: the user). An open leaf turns on its corner, which put its hinge side out through
+ * the far face of the frame (from lo to hi along the passage, axis ax): it is moved in to that face. v: the placed model's 36 vertices, taken over; DOOR_VERTS at most */
+#define LEAF_W 32
+#define LEAF_H 64
+#define LEAF_TOP 12   /* (the opening's top in the picture: 13/16 of a tile) */
+typedef struct { float o[3], u[3], v[3], w[3]; } LeafAt;   /* a corner, a picture pixel across and down, through the leaf */
+static bool leaf_at(const Vertex *v, float div, LeafAt *a) {
+    float o[2][3];
+    for (int s = 0; s < 2; s++) {
+        const Vertex *p = v + s * 6;
+        float u1 = (p[1].uv[0] - p[0].uv[0]) / div, v1 = (p[1].uv[1] - p[0].uv[1]) / div;
+        float u2 = (p[2].uv[0] - p[0].uv[0]) / div, v2 = (p[2].uv[1] - p[0].uv[1]) / div, det = u1 * v2 - u2 * v1;
+        if (fabsf(det) < 1e-3f) return false;
+        for (int c = 0; c < 3; c++) {
+            float e1 = p[1].pos[c] - p[0].pos[c], e2 = p[2].pos[c] - p[0].pos[c];
+            a->u[c] = (e1 * v2 - e2 * v1) / det, a->v[c] = (e2 * u1 - e1 * u2) / det;
+            o[s][c] = p[0].pos[c] - a->u[c] * p[0].uv[0] / div - a->v[c] * p[0].uv[1] / div;
+        }
+    }
+    for (int c = 0; c < 3; c++) a->o[c] = o[0][c], a->w[c] = o[1][c] - o[0][c];
+    return true;
+}
+static int leaf_solid(const Mesh *m, const float rect[4], int ax, float lo, float hi, Vertex *v, int nv, int cap) {
+    bool on[LEAF_H][LEAF_W], key[LEAF_H][LEAF_W];
+    int l = LEAF_W, r = 0, t = LEAF_H, b = 0, n = 0;
+    float div = rect[2] / LEAF_W;
+    LeafAt a;
+    if (nv != 36 || !m->atlas || !leaf_at(v, div, &a)) return nv;
+    for (int y = 0; y < LEAF_H; y++)
+        for (int x = 0; x < LEAF_W; x++) {
+            size_t px = (size_t)(rect[0] + ((float)x + 0.5f) * div), py = (size_t)(rect[1] + ((float)y + 0.5f) * div);
+            on[y][x] = m->atlas[(py * ATLAS_SIZE + px) * 4 + 3] > 127;
+            if (on[y][x]) l = MIN(l, x), r = MAX(r, x + 1), t = MIN(t, y), b = MAX(b, y + 1);
+        }
+    if (r <= l || b <= t) return nv;
+    leaf_keyhole(on, key);
+    /* Original 005 has a single opaque texel suspended in the cross.
+     * Open only this pattern, keeping the source picture intact. */
+    for (int y = 1; y < LEAF_H - 2; y++) for (int x = 1; x < KEY_X - 1; x++) {
+        if (on[y][x] && key[y-1][x] && key[y+1][x] && key[y+2][x] &&
+            key[y][x-1] && key[y][x+1]) {
+            on[y][x] = false;
+            key[y][x] = true;
+        }
+    }
+    int cx, cy;
+    bool cross = leaf_cross(key, &cx, &cy);
+    float h0 = a.o[ax] + a.u[ax] * LEAF_W, h1 = h0 + a.w[ax];   /* (the hinge side's two corners; pixel 0 is the free side) */
+    if (a.o[ax] + a.w[ax] * 0.5f > (lo + hi) * 0.5f) a.o[ax] += MAX(0, lo - MIN(h0, h1));
+    else a.o[ax] -= MAX(0, MAX(h0, h1) - hi);
+    float su = (float)LEAF_W / (float)(r - l), sv = (float)(LEAF_H - LEAF_TOP) / (float)(b - t);
+    /* the place of picture pixel corner (x, y), at the near (0) or far (1) face */
+#define LP(P, x, y, s) for (int c_ = 0; c_ < 3; c_++) (P)[c_] = a.o[c_] + a.u[c_] * ((float)((x) - l) * su) + a.v[c_] * (LEAF_TOP + (float)((y) - t) * sv) + a.w[c_] * (float)(s)
+    float p[4][3], wl = sqrtf(a.w[0] * a.w[0] + a.w[1] * a.w[1] + a.w[2] * a.w[2]);
+    if (wl < 1e-5f) return nv;
+    /* One closed surface. Each face is the same grid with the five
+     * cells of the cross omitted. Each boundary edge sweeps through
+     * the leaf, so a welded export has no T-junctions or internal caps. */
+    if (cross && cx-1 > l && cx+2 < r && cy > t && cy+4 < b) {
+        static const int dx[4] = {0,1,1,0}, dy[4] = {1,1,0,0};
+        static const int nx[4] = {0,1,0,-1}, ny[4] = {1,0,-1,0};
+        static const float none[4], blank[4][2];
+        const float lip = div > 1 ? 0.375f : 0;
+        const float depth = lip ? 0.12f : 0;
+        const float x[6] = {l,cx-1,cx,cx+1,cx+2,r}, y[6] = {t,cy,cy+1,cy+2,cy+4,b};
+        const float offset[6] = {0,-lip,-lip,lip,lip,0};
+        /* 40 face quads, 20 outside, 12 inside and optionally 24 bevels. */
+        if (cap < (lip ? 576 : 432)) return nv;
+#define CUT(X,Y) (((X)==2 && (Y)>=1 && (Y)<=3) || ((Y)==2 && (X)>=1 && (X)<=3))
+        for (int row = 0; row < 5; row++) for (int col = 0; col < 5; col++) {
+            if (CUT(col,row)) continue;
+            float face[2][4][3];
+            for (int side = 0; side < 2; side++) {
+                float uv[4][2], normal[3];
+                for (int c = 0; c < 3; c++) normal[c] = (side ? 1 : -1) * a.w[c] / wl;
+                for (int j = 0; j < 4; j++) {
+                    int ix = col + dx[j], iy = row + dy[j], at = side ? 3-j : j;
+                    float u = x[ix] + offset[ix], w = y[iy] + offset[iy];
+                    LP(face[side][j], u, w, side);
+                    memcpy(p[at], face[side][j], sizeof p[at]);
+                    uv[at][0] = u * div;
+                    uv[at][1] = w * div;
+                }
+                n += quad4(v+n, p, uv, rect, normal, 5);
+            }
+            for (int j = 0; j < 4; j++) {
+                int u = col + nx[j], w = row + ny[j], next = (j+1)%4;
+                bool inner = CUT(u,w);
+                if (!inner && u >= 0 && u < 5 && w >= 0 && w < 5) continue;
+                float axis[3], length = 0;
+                for (int c = 0; c < 3; c++) {
+                    axis[c] = nx[j]*su*a.u[c] + ny[j]*sv*a.v[c];
+                    length += axis[c]*axis[c];
+                }
+                length = sqrtf(length);
+                for (int c = 0; c < 3; c++) axis[c] /= length;
+                float ring[2][4][3];
+                memcpy(ring, face, sizeof ring);
+                if (inner && lip) {
+                    for (int side = 0; side < 2; side++) {
+                        float sign = side ? -1 : 1, normal[3];
+                        float slope = lip * length / (depth * wl);
+                        for (int c = 0; c < 3; c++)
+                            normal[c] = (axis[c] - sign*slope*a.w[c]/wl)/sqrtf(1+slope*slope);
+                        for (int end = 0; end < 2; end++) {
+                            int k = end == side ? next : j;
+                            memcpy(p[end], ring[side][k], sizeof p[end]);
+                            LP(ring[side][k], x[col+dx[k]], y[row+dy[k]], side+sign*depth);
+                            memcpy(p[3-end], ring[side][k], sizeof p[end]);
+                        }
+                        quad4(v+n, p, blank, none, normal, 1);
+                        for (int q = 0; q < 6; q++) {
+                            float tone = (q == 0 || q == 1 || q == 3) ? 0.51f : 0.20f;
+                            v[n+q].color[0] = v[n+q].color[1] = tone;
+                            v[n+q].color[2] = tone * 1.04f;
+                        }
+                        n += 6;
+                    }
+                }
+                memcpy(p[0],ring[0][next],sizeof p[0]);
+                memcpy(p[1],ring[0][j],sizeof p[1]);
+                memcpy(p[2],ring[1][j],sizeof p[2]);
+                memcpy(p[3],ring[1][next],sizeof p[3]);
+                if (inner) {
+                    quad4(v+n,p,blank,none,axis,1);
+                    for (int q = 0; q < 6; q++) for (int c = 0; c < 3; c++) v[n+q].color[c] = 0.015f;
+                    n += 6;
+                } else {
+                    float uv[4][2];
+                    for (int q = 0; q < 4; q++) {
+                        int k = q == 0 || q == 3 ? next : j;
+                        float d = q < 2 ? 1.05f : 1.95f;
+                        int ix = col+dx[k], iy = row+dy[k];
+                        uv[q][0] = (x[ix]+offset[ix]-nx[j]*d)*div;
+                        uv[q][1] = (y[iy]+offset[iy]-ny[j]*d)*div;
+                        /* Grain runs across the solid top cap. Rotate a strip
+                         * of the unbroken middle board clear of both straps. */
+                        if (ny[j] < 0 && t == 13 && !on[32][15]) {
+                            uv[q][0] = (10.0f+d)*div;
+                            uv[q][1] = (30.0f + 20.0f*(x[ix]+offset[ix]-l)/(r-l))*div;
+                        }
+                    }
+                    n += quad4(v+n,p,uv,rect,axis,5);
+                }
+            }
+        }
+#undef CUT
+        return n;
+    }
+    /* Split both faces at changes in the key silhouette. An empty span
+     * emits no triangles, even for picking and rays that ignore alpha.
+     */
+    float y0 = (float)t;
+    for (int y = t, next; y < b; y = next) {
+        next = y + 1;
+        while (next < b && !memcmp(key[y], key[next], KEY_X * sizeof(bool))) next++;
+        float y1 = (float)next;
+        for (int x = l; x < r;) {
+            if (key[y][x]) { x++; continue; }
+            int start = x++;
+            while (x < r && !key[y][x]) x++;
+            float x0 = start, x1 = x;
+            float u0 = x0 * div, u1 = x1 * div, v0 = y0 * div, v1 = y1 * div;
+            float uv[4][2] = {{u0, v1}, {u1, v1}, {u1, v0}, {u0, v0}};
+            if (n + 12 > cap) return n;
+            for (int s = 0; s < 2; s++) {
+                float k = (s ? 1.0f : -1.0f) / wl, nn[3] = {a.w[0]*k, a.w[1]*k, a.w[2]*k};
+                LP(p[0], x0, y1, s); LP(p[1], x1, y1, s);
+                LP(p[2], x1, y0, s); LP(p[3], x0, y0, s);
+                n += quad4(v + n, p, uv, rect, nn, 5);
+            }
+        }
+        y0 = y1;
+    }
+    /* the sides: along each line between two columns (way 0) or two rows (1), a run of pixels drawn on one side only */
+#define ON(line, i) ((line) >= 0 && (line) < across && (way ? on[line][i] : on[i][line]))
+    for (int way = 0; way < 2; way++) {
+        int across = way ? LEAF_H : LEAF_W, along = way ? LEAF_W : LEAF_H;
+        const float *dir = way ? a.v : a.u;
+        float dl = sqrtf(dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2]);
+        for (int q = 0; q <= across; q++)
+            for (int i = 0; i < along; ) {
+                int back = ON(q - 1, i), front = ON(q, i), i0 = i++;
+                if (back == front) continue;
+                int in = front ? 1 : -1, first = front ? q : q - 1;   /* (first: the run's own line of pixels) */
+                /* a pixel in, two wide, where that much is drawn: 0-2 lines more past the first */
+                /* (beside the keyhole, 3: the picture's row above it, or the hole is on the leaf's edge as a notch) */
+#define KEYED(i) (!way && first + in * 3 >= 0 && first + in * 3 < across && (key[i][first + in] || key[i][first + in * 2] || key[i][first + in * 3]))
+#define DEEP(i) (KEYED(i) ? 3 : !ON(first + in, i) ? 0 : ON(first + in * 2, i) ? 2 : 1)
+                int deep = DEEP(i0);
+                while (i < along && ON(q - 1, i) == back && ON(q, i) == front && DEEP(i) == deep) i++;
+                int above = deep == 3 ? MAX(0, i0 - 1) : -1;
+#undef DEEP
+#undef KEYED
+                if (n + 6 > cap) return n;
+                float c0 = ((float)(first + in * (deep > 0)) + (front ? 0.02f : 0.98f)) * div, c1 = c0 + (float)in * (deep > 1 ? 1.96f : 0.96f) * div;
+                float e0 = i0 * div + 0.001f, e1 = i * div - 0.001f;
+                if (above >= 0) e0 = ((float)above + 0.1f) * div, e1 = ((float)above + 0.5f) * div;
+                float k = -(float)in / dl, nn[3] = {dir[0] * k, dir[1] * k, dir[2] * k};
+                float uv[4][2] = {{c0, e0}, {c1, e0}, {c1, e1}, {c0, e1}};
+                if (way) for (int j = 0; j < 4; j++) { float x = uv[j][0]; uv[j][0] = uv[j][1], uv[j][1] = x; }
+                for (int j = 0; j < 4; j++) {
+                    int e = j < 2 ? i0 : i, far = j == 1 || j == 2;
+                    LP(p[j], way ? e : q, way ? q : e, far);
+                }
+                int hole = front ? q - 1 : q;   /* (the clear side's line) */
+                if (hole >= 0 && hole < across && (way ? key[hole][i0] : key[i0][hole])) {
+                    static const float none[4];
+                    quad4(v + n, p, uv, none, nn, 1);
+                    for (int j = 0; j < 6; j++) v[n+j].color[0] = v[n+j].color[1] = v[n+j].color[2] = 0.015f;
+                    n += 6;
+                } else n += quad4(v + n, p, uv, rect, nn, 5);
+            }
+    }
+#undef ON
+#undef LP
+    return n;
+}
+/* the frame's faces inside the opening, one flat colour in the original: the wall's own stone, a pixel of it as big as on
+ * the wall */
+static void frame_stone(Vertex *v, int nv, const float wrect[4], float ceil) {
+    for (int i = 0; i < nv; i++) {
+        if (v[i].rect[2] > 0) continue;
+        const float *p = v[i].pos;
+        bool level = fabsf(v[i].nrm[1]) > 0.5f, x = fabsf(v[i].nrm[0]) > 0.5f;
+        v[i].uv[0] = (level || !x ? p[0] - floorf(p[0]) : p[2] - floorf(p[2])) * 64;
+        v[i].uv[1] = level ? (p[2] - floorf(p[2])) * 64 : (ceil - p[1]) * 64;
+        memcpy(v[i].rect, wrect, 16);
+        v[i].color[0] = v[i].color[1] = v[i].color[2] = 1, v[i].color[3] = 5;
+    }
+}
+
 int world_door_model_quads(const Level *lv, const Mesh *m, const Door *d, const Object *o, Vertex *out, int cap) {
     if (!models_ready()) return 0;
     const Tile *t = &lv->tile[d->tz * 64 + d->tx];
@@ -758,7 +1040,8 @@ int world_door_model_quads(const Level *lv, const Mesh *m, const Door *d, const 
      * (objyloc -= 0xC0), a moving door's always; a portcullis is raised by its steps instead */
     if (!portcullis && (steps || moving)) pos[1] -= 0.75f;
     wall_rect(lv, t, wrect);
-    int n = 0;
+    int n = 0, ax = d->heading == 0 || d->heading == 4 ? 2 : 0;   /* (ax: along the passage) */
+    float lo = 1e9f, hi = -1e9f;
     /* the frame: model 1, the wall's texture, its colour the texture's own; variable 3 the open steps (the portcullis
      * counts as open: its bars are the opening); the delta point reaches the ceiling from 0xD0 up */
     {
@@ -778,11 +1061,14 @@ int world_door_model_quads(const Level *lv, const Mesh *m, const Door *d, const 
            as the walls' are (it was the whole texture squeezed into the strip); BE restores the full height for the posts */
         mi.tex_vscale = mi.delta_y > 0.001f ? mi.delta_y : 0.001f;
         n += models_place(&mi, out + n, cap - n);
+        frame_stone(out, n, wrect, ceil);
+        for (int i = 0; i < n; i++) lo = MIN(lo, out[i].pos[ax]), hi = MAX(hi, out[i].pos[ax]);
     }
     /* the leaf */
     {
         ModelInst mi;
         int model = portcullis ? 12 : secret ? 15 : 14;
+        bool pictured = false;
         inst_init(&mi, model, pos, turn);
         mi.vars[3] = portcullis ? steps + 1 : (d->open > 0.001f ? 1 : 0);
         if (portcullis) {
@@ -806,11 +1092,12 @@ int world_door_model_quads(const Level *lv, const Mesh *m, const Door *d, const 
             if (secret) { memcpy(mi.rect, wrect, 16); atlas_colour(m, wrect, mi.var0_rgb); }
             else {
                 int pic = k < 6 ? lv->doors[k] : -1;
-                if (pic >= 0 && pic < 16 && m->door_w[pic]) door_rect(m, pic, mi.rect);
+                if (pic >= 0 && pic < 16 && m->door_w[pic]) door_rect(m, pic, mi.rect), pictured = true;
                 else memcpy(mi.rect, wrect, 16);
             }
         }
-        n += models_place(&mi, out + n, cap - n);
+        int nv = models_place(&mi, out + n, cap - n);
+        n += pictured ? leaf_solid(m, mi.rect, ax, lo, hi, out + n, nv, cap - n) : nv;
     }
     return n;
 }

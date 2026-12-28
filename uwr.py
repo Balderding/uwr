@@ -3,8 +3,9 @@
     python uwr.py build [windows|linux|all]     the programs (windows when not said)
     python uwr.py try                           a game folder with the last build, to play: work/game-NAME/uwr.exe
     python uwr.py test [quick|levels|menu|all]  the checks (all when not said); the game runs hidden
-    python uwr.py install                       the last build into your game folder; what it replaces is kept in build/backup
-    python uwr.py release DATE COMMIT           release/uwr-preview-DATE-windows.zip and -linux.zip (COMMIT: the public repository's)
+    python uwr.py install                       the last build and the art into your game folder; what they replace is kept in build/backup
+    python uwr.py art [add|approve KIND/NNN]    the pictures we drew: art/codex.md, tools/art.py
+    python uwr.py release DATE [--online]       a preview made and checked here; with --online, that one put on GitHub: tools/publish.py
 
     --area NAME    a build of its own name (dev when not said), so several can stand beside each other
     --to FOLDER    install: another game folder than UWR_GAME
@@ -17,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 ROOT = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(ROOT, 'tools'))
 from uwr_paths import TOOLS
-import gamerun, menuguide
+import art, gamerun, menuguide, publish
 
 WIN = 'port/win32/'
 CLANG = [os.path.join(TOOLS, 'llvm', '23.1.4', 'bin', 'clang.exe'), '--target=x86_64-w64-windows-gnu', '--sysroot=' + TOOLS.replace('\\', '/') + '/gcc/mingw64',
@@ -30,7 +31,7 @@ UNITS = {'settings': '', 'menuaz': 'LABELS', 'quicksave': '', 'minimap': '', 'se
          'firstrun': 'src/base.c %srlog.c DIR' % WIN, 'models': 'src/models.c src/base.c %srlog.c GAME' % WIN,
          'uwjournal': '{0}uwjstore.c {0}uwjournal.c DIR'.format(WIN), 'uwacmat': '{0}uwacmat.c {0}rlog.c DIR'.format(WIN),
          'uwacoustic': '{0}uwacoustic.c {0}uwacmat.c {0}rlog.c'.format(WIN)}
-SCRIPTS = {'the guide has every setting': ['tools/menuguide.py', '--check']}   # (that the shaders and C agree is checked in every build)
+SCRIPTS = {'the guide has every setting': ['tools/menuguide.py', '--check'], 'the art is as listed': ['tools/art.py']}   # (that the shaders and C agree is checked in every build)
 
 
 def tool(*args, **env):
@@ -131,24 +132,25 @@ def install(a):
     for s, d in new: shutil.copy2(s, os.path.join(G, d))
     for f in gamerun.OLD_PROGRAMS:   # (programs of the DirectX version and DLSS 5: no longer used; kept in the backup)
         if os.path.exists(os.path.join(G, f)): os.remove(os.path.join(G, f))
+    print('%d pictures changed' % art.install(G, keep))
     print('installed in %s\nto go back: copy everything in %s over it' % (G, keep))
 
 
 def release(a):
-    for system in ('windows', 'linux'): tool('tools/release.py', system, a.date, a.commit, UWR_AREA=a.area)
-    print('in release/: uwr-preview-%s-windows.zip, uwr-preview-%s-linux.zip' % (a.date, a.date))
+    return publish.online(a) if a.online else publish.make(a, build, test)
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter, usage='uwr.py COMMAND ...')
     s = p.add_subparsers(dest='command', required=True, metavar='')
-    for name, f in (('build', build), ('try', try_it), ('test', test), ('install', install), ('release', release)):
+    for name, f in (('build', build), ('try', try_it), ('test', test), ('install', install), ('art', lambda a: art.run(a.words, gamerun.INSTALLED)), ('release', release)):
         c = s.add_parser(name)
         c.set_defaults(run=f), c.add_argument('--area', default=os.environ.get('UWR_AREA') or 'dev')
         if name == 'build': c.add_argument('what', nargs='?', default='windows', choices=('windows', 'linux', 'all'))
         if name == 'test': c.add_argument('what', nargs='?', default='all', choices=('quick', 'levels', 'menu', 'all')), c.add_argument('--accept', action='store_true')
         if name == 'install': c.add_argument('--to')
-        if name == 'release': c.add_argument('date'), c.add_argument('commit')
+        if name == 'art': c.add_argument('words', nargs='*')
+        if name == 'release': c.add_argument('date'), c.add_argument('--online', action='store_true')
     a = p.parse_args()
     return a.run(a)
 

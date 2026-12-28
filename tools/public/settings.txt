@@ -16,13 +16,14 @@ object_shadows 1
 # the sprites' depth, 1 texel (0 none), and light bouncing more than once (1: one bounce)
 sprite_height 1
 rt_bounces 2
+gfx_paths 2
 smooth_motion 1
 light_adaptation auto
 fx_particles 1
 fx_decals 1
 fx_water 1
-# the redrawn item pictures (Esc, Sprites, Item style): 3 is 128px sprites, 0 the original's
-world_items_3d 3
+# the pictures are the original game's; ours are chosen in the Esc menu (Sprites)
+world_items_3d 0
 
 # sound
 fx_audio 1

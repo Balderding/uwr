@@ -6,21 +6,6 @@ Where a line names one system, that file is in that system's package only.
 Nothing of Ultima Underworld itself is in the package: uwr reads the player's own copy. Ultima Underworld belongs to
 its owners (Electronic Arts); this project is not affiliated with or endorsed by them.
 
-## The redrawn item pictures
-
-uwr/newart/8x/objects/: 113 item pictures, drawn anew for uwr with AI tools after the look of the game's own small item
-pictures. None of the game's own picture files are here. They are not under the MIT licence: the look of the items they
-follow belongs to the owners of Ultima Underworld. If the owners ask, the pictures will be taken out. The game plays the
-same without them: delete the folder, or choose Sprites in the Esc menu (Sprites tab, Item style).
-
-## The redrawn doors and wall pictures
-
-uwr/newsprites/: 13 doors, 16 pictures of buttons, levers and pull rings, and 10 of writings and gravestones, drawn anew
-for uwr with AI tools after the look of the game's own small pictures. None of the game's own picture files are here.
-They are not under the MIT licence: the look they follow belongs to the owners of Ultima Underworld. If the owners ask,
-the pictures will be taken out. The game plays the same without them: delete the folder, or choose Original at Door art
-and Wall art in the Esc menu (Sprites tab).
-
 ## uwr's own code (MIT)
 
 uwr.exe (Windows), uwr-linux and libuwview.so (Linux), uwview.dll

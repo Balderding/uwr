@@ -176,13 +176,11 @@ static const float4 SHADES[8] = {float4(56, 5, -3, 3), float4(46, 4, -3, 3), flo
 static const float LIGHTDAT[16] = {1.000, 0.934, 0.885, 0.826, 0.764, 0.710, 0.650, 0.591,
                                    0.535, 0.478, 0.422, 0.365, 0.315, 0.261, 0.206, 0.140};
 // d3: the distance to the eye; dh: across the floor (the grid's cells)
-// The user's reach (as our own version had it): the light dies smoothly by 3 tiles across the floor from the eye,
-// and the bounced light with it (the light's range); no cell steps (the original's whole-cell cut-off left the
-// floor ending in a hard line before the walls). dh: the distance across the floor.
-static const float TORCH_REACH = 3.0;
+// dh: the distance across the floor; the reach is the light level's (SHADES: 3 to 7 tiles), and LIGHT_CUT ends them all.
 // every light reaches 10% less far (the user, 2026-11-16): the player's light here (its level's reach x this), the
 // placed and burning lights where their range is handed over (render.h's RENDER_LIGHT_REACH, the same number)
 static const float LIGHT_REACH = 0.9;
+#include "falloff.hlsli"
 // The lights' fade by distance (the user, 2026-11-16: "at 2 tiles the rays go 50% and 3 tiles they're 30% and fade
 // off from there 1 tile to 0 ... for all of the light sources"): on the screen 100% at the light, 50% at 2 tiles, 30%
 // at 3, nothing from 4, straight lines between, for a light of 3 tiles' reach (the player's at the lower light
@@ -191,15 +189,13 @@ static const float LIGHT_REACH = 0.9;
 // LIGHT_REACH's cut (the fade ends at 4/3 of the reach). hdrout.w > 0.5: on (settings light_fade, the Esc menu's
 // Light fade row); off: everything as before.
 static const float FADE_END = 4.0 / 3.0;   // where the fade is over, in reaches
-static const float FADE_LEVEL = 1.16;      // a placed light at a tile as bright as the inverse square had it
-float light_fade(float x) { return x < 2 ? 1 - 0.25 * x : x < 3 ? 0.5 - 0.2 * (x - 2) : saturate(0.3 * (4 - x)); }
+static const float FADE_LEVEL = 1.64;      // a placed light at a tile as bright as the inverse square had it
 // how far inside a light's reach (1 well inside, 0 where its light is gone): full to where the fade is at 30%
 float fade_window(float x) { return saturate(light_fade(x) / 0.3); }
 float original_light(float d3, float dh, uint level) {
     // level 0, no light carried: the player's eyes (the user, 2026-11-11), a fifth shorter: 2.4 tiles, not 3
     if ((level & 7) == 0) { d3 *= 1.25; dh *= 1.25; }
     float4 s = SHADES[level & 7];
-    if (hdrout.w > 0.5) return light_fade(dh * 3.0 / s.w);   // (the user's fade: the screen's share, raised by the caller)
     float R = s.w * LIGHT_REACH;   // the original's reach for the light level (SHADES.DAT's curvrad: 3 3 4 4 5 6 7 7 tiles; a torch 4)
     if (dh >= R) return 0;
     float shade = min(max(0, 8 * d3 * s.x / 64 + s.z) + s.y, 15);
@@ -240,12 +236,15 @@ float3 light_term(uint k, float3 p, float3 Ng, float3 N, out float3 L, out float
             return ng0 > 0.15 ? clamp(saturate(dot(N, L)) / ng0, 0, 1.6) : 1;
         }
         float dh = length(p.xz - lights[0].col.xz);
+        if (dh >= LIGHT_CUT) return 0;
         // the distance as smooth_over measures it: the depth along the view scaled by the zoom (rtlim.w),
         // the rest as it is (INSTANCE.ASM's scale_matrix)
         float3 v = p - lights[0].col.xyz;
         float depth = mul(vp_nojit, float4(p, 1)).w, side2 = max(dot(v, v) - depth * depth, 0);
         float k = rtlim.w > 0 ? rtlim.w : 1;
-        float b = pow(original_light(sqrt(side2 + depth * depth * k * k), dh, (uint)lv), ex);
+        uint level = (uint)lv & 7;
+        float b = hdrout.w > 0.5 ? falloff(level ? dh : dh * 1.25, SHADES[level].w, 1.0 / post.z)   // (level 0: the eyes, as original_light)
+                                 : pow(original_light(sqrt(side2 + depth * depth * k * k), dh, level), ex);
         if (pj < 4) {   // the flame: the picked puff's light against the centre's (the original's falloff kept on average)
             float3 Lj = src - p;
             float dj2 = dot(Lj, Lj);
@@ -260,16 +259,19 @@ float3 light_term(uint k, float3 p, float3 Ng, float3 N, out float3 L, out float
         float ng = dot(Ng, L), lean = ng > 0.15 ? clamp(saturate(dot(N, L)) / ng, 0, 1.6) : 1;
         return b * lean * pr.w * torchc.rgb;   // pr.w: the flame's flicker (uwview.c); torchc: its colour (black body)
     }
+    const float dh = length(Lv.xz);
+    if (dh >= LIGHT_CUT) return 0;
     const bool fade = hdrout.w > 0.5;
     const float Rf = max(pr.w / LIGHT_REACH, 1e-3);   // the light's own range (pr.w is it x LIGHT_REACH)
     if (k != 0 && lights[k].info.z > 0.5) {
         // a light that floods its room like a liquid (the moonstone; lights.h LIGHT_FLOOD): the same on every face
-        // of the tiles it has run to (their lists), whichever way it faces and whatever stands between, thinning out
-        // from half its range to the end of its fade; no shadow (src: the point itself)
+        // of the tiles it has run to (their lists), whichever way it faces and whatever stands between, fading as
+        // every light does; no shadow (src: the point itself)
         src = p + Ng * 0.02, L = N;
-        return lights[k].col.rgb * (1 - smoothstep(Rf * 0.5, Rf * FADE_END, d));
+        return lights[k].col.rgb * (fade ? falloff(d, Rf, 1.0 / post.z) * FADE_LEVEL : 1 - smoothstep(Rf * 0.5, Rf * FADE_END, d));
     }
-    if (fade ? d >= Rf * FADE_END : d > pr.w) return 0;
+    const float share = fade ? falloff(d, Rf, 1.0 / post.z) * FADE_LEVEL : 0;
+    if (fade ? share <= 0 : d > pr.w) return 0;
     float w = saturate(1 - pow(d / pr.w, 4));
     float soft = k == 0 ? 0.6 : 0.15, scale = k == 0 ? (1 + 0.6) / (1 + 0.15) : 1;
     if (pj < 4) {   // a flame: the picked puff's light, cosine and inverse square from where it is, times the sum
@@ -277,11 +279,11 @@ float3 light_term(uint k, float3 p, float3 Ng, float3 N, out float3 L, out float
         float dj2 = dot(Lj, Lj);
         L = Lj * rsqrt(max(dj2, 1e-8));
         if (dot(Ng, L) <= 0) return 0;
-        if (fade) return lights[k].pcol[pj].rgb * W * saturate(dot(N, L)) * light_fade(sqrt(dj2) * 3.0 / Rf) * FADE_LEVEL;
+        if (fade) return lights[k].pcol[pj].rgb * W * saturate(dot(N, L)) * clamp((d2 + 0.6) / (dj2 + 0.6), 0.75, 1.3) * share;
         return lights[k].pcol[pj].rgb * W * saturate(dot(N, L)) * w * w * scale / (dj2 + soft);
     }
     if (dot(Ng, L) <= 0) return 0;
-    if (fade) return lights[k].col.rgb * saturate(dot(N, L)) * light_fade(d * 3.0 / Rf) * FADE_LEVEL;
+    if (fade) return lights[k].col.rgb * saturate(dot(N, L)) * share;
     return lights[k].col.rgb * saturate(dot(N, L)) * w * w * scale / (d2 + soft);
 }
 
@@ -295,6 +297,7 @@ float reach_window(float3 p) {
         if (k == NO_LIGHT) break;
         if (k == NO_LIGHT - 1) continue;
         if (k == 0 && lights[0].col.w > 1.5 && rtlim.w < 0) { r = 1; continue; }   // full bright: everywhere
+        if (length(p.xz - (k == 0 && lights[0].col.w > 1.5 ? lights[0].col.xz : lights[k].pr.xz)) >= LIGHT_CUT) continue;
         if (k == 0 && lights[0].col.w > 1.5) {   // the player's light: 3 tiles across the floor from the eye, as it lights
             float R = SHADES[(uint)(lights[0].col.w - 2) & 7].w * LIGHT_REACH;   // its level's reach, as it lights
             if (hdrout.w > 0.5) r = max(r, fade_window(length(p.xz - lights[0].col.xz) * 3.0 * LIGHT_REACH / R));
@@ -358,6 +361,9 @@ float3 bounce_at(StructuredBuffer<float4> buf, float3 p, float3 n) {
             float facing = saturate(dot(n, normalize(pp - p + n * 0.001)) * 0.5 + 0.6);
             float w = max(wxz, 1e-3) * (m ? ak : 1 - ak) * facing;
             if (w <= 0) continue;
+            // a probe behind a corner, a pillar or a step gives nothing here
+            if (traced_on(T_PROBES) && (any(c != int2(floor(p.xz))) || t.x != 1)
+                && (blocked(lerp(p, pp, 0.25)) || blocked(lerp(p, pp, 0.5)) || blocked(lerp(p, pp, 0.75)))) continue;
             sum += cube_eval(buf, probe_index(c, k), n) * w;
             wsum += w;
         }

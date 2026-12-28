@@ -391,7 +391,7 @@ float seen(float3 a, float3 b) {
         SVtx v0 = sverts[p * 3];
         float bt = 0;
         float k = v0.col.a;
-        if (k > 3.25 && k < 4.5) continue;                     // glass, a flame, a spark: no shadow
+        if (k > 3.2 && k < 4.5) continue;                      // grass, glass, a flame, a spark: no shadow
         float2 uv;
         if (box) {
             if (!card_across(p, a, r.Direction, r.TMin, r.TMax, false, bt, uv)) continue;
@@ -409,21 +409,41 @@ float seen(float3 a, float3 b) {
     return visible_grid(a, b);
 #endif
 }
+// T_SMOKE: how thick the fog and smoke is all the way from a to b, as far as the box goes: long steps in clear air, short
+// ones in thick smoke, 48 at most
+float tau_all(float3 a, float3 b) {
+    float3 d = b - a;
+    float len = length(d), t = 0, tau = 0, step_ = vdims.w;
+    if (len < 1e-5) return 0;
+    d /= len;
+    [loop] for (int i = 0; i < 48 && t < len; i++) {
+        float ds = min(len - t, max(step_, (len - t) / (48 - i)));
+        float3 p = a + d * (t + 0.5 * ds);
+        if (!inside(p, vorg, 0.5)) break;
+        float ext, glow;
+        float3 sca;
+        matter(max(DAs.SampleLevel(vsamp, tex_at(p), 0).xy, 0), ext, sca, glow);
+        ext *= light_self, tau += ext * ds, t += ds;
+        if (tau > 32) break;
+        step_ = vdims.w * lerp(1.5, 0.5, saturate(ext * vdims.w * 4));
+    }
+    return tau;
+}
 // through the fog and smoke between a cell and its light (six steps, three tiles at most)
 float through(float3 a, float3 b) {
     float3 d = b - a;
     float len = min(length(d), 3.0);
     d = normalize(d) * len / 6;
     float tau = 0;
-    [unroll] for (int k = 1; k <= 6; k++) {
+    if (traced_on(T_SMOKE)) tau = tau_all(a, b);
+    else [loop] for (int k = 1; k <= 6; k++) {
         float3 p = a + d * (k - 0.5);
         if (!inside(p, vorg, 0.5)) break;
         float ext, glow;
         float3 sca;
         matter(max(DAs.SampleLevel(vsamp, tex_at(p), 0).xy, 0), ext, sca, glow);
-        tau += ext;
+        tau += ext * (len / 6 * light_self);
     }
-    tau *= len / 6 * light_self;
     // the light scattered on from cell to cell gets further in than the straight beam (Wrenninge's octaves: each a
     // beam of half the strength that sees half the fog); light_multi: how much of that there is
     float one = exp(-tau), many = (one + 0.5 * exp(-0.5 * tau) + 0.25 * exp(-0.25 * tau)) / 1.75;
@@ -489,7 +509,7 @@ void cs_light(uint id : SV_DispatchThreadID) {
                     float3 dir;
                     float dd;
                     if (!lava_near(c0 + int2(dx, dz), p, dir, dd)) continue;
-                    float3 e = LAVA_GLOW * (0.6 / dd * exp(-0.25 * ext * light_self * min(sqrt(dd), 1.0)));
+                    float3 e = LAVA_GLOW * (0.6 / dd * (traced_on(T_SMOKE) && light_self > 0 ? through(p, p + dir * sqrt(dd)) : exp(-0.25 * ext * light_self * min(sqrt(dd), 1.0))));
                     sum += e;
                     float w = lum(e);
                     dsum += dir * w, lsum += w;
@@ -499,7 +519,7 @@ void cs_light(uint id : SV_DispatchThreadID) {
         // the room's bounced light (the probes: what arrives from all six sides, evenly)
         if (light_room > 0) {
             static const float3 DG = float3(0.57735, 0.57735, 0.57735);
-            sum += 0.5 * (bounce_at(probes, p, DG) + bounce_at(probes, p, -DG)) * look.y * light_room;
+            sum += 0.5 * (bounce_at(probes, p, DG) + bounce_at(probes, p, -DG)) * look.y * light_room * reach_window(p);
         }
 #endif
         float keep = old.a > 0.5 ? saturate(light_keep) : 0;

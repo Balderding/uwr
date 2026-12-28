@@ -14,6 +14,9 @@
 #include "base.h"
 #include "level.h"
 
+/* no light goes further across the floor, in tiles (falloff.hlsli's LIGHT_CUT, the same number) */
+#define LIGHT_CUT 6.0f
+
 #define MAX_LIGHTS 1024
 #define TILE_LIGHTS 8  /* the most lights shading one tile */
 #define NO_LIGHT 0xFFFFFFFFu

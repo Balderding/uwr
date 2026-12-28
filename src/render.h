@@ -55,8 +55,11 @@ typedef struct {
     bool dither;           /* fine noise that hides the 8 bit picture's bands */
     bool mirror;           /* creatures, objects, doors and fires in the reflections (ray tracing) */
     bool steady;           /* the pictures' shadows cast as if they faced the light, not the eye (ray tracing) */
+    bool clean;            /* the grain of the traced light cleaned (clean.hlsl; Ray Reconstruction does it itself) */
+    unsigned traced;       /* 2026-12-28, the Raytracing tab's switches: TRACED_ bits */
     int paths;             /* path tracing: the bounces followed from every pixel (ray tracing High only) */
 } Look;
+enum { TRACED_PICK = 1, TRACED_LAVA = 2, TRACED_SMOKE = 4, TRACED_PROBES = 8, TRACED_MOTION = 16 };   /* (cbuf.hlsli T_, the same) */
 /* what is hot this frame, nearest first (16 at most): position, w its radius, tiles */
 void render_set_heat(const float (*src)[4], int n);
 

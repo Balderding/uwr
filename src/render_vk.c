@@ -129,7 +129,7 @@ static struct {
     int atlas_rows;             /* > 0: the atlas's first rows wait in atlas_up for the next frame */
     Light placed[MAX_LIGHTS];
     int nplaced;
-    float prev_vp[16];
+    float prev_vp[16], prev_eye[3];
     bool have_prev;
     unsigned frame;
     char gpu[256], status[512];
@@ -629,7 +629,9 @@ static bool start_device(void)
     return true;
 }
 
+#include "render_vk_pass.h"
 #include "render_vk_glow.h"
+#include "render_vk_clean.h"
 static bool start_present(void)
 {
     VkDescriptorSetLayoutBinding b[7] = {
@@ -850,7 +852,7 @@ static VkPipeline scene_pipe_make(const unsigned char *fsc, size_t fsn, uint32_t
     VkPipelineDynamicStateCreateInfo ds = {VK_STRUCTURE_TYPE_PIPELINE_DYNAMIC_STATE_CREATE_INFO, .dynamicStateCount = 2, .pDynamicStates = dyn};
     /* colour, motion; and with ray tracing High the guides: albedo, specular, normal + roughness, how far the
        mirrored thing is */
-    VkFormat fmts[6] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
+    VkFormat fmts[6] = {VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16G16_SFLOAT, targets == 3 ? VK_FORMAT_R16G16B16A16_SFLOAT /* CL.plain */ : VK_FORMAT_R8G8B8A8_UNORM, VK_FORMAT_R8G8B8A8_UNORM,
                         VK_FORMAT_R16G16B16A16_SFLOAT, VK_FORMAT_R16_SFLOAT};
     VkPipelineRenderingCreateInfo ri = {VK_STRUCTURE_TYPE_PIPELINE_RENDERING_CREATE_INFO, .colorAttachmentCount = targets, .pColorAttachmentFormats = fmts,
                                         .depthAttachmentFormat = VK_FORMAT_D32_SFLOAT};
@@ -883,8 +885,10 @@ static void rt_start(void)
     VkResult r = vkCreateComputePipelines(V.dev, VK_NULL_HANDLE, 1, &ci, NULL, &T.probe);
     vkDestroyShaderModule(V.dev, m, NULL);
     if (r != VK_SUCCESS) return (void)logf_("render: the probes' pipeline failed (%d)\n", (int)r);
-    T.scene_rt = scene_pipe_make(SCENE_PS_RT_SPV, sizeof SCENE_PS_RT_SPV, 2);
+    T.scene_rt = scene_pipe_make(SCENE_PS_RT_SPV, sizeof SCENE_PS_RT_SPV, 3);
     if (!T.scene_rt) return;
+    if (!clean_start() && !CL.plain.view) return (void)logf_("render: out of GPU memory (the light's cleaning)\n");
+    if (!CL.ok) logf_("render: the light's cleaning failed (the traced light keeps its grain)\n");
     VkDescriptorSetAllocateInfo dai = {VK_STRUCTURE_TYPE_DESCRIPTOR_SET_ALLOCATE_INFO, .descriptorPool = V.dpool, .descriptorSetCount = 1, .pSetLayouts = &V.sdsl};
     if (vkAllocateDescriptorSets(V.dev, &dai, &T.pset) != VK_SUCCESS) return (void)logf_("render: the probes' set failed\n");
     for (int i = 0; i < 2; i++)
@@ -1192,7 +1196,7 @@ void render_shutdown(void)
            NGX asks for; the 2026-11-22 exit crash itself was its shutdown and our unflushed output: ngx_vk.c) */
         dlss_stop();
         drop_swapchain(VK_NULL_HANDLE);
-        glow_stop();
+        glow_stop(), clean_stop();
         if (V.present) vkDestroyPipeline(V.dev, V.present, NULL);
         if (H.pipe) vkDestroyPipeline(V.dev, H.pipe, NULL);
         free_img(&H.pic);
@@ -1378,6 +1382,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     transpose(view, DL.w2v), transpose(proj, DL.v2c);
     if (reset) memcpy(V.prev_vp, c->vp_nojit, 64);
     memcpy(c->vp_prev, V.prev_vp, 64);
+    memcpy(c->traced + 1, reset ? cam->pos : V.prev_eye, 12);
     if (!g_hold) g_hold_frame = V.frame;
     memcpy(c->eye, cam->pos, 12), c->eye[3] = (float)g_hold_frame;
     /* the light's size for soft shadows; bounced light; how much of the probes' old light they keep */
@@ -1405,7 +1410,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         if (L->kelvin > 0 && L->flame > 0.011f) {   /* a flame: its puffs (render_flame), its heat from its width */
             static const float still[2] = {0, 0};
             float Q = 1.5f * powf(L->flame / 0.05f, 1.4f);
-            render_flame(gl, L->pos, L->flame, Q, L->kelvin + 150.0f, (float)k * 0.6180339f, still, secs, L->intensity);
+            render_flame(gl, L->pos, L->flame, Q, L->kelvin + 150.0f, (float)k * 0.6180339f, still, secs, L->intensity, look->steady);
         } else if (L->kelvin > 0) {   /* a spark: a point, its colour from its temperature */
             float rgb[3];
             bb_at(L->kelvin + (f - 1.0f) * 900.0f, rgb);
@@ -1421,7 +1426,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
         if (g0->col[3] > 1.5f && !g_fullbright && !g_torch_steady) {
             float eye_keep[3];   /* (light 0's col.xyz is the eye, the original's falloff measures from it: kept) */
             memcpy(eye_keep, g0->col, 12);
-            render_flame(g0, g0->pr, 0.05f, 1.5f, 1750.0f, 0.37f, g_torch_vel, secs, 1.0f);
+            render_flame(g0, g0->pr, 0.05f, 1.5f, 1750.0f, 0.37f, g_torch_vel, secs, 1.0f, look->steady);
             memcpy(g0->col, eye_keep, 12);
         }
         else g0->info[0] = 0;
@@ -1565,11 +1570,18 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
                                                         .storeOp = VK_ATTACHMENT_STORE_OP_STORE,
                                                         .clearValue = {.color = {{g ? 0.0f : 0.5f, g ? 0.0f : 0.5f, g ? 0.0f : 0.5f, 0}}}};
             }
+        const bool traced = rt_live && !high, clean = traced && CL.ok && look->clean && V.level;
+        if (traced) {   /* the picture with nothing in its light's way (render_vk_clean.h) */
+            barrier(CL.plain.img, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL);
+            sa[2] = (VkRenderingAttachmentInfo){VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = CL.plain.view,
+                                                .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
+                                                .storeOp = clean ? VK_ATTACHMENT_STORE_OP_STORE : VK_ATTACHMENT_STORE_OP_DONT_CARE};
+        }
         VkRenderingAttachmentInfo da = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = V.depth.view,
                                         .imageLayout = VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_CLEAR,
                                         .storeOp = VK_ATTACHMENT_STORE_OP_STORE, .clearValue = {.depthStencil = {1.0f, 0}}};
         VkRenderingInfo sri = {VK_STRUCTURE_TYPE_RENDERING_INFO, .renderArea = {{0, 0}, {(uint32_t)V.cfg.w, (uint32_t)V.cfg.h}}, .layerCount = 1,
-                               .colorAttachmentCount = high ? 6u : 2u, .pColorAttachments = sa, .pDepthAttachment = &da};
+                               .colorAttachmentCount = high ? 6u : traced ? 3u : 2u, .pColorAttachments = sa, .pDepthAttachment = &da};
         vkCmdBeginRendering(V.cmd, &sri);
         if (V.level) {
             VkViewport svp = {0, (float)rh, (float)rw, -(float)rh, 0, 1};
@@ -1590,6 +1602,15 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
             }
         }
         vkCmdEndRendering(V.cmd);
+        if (traced) barrier(CL.plain.img, VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL);
+        if (clean) {   /* before the marks, the particles and the fog, which have no grain */
+            const VkImageLayout rd = VK_IMAGE_LAYOUT_SHADER_READ_ONLY_OPTIMAL, col = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL;
+            barrier(V.scene.img, col, rd), barrier(V.motion.img, col, rd);
+            barrier_a(V.depth.img, VK_IMAGE_ASPECT_DEPTH_BIT, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL, rd);
+            clean_draw(rw, rh, reset);
+            barrier(V.scene.img, rd, col), barrier(V.motion.img, rd, col);
+            barrier_a(V.depth.img, VK_IMAGE_ASPECT_DEPTH_BIT, rd, VK_IMAGE_LAYOUT_DEPTH_ATTACHMENT_OPTIMAL);
+        } else CL.fresh = false;
         if ((parts || decals) && V.level) {   /* the marks on the floor, then the particles: into the colour alone, the depth tested */
             VkRenderingAttachmentInfo fa = {VK_STRUCTURE_TYPE_RENDERING_ATTACHMENT_INFO, .imageView = V.scene.view,
                                             .imageLayout = VK_IMAGE_LAYOUT_COLOR_ATTACHMENT_OPTIMAL, .loadOp = VK_ATTACHMENT_LOAD_OP_LOAD,
@@ -1687,6 +1708,7 @@ bool render_frame(const Camera *cam, const Look *look, bool reset)
     }
     pf_end(pf_t1 - pf_t0, pf_t2 - pf_t1, pf_t3 - pf_t2, pf_ms() - pf_t3);
     memcpy(V.prev_vp, c->vp_nojit, 64);
+    memcpy(V.prev_eye, cam->pos, 12);
     V.have_prev = true;
     V.frame++;
     return ok;
